@@ -48,7 +48,7 @@ internal fun DiceFace(slot: Int, onOptions: () -> Unit) {
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.fillMaxSize(.82f).aspectRatio(1f, matchHeightConstraintsFirst = true).graphicsLayerRotation(side * 360f * tumble.value)) {
                     val s = size.minDimension
-                    drawRoundRect(ink.primary.copy(alpha = .92f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(s * .22f))
+                    drawPath(continuousPath(0f, 0f, s, s, s * .22f), ink.primary.copy(alpha = .92f))
                     val pip = onInk(GlassInk(ink.primary))
                     DiceLogic.pips(n).forEach { (cx, cy) -> drawCircle(pip, s * .09f, Offset(s * (.24f + cx * .26f), s * (.24f + cy * .26f))) }
                 }

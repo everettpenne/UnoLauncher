@@ -216,7 +216,7 @@ internal fun WidgetActions(
                     }
                     if (onStyle != null || inflatable) GlassButton(onClick = {
                         onStyle?.invoke(null); WidgetShapes.set(lookContext, placement.slot, null); com.jake.duolauncher.widgets.WidgetLooks.clear(lookContext, placement.slot)
-                    }, modifier = Modifier.fillMaxWidth().testTag("widget-reset-look-${placement.slot}")) { Text("Reset look") }
+                    }, modifier = Modifier.fillMaxWidth().testTag("widget-reset-look-${placement.slot}")) { Text(stringResource(com.jake.duolauncher.R.string.customize_reset_look)) }
                 }
                 CustomizeTab.SIZE -> {
                     if (iosSizes) {
@@ -293,11 +293,11 @@ internal fun WidgetActions(
         HorizontalDivider(Modifier.padding(top = 8.dp))
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             GlassButton(onClick = onReplace, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                Icon(Icons.Rounded.FindReplace, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Replace")
+                Icon(Icons.Rounded.FindReplace, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(com.jake.duolauncher.R.string.replace))
             }
             GlassButton(onClick = onRemove, modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("widget-remove-${placement.slot}")) {
                 Icon(Icons.Rounded.DeleteOutline, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error); Spacer(Modifier.width(6.dp))
-                Text("Remove", color = MaterialTheme.colorScheme.error)
+                Text(stringResource(com.jake.duolauncher.R.string.remove), color = MaterialTheme.colorScheme.error)
             }
         }
     }
@@ -355,7 +355,7 @@ private fun StyleSample(style: WidgetStyle?) {
             WidgetStyle.GLASS -> Box(tile.clip(Corner.small).background(Color.White.copy(alpha = .14f)).border(1.5.dp, Color.White.copy(alpha = .9f), Corner.small))
             WidgetStyle.HYPER -> Box(tile.clip(Corner.small).background(Color.White.copy(alpha = .10f))
                 .border(2.dp, androidx.compose.ui.graphics.Brush.sweepGradient(listOf(Color(0xFFFF5E8A), Color(0xFF3AA6FF), Color(0xFF34C759), Color(0xFFFF5E8A))), Corner.small))
-            WidgetStyle.NONE -> Text("Aa", color = Color.White, style = MaterialTheme.typography.titleMedium)
+            WidgetStyle.NONE -> Text(stringResource(com.jake.duolauncher.R.string.sample_text), color = Color.White, style = MaterialTheme.typography.titleMedium)
         }
     }
 }
@@ -370,9 +370,9 @@ private fun ShapeSample(shape: WidgetShape) {
 /** Standard or inflated, as two figures. */
 @Composable
 private fun LookSample(inflated: Boolean, palette: com.jake.duolauncher.widgets.InflatedPalette) {
-    if (inflated) Text("12", style = androidx.compose.ui.text.TextStyle(fontSize = 30.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Black,
+    if (inflated) Text(stringResource(com.jake.duolauncher.R.string.sample_figures), style = androidx.compose.ui.text.TextStyle(fontSize = 30.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Black,
         brush = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(palette.deepColor, palette.paleColor))))
-    else Text("12", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
+    else Text(stringResource(com.jake.duolauncher.R.string.sample_figures), style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
 }
 
 /** A size as its block on a little grid of cells. */
@@ -383,10 +383,8 @@ private fun SizeSample(w: Int, h: Int) {
     androidx.compose.foundation.Canvas(Modifier.aspectRatio(1f).fillMaxHeight()) {
         val cell = size.minDimension / GRID_COLUMNS
         for (r in 0 until GRID_COLUMNS) for (c in 0 until GRID_COLUMNS)
-            drawRoundRect(ink.copy(alpha = .12f), androidx.compose.ui.geometry.Offset(c * cell + 1.5f, r * cell + 1.5f),
-                androidx.compose.ui.geometry.Size(cell - 3f, cell - 3f), androidx.compose.ui.geometry.CornerRadius(cell * .2f))
-        drawRoundRect(accent, androidx.compose.ui.geometry.Offset(1.5f, 1.5f),
-            androidx.compose.ui.geometry.Size(minOf(w, GRID_COLUMNS) * cell - 3f, minOf(h, GRID_COLUMNS) * cell - 3f), androidx.compose.ui.geometry.CornerRadius(cell * .3f))
+            drawPath(com.jake.duolauncher.appearance.continuousPath(c * cell + 1.5f, r * cell + 1.5f, cell - 3f, cell - 3f, cell * .2f), ink.copy(alpha = .12f))
+        drawPath(com.jake.duolauncher.appearance.continuousPath(1.5f, 1.5f, minOf(w, GRID_COLUMNS) * cell - 3f, minOf(h, GRID_COLUMNS) * cell - 3f, cell * .3f), accent)
     }
 }
 

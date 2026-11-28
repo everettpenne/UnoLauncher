@@ -389,6 +389,9 @@
     <string name="undo">Undo</string>
     <string name="empty_wallpaper_style">Wallpaper &amp; style</string>
     <string name="empty_home_settings">Home settings</string>
+    <string name="customize_reset_look">Reset look</string>
+    <string name="sample_text">Aa</string>
+    <string name="sample_figures">12</string>
     <string name="hold_more_widgets">Widgets</string>
     <string name="resize_wider">Wider</string>
     <string name="resize_narrower">Narrower</string>

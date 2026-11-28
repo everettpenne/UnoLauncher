@@ -148,7 +148,7 @@ class NativeWidgetHomeBehaviorIntegrationTest {
             clickAfterScrolling("Add Widget")
             val label = provider.loadLabel(main.packageManager).toString()
             search(label); await { find(label)?.isVisibleToUser == true }; click(label)
-            await { find("Ready to place")?.isVisibleToUser == true }; click("Place")
+            await { find("Add")?.isVisibleToUser == true }; click("Add")
             await { automation.rootInActiveWindow?.packageName == "com.jake.duolauncher.test" }
             await { widgets.pendingPlacement?.slot == slot }
             val assignedId = requireNotNull(widgets.pendingPlacement).id

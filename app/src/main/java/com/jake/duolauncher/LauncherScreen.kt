@@ -183,8 +183,11 @@ internal fun LauncherScreen(
     // An app's widget is on Home only after Android lets it be bound and its setup is done: Undo shows from then, for five seconds, and is
     // forgotten if that never happens (the binding or the setup was cancelled).
     val undoShown = undoWidgetSlot?.takeIf { slot -> state.widgetPlacements.any { it.slot == slot } }
+    // The layout as the widget landed: Undo reverts the Add only if nothing on Home has changed since, else it just takes the widget away.
+    var undoRevision by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(undoWidgetSlot, undoShown) {
-        if (undoShown != null) { delay(5_000L); undoWidgetSlot = null } else if (undoWidgetSlot != null) { delay(120_000L); undoWidgetSlot = null }
+        if (undoShown != null) { undoRevision = state.editRevision; delay(5_000L); undoWidgetSlot = null }
+        else if (undoWidgetSlot != null) { delay(120_000L); undoWidgetSlot = null }
     }
     var emptyCellIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var resizeSlot by remember { mutableStateOf<Int?>(null) }
@@ -436,9 +439,13 @@ internal fun LauncherScreen(
     BackHandler(enabled = sheet.isEmpty()) { if (resizeSlot != null) { resizeSlot = null; holdMenu = null } else if (drag.active) {
         val destination = if (drag.source?.target is DropTarget.Library) homePages else drag.originPage.coerceAtMost(homePages - 1)
         drag.clear(); scope.launch { pager.scrollToPage(destination) }
-    } else if (holdMenu != null) holdMenu = null else if (selectedId != null) selectedId = null else { focus.clearFocus(); scope.launch { pager.animateScrollToPage(0) } } }
+    } else if (holdMenu != null) holdMenu = null else if (emptyCellIndex != null) emptyCellIndex = null else if (selectedId != null) selectedId = null else { focus.clearFocus(); scope.launch { pager.animateScrollToPage(0) } } }
     // In jiggle mode an app's badge takes it off Home, and a widget's removes the widget, as on iOS.
-    val editActions = remember(model, widgets) { HomeEditActions({ app -> model.setPinned(app.id, false) }, { slot -> widgets.remove(slot) }) }
+    // A removed widget's own style, shape and look are forgotten with it, however it was removed: its slot number is used again by the next one.
+    val forgetWidgetLook: (Int) -> Unit = { slot ->
+        WidgetStyles.set(launcherActivity, slot, null); WidgetShapes.set(launcherActivity, slot, null); WidgetLooks.clear(launcherActivity, slot)
+    }
+    val editActions = remember(model, widgets) { HomeEditActions({ app -> model.setPinned(app.id, false) }, { slot -> widgets.remove(slot); forgetWidgetLook(slot) }) }
     BackHandler(enabled = homeEditing && sheet.isEmpty() && !drag.active && selectedId == null && resizeSlot == null) { homeEditing = false }
     // Search is on top of all of the above, so its Back comes last: the handler registered last is asked first. Where it used to be, before
     // Home's own catch-all, that one took Back while search was open and search stayed.
@@ -609,6 +616,7 @@ internal fun LauncherScreen(
             source.folderId != null && destination != null && source.appId != null ->
                 model.removeAppFromFolder(source.folderId, source.appId, destination)
             destination == DropTarget.Remove -> model.removePlacement(source.target)
+                .also { removed -> if (removed && source.target is DropTarget.Widget) forgetWidgetLook(source.target.index) }
             destination is DropTarget.Home && source.target is DropTarget.Widget -> model.moveWidgetTo(source.target.index, destination.index)
             destination != null && source.appId != null -> model.applyDrop(source.appId, destination)
             else -> false
@@ -1284,7 +1292,7 @@ internal fun LauncherScreen(
                                     }?.takeIf { it >= 0 }
                                     widgetExactTarget = false; sheet = "widgets"
                                 },
-                                onRemove = { widgets.remove(widgetSlot); WidgetStyles.set(launcherActivity, widgetSlot, null); WidgetShapes.set(launcherActivity, widgetSlot, null); WidgetLooks.clear(launcherActivity, widgetSlot); sheet = "" },
+                                onRemove = { widgets.remove(widgetSlot); forgetWidgetLook(widgetSlot); sheet = "" },
                                 onClose = { sheet = "" },
                                 ownStyle = WidgetStyles.own(widgetSlot), defaultStyle = appearance.widgetStyle,
                                 onStyle = { WidgetStyles.set(launcherActivity, widgetSlot, it) },
@@ -1485,6 +1493,17 @@ internal fun LauncherScreen(
                             scope.launch { pager.scrollToPage(lastHomePage.coerceIn(0, homePages - 1)) }
                         }
                     },
+                    onBuiltinDragStart = { pickedId, point ->
+                        // One of Uno's widgets held in the sheet: dragged onto Home as an app's is, at the size Add would give it.
+                        val folderPick = pickedId == FOLDER_WIDE_PICK || pickedId == FOLDER_TALL_PICK
+                        val chosen = when (pickedId) { FOLDER_WIDE_PICK -> WidgetSpan(2, 1); FOLDER_TALL_PICK -> WidgetSpan(1, 2)
+                            else -> UnoWidgets.byId(pickedId)?.let { WidgetSpan(it.spanX, it.spanY) } ?: WidgetSpan(2, 2) }
+                        val span = if (geometry.ios && !folderPick) IosWidgetSizes.snap(chosen) else chosen
+                        widgetSession = WidgetPickerSession(null, widgetSlot, span, point, dragging = true,
+                            builtinId = if (folderPick) FOLDER_WIDGET else pickedId)
+                        widgetPlacementMessage = null
+                        scope.launch { pager.scrollToPage(lastHomePage.coerceIn(0, homePages - 1)) }
+                    },
                     onDrag = { point -> widgetSession = widgetSession?.copy(pointer = point) },
                     onDrop = {
                         val session = widgetSession
@@ -1628,9 +1647,8 @@ internal fun LauncherScreen(
                 Spacer(Modifier.width(8.dp))
                 TextButton(onClick = {
                     // Home goes back to how it was before the Add (icons it moved aside return); if Home has changed since, only the widget goes.
-                    if (!model.undoEdit()) widgets.remove(slot) else widgets.pruneUnusedIds()
-                    WidgetStyles.set(launcherActivity, slot, null); WidgetShapes.set(launcherActivity, slot, null)
-                    WidgetLooks.clear(launcherActivity, slot); undoWidgetSlot = null
+                    if (state.editRevision == undoRevision && model.undoEdit()) widgets.pruneUnusedIds() else widgets.remove(slot)
+                    forgetWidgetLook(slot); undoWidgetSlot = null
                 }, modifier = Modifier.testTag("widget-added-undo")) { Text(stringResource(R.string.undo), color = launcherAccent().first, fontWeight = FontWeight.SemiBold) }
             }
         }
@@ -1710,15 +1728,23 @@ internal fun LauncherScreen(
                 }
             }
             // A dragged widget is its own picture under the finger, lifted a little, as on Pixel; the plain card only if it has not been drawn yet.
-            val ghostLayer = (drag.source?.target as? DropTarget.Widget)?.let { WidgetGhosts.layers[it.index] }?.takeIf { it.size.width > 0 && it.size.height > 0 }
+            // Taken as a picture a frame after the drag starts (once the widget has been recorded), so it survives the widget's page being left.
+            val ghostTarget = drag.source?.target as? DropTarget.Widget
+            val ghostImage by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, ghostTarget) {
+                value = null
+                if (ghostTarget == null) return@produceState
+                withFrameNanos { }; withFrameNanos { }
+                value = WidgetGhosts.layers[ghostTarget.index]?.takeIf { it.size.width > 0 && it.size.height > 0 }?.let { runCatching { it.toImageBitmap() }.getOrNull() }
+            }
             val ghostSource = drag.source
-            if (ghostLayer != null && ghostSource != null && ghostSource.widgetId != null) {
+            val ghostPicture = ghostImage
+            if (ghostPicture != null && ghostSource != null && ghostSource.widgetId != null) {
                 val grab = drag.origin - ghostSource.bounds.topLeft
                 val density = LocalDensity.current
                 Box(Modifier.offset { IntOffset((drag.pointer.x - grab.x).roundToInt(), (drag.pointer.y - grab.y).roundToInt()) }
                     .size(with(density) { ghostSource.bounds.width.toDp() }, with(density) { ghostSource.bounds.height.toDp() })
                     .graphicsLayer { scaleX = 1.05f; scaleY = 1.05f; shadowElevation = 18.dp.toPx(); shape = Corner.widget; clip = false }
-                    .drawBehind { drawLayer(ghostLayer) }.testTag("drag-ghost"))
+                    .drawBehind { drawImage(ghostPicture, dstSize = androidx.compose.ui.unit.IntSize(size.width.roundToInt(), size.height.roundToInt())) }.testTag("drag-ghost"))
             } else drag.source?.widgetId?.let { id ->
                 val width = 144.dp; val height = 108.dp
                 val x = with(LocalDensity.current) { width.toPx() }
@@ -1820,8 +1846,11 @@ internal fun LauncherScreen(
                     resizeColumn = now.column; resizeRow = now.row; resizeWidth = now.spanX; resizeHeight = now.spanY
                 }
                 // The iOS layout keeps a widget to the iOS sizes: a dragged size snaps to the nearest one that fits.
-                fun snapped(w: Int, h: Int): Pair<Int, Int> = if (!resizeIos) w to h else {
-                    val room = resizeConstraints ?: WidgetSpanConstraints(WidgetSpan(minW, minH), WidgetSpan(minW, minH), WidgetSpan(maxW, maxH), true, true)
+                // [availW] and [availH] are the cells there are from the edge that stays put to the grid's far side.
+                fun snapped(w: Int, h: Int, availW: Int = GRID_COLUMNS - resizeColumn, availH: Int = GRID_ROWS - resizeRow): Pair<Int, Int> = if (!resizeIos) w to h else {
+                    val limit = WidgetSpan(minOf(maxW, availW).coerceAtLeast(minW), minOf(maxH, availH).coerceAtLeast(minH))
+                    val room = resizeConstraints?.let { it.copy(maximum = WidgetSpan(minOf(it.maximum.width, limit.width), minOf(it.maximum.height, limit.height))) }
+                        ?: WidgetSpanConstraints(WidgetSpan(minW, minH), WidgetSpan(minW, minH), limit, true, true)
                     IosWidgetSizes.snap(WidgetSpan(w, h), room).let { it.width to it.height }
                 }
                 val density = LocalDensity.current
@@ -1867,16 +1896,17 @@ internal fun LauncherScreen(
                                     change.consume(); d += if (horizontal) amount.x else amount.y
                                     if (horizontal) {
                                         val (c, w) = dragFrameEdge(startC, startW, (d / resizePitchX).roundToInt(), leading, minW, maxW, GRID_COLUMNS)
-                                        val (sw, _) = snapped(w, resizeHeight)
-                                        resizeColumn = if (leading) c + w - sw else c; resizeWidth = sw
+                                        // On the iOS layout the size snaps whole (Small, Medium, Large): both its sides are taken.
+                                        val (sw, sh) = snapped(w, startH, availW = if (leading) c + w else GRID_COLUMNS - c, availH = GRID_ROWS - startR)
+                                        resizeColumn = if (leading) c + w - sw else c; resizeWidth = sw; resizeHeight = sh
                                     } else {
                                         // Rows differ in height (widget rows and icon rows), so the edge goes to the row line nearest the finger.
                                         val target = rowTop(if (leading) startR else startR + startH) + d
                                         val line = (0..GRID_ROWS).minByOrNull { kotlin.math.abs(rowTop(it) - target) } ?: startR
                                         val cells = line - (if (leading) startR else startR + startH)
                                         val (r, h) = dragFrameEdge(startR, startH, cells, leading, minH, maxH, GRID_ROWS)
-                                        val (_, sh) = snapped(resizeWidth, h)
-                                        resizeRow = if (leading) r + h - sh else r; resizeHeight = sh
+                                        val (sw, sh) = snapped(startW, h, availW = GRID_COLUMNS - startC, availH = if (leading) r + h else GRID_ROWS - r)
+                                        resizeRow = if (leading) r + h - sh else r; resizeHeight = sh; resizeWidth = sw
                                     }
                                 }
                             }, contentAlignment = Alignment.Center) {

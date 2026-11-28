@@ -138,7 +138,7 @@ internal fun EmptySpaceActionSheet(onWidgets: () -> Unit, onWallpaper: () -> Uni
         onEditHome?.let { ActionRow(Icons.Rounded.DragIndicator, "Edit Home", it, Modifier.testTag("empty-space-edit")) }
         ActionRow(Icons.Rounded.Widgets, "Widgets", onWidgets, Modifier.testTag("empty-space-widgets"))
         ActionRow(Icons.Rounded.Wallpaper, "Wallpaper", onWallpaper, Modifier.testTag("empty-space-wallpaper"))
-        ActionRow(Icons.Rounded.Tune, "Launcher settings", onCustomize, Modifier.testTag("empty-space-customize"))
+        ActionRow(Icons.Rounded.Tune, "Home settings", onCustomize, Modifier.testTag("empty-space-customize"))
     }
 }
 

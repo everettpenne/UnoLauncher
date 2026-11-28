@@ -240,8 +240,8 @@ internal fun VisualWidgetPicker(
     suggestedPackages: List<String> = emptyList(),
     /** The app to open on arriving (a widget's "Widgets", or an app's): its package, or [UNO_WIDGET_PACKAGE]. */
     openApp: String? = null,
-    /** Why the last Add did not go on Home (no room), shown under the selected widget. */
-    message: String? = null,
+    /** Holding one of Uno's widgets drags it onto Home, as an app's does. */
+    onBuiltinDragStart: (Int, Offset) -> Unit = { _, _ -> },
     /** True on the iOS layout, where an Uno widget comes at the nearest iOS size. */
     iosSizes: Boolean = false,
 ) {
@@ -252,6 +252,7 @@ internal fun VisualWidgetPicker(
     val latestDrag by rememberUpdatedState(onDrag)
     val latestDrop by rememberUpdatedState(onDrop)
     val latestCancelDrag by rememberUpdatedState(onCancelDrag)
+    val latestBuiltinDragStart by rememberUpdatedState(onBuiltinDragStart)
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
@@ -259,7 +260,7 @@ internal fun VisualWidgetPicker(
     val unoName = stringResource(com.jake.duolauncher.R.string.uno_launcher)
     fun size(w: Int, h: Int) = if (iosSizes) IosWidgetSizes.snap(WidgetSpan(w, h)) else WidgetSpan(w, h)
     // Every widget on offer, grouped by app. Uno's: Clock and Date, the library, the widget panel and the large folders.
-    val apps = remember(entries, selectedProfile.isPersonal, iosSizes) {
+    val apps = remember(entries, selectedProfile.isPersonal, iosSizes, openApp) {
         val uno = if (!selectedProfile.isPersonal) emptyList() else buildList {
             fun builtin(id: Int, label: String, blurb: String, span: WidgetSpan) = add(PickItem("uno:$id", label, "${span.width} × ${span.height}", blurb,
                 span.width.toFloat() / span.height, "widget-builtin-$id", null, null, id, true) { PlacementBuiltinFace(id, label, span) })
@@ -290,6 +291,8 @@ internal fun VisualWidgetPicker(
                 })
         }
         (listOfNotNull(unoApp) + others).sortedBy { it.name.lowercase() }
+            // Opened for one app (a widget's or an app's Widgets), the sheet shows that app alone.
+            .let { all -> if (openApp == null) all else all.filter { it.key == openApp }.ifEmpty { all } }
     }
     val suggested = remember(apps, suggestedPackages) {
         val uno = apps.firstOrNull { it.key == UNO_WIDGET_PACKAGE }?.items.orEmpty()
@@ -321,12 +324,13 @@ internal fun VisualWidgetPicker(
                 // The tap catcher sits above the face, so the face itself never sees the touch. Held, an app's widget is dragged onto Home.
                 Box(Modifier.matchParentSize().clip(Corner.widget)
                     .onGloballyPositioned { origin = it.boundsInRoot().topLeft }
-                    .then(item.entry?.takeIf { item.fits }?.let { entry -> Modifier.pointerInput(entry.provider) {
+                    .then(if (!item.fits) Modifier else Modifier.pointerInput(item.key) {
                         detectDragGesturesAfterLongPress(
-                            onDragStart = { point -> focusManager.clearFocus(); keyboard?.hide(); latestDragStart(entry.provider, origin + point) },
+                            onDragStart = { point -> focusManager.clearFocus(); keyboard?.hide()
+                                item.entry?.let { latestDragStart(it.provider, origin + point) } ?: item.builtinId?.let { latestBuiltinDragStart(it, origin + point) } },
                             onDrag = { change, _ -> change.consume(); latestDrag(origin + change.position) },
                             onDragEnd = { latestDrop() }, onDragCancel = { latestCancelDrag() })
-                    } } ?: Modifier)
+                    })
                     .clickable(enabled = item.fits, onClickLabel = if (isSelected) "Add to Home screen" else "Select") {
                         if (isSelected) add(item) else selected = selectKey
                     }
@@ -340,22 +344,17 @@ internal fun VisualWidgetPicker(
             if (isSelected) {
                 if (item.description.isNotBlank()) Text(item.description, Modifier.padding(start = 2.dp, top = 2.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                message?.let { Text(it, Modifier.padding(start = 2.dp, top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                 GlassButton(prominent = true, onClick = { add(item) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("widget-add-${item.key}")) {
                     Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(com.jake.duolauncher.R.string.add))
                 }
             }
         }
     }
-    val grid: @Composable (List<PickItem>) -> Unit = { items ->
-        val where = "grid:"
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            items.chunked(2).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-                    row.forEach { tile(it, Modifier.weight(1f), where) }
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
-                }
-            }
+    // One row of two tiles. Each row is its own lazy item, so a long list (Uno's own widgets, every live face) is drawn as it scrolls in.
+    val tileRow: @Composable (List<PickItem>) -> Unit = { row ->
+        Row(Modifier.padding(start = 4.dp, end = 4.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+            row.forEach { tile(it, Modifier.weight(1f), "grid:") }
+            if (row.size == 1) Spacer(Modifier.weight(1f))
         }
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -429,7 +428,8 @@ internal fun VisualWidgetPicker(
                 }
                 LazyColumn(Modifier.weight(.58f).fillMaxHeight(), contentPadding = PaddingValues(bottom = 24.dp)) {
                     item("pane-title") { PickerSection(openGroup?.name ?: stringResource(com.jake.duolauncher.R.string.widget_suggested)) }
-                    item("pane-grid") { Box(Modifier.padding(top = 12.dp)) { grid(openGroup?.items ?: suggested) } }
+                    item("pane-gap") { Spacer(Modifier.height(12.dp)) }
+                    items((openGroup?.items ?: suggested).chunked(2), key = { "pane-" + it.first().key }) { tileRow(it) }
                 }
             } else LazyColumn(Modifier.fillMaxSize().testTag("widget-catalog-list"), verticalArrangement = Arrangement.spacedBy(4.dp),
                 contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -437,7 +437,8 @@ internal fun VisualWidgetPicker(
                     Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 }
                 if (words.isNotEmpty()) {
-                    item("results") { Box(Modifier.padding(top = 8.dp)) { grid(matches) } }
+                    item("results-gap") { Spacer(Modifier.height(8.dp)) }
+                    items(matches.chunked(2), key = { "match-" + it.first().key }) { tileRow(it) }
                     if (matches.isEmpty() && entries != null) item("none") { Text(stringResource(com.jake.duolauncher.R.string.no_widgets_found), Modifier.padding(16.dp)) }
                 } else {
                     // Opened for one app (a widget's or an app's Widgets), the sheet shows that app alone, as Pixel's does.
@@ -453,8 +454,9 @@ internal fun VisualWidgetPicker(
                     apps.forEach { app ->
                         val open = app.key == expanded
                         item("app-" + app.key) { appRow(app, open) }
-                        if (open) item("open-" + app.key) {
-                            Box(Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 16.dp)) { grid(app.items) }
+                        if (open) {
+                            item("open-gap-" + app.key) { Spacer(Modifier.height(8.dp)) }
+                            items(app.items.chunked(2), key = { "open-" + it.first().key }) { tileRow(it) }
                         }
                     }
                 }

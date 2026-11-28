@@ -381,7 +381,9 @@ internal fun MovableWidget(id: Int, slot: Int, controller: WidgetController, dra
     val openContext = androidx.compose.ui.platform.LocalContext.current
     val openView = LocalView.current
     // A tap on one of Uno's widgets opens what it is about (its app), as on Pixel; one with nothing to open opens Customize.
-    val open: (Int) -> () -> Unit = { faceId -> { if (!com.jake.duolauncher.widgets.WidgetOpen.launch(openContext, openView, faceId, bounds)) onAdd() } }
+    // In Edit Home a tap is for editing: it opens Customize, never the app.
+    val editingHome = LocalHomeEditing.current
+    val open: (Int) -> () -> Unit = { faceId -> { if (editingHome || !com.jake.duolauncher.widgets.WidgetOpen.launch(openContext, openView, faceId, bounds)) onAdd() } }
     // The widget as last drawn, kept for the picture that follows the finger when it is dragged (as Pixel lifts the widget itself).
     val ghost = androidx.compose.ui.graphics.rememberGraphicsLayer()
     DisposableEffect(slot, ghost) { WidgetGhosts.layers[slot] = ghost; onDispose { if (WidgetGhosts.layers[slot] === ghost) WidgetGhosts.layers.remove(slot) } }
@@ -416,8 +418,9 @@ internal fun MovableWidget(id: Int, slot: Int, controller: WidgetController, dra
         .border(if (drag.active && target == cell) 2.dp else 0.dp,
             if (drag.active && target == cell) Color.White else Color.Transparent, Corner.widget)
         .semantics { onLongClick("Move or replace widget") { onAdd(); true } }
-        // Inside the dimming above, so the picture is the widget at full strength.
-        .drawWithContent { ghost.record { this@drawWithContent.drawContent() }; drawLayer(ghost) }, onAdd, square) { faceId, faceSlot ->
+        // Inside the dimming above, so the picture is the widget at full strength; recorded only while it is being dragged, so at rest the
+        // widget draws straight to the screen as it always did.
+        .drawWithContent { if (drag.source?.target == cell) { ghost.record { this@drawWithContent.drawContent() }; drawLayer(ghost) } else drawContent() }, onAdd, square) { faceId, faceSlot ->
         UnoWidgetFace(faceId, faceSlot, onAdd, open)
     }
 }

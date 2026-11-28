@@ -59,7 +59,7 @@ class LauncherTourInstrumentedTest {
         runCatching {
             compose.onNodeWithTag("home-cell-$empty").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
             Thread.sleep(500); shot("sheet-empty-space")
-            compose.onNodeWithText("Add widget").performClick()
+            compose.onNodeWithTag("empty-space-widgets").performClick()
             compose.waitUntil(10_000) { compose.onAllNodesWithTag("visual-widget-picker").fetchSemanticsNodes().isNotEmpty() }
             Thread.sleep(800); shot("sheet-widget-picker")
             UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()

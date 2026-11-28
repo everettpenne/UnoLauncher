@@ -185,8 +185,8 @@ class NativeWidgetLifecycleIntegrationTest {
             clickAfterScrolling("Add Widget")
             typeWidgetSearch(provider.loadLabel(main.packageManager).toString())
             click(provider.loadLabel(main.packageManager).toString())
-            await { find("Ready to place")?.isVisibleToUser == true }
-            click("Place")
+            await { find("Add")?.isVisibleToUser == true }
+            click("Add")
             await { automation.rootInActiveWindow?.packageName == "com.android.settings" }
             await { widgets.pendingPlacement?.slot == slot }
             val bindCanceledId = requireNotNull(widgets.pendingPlacement).id
@@ -201,8 +201,8 @@ class NativeWidgetLifecycleIntegrationTest {
             clickAfterScrolling("Add Widget")
             typeWidgetSearch(provider.loadLabel(main.packageManager).toString())
             click(provider.loadLabel(main.packageManager).toString())
-            await { find("Ready to place")?.isVisibleToUser == true }
-            click("Place")
+            await { find("Add")?.isVisibleToUser == true }
+            click("Add")
             await { automation.rootInActiveWindow?.packageName == "com.android.settings" }
             click("Always allow Duo Launcher to create widgets and access their data")
             click("Create")
@@ -241,8 +241,8 @@ class NativeWidgetLifecycleIntegrationTest {
             clickAfterScrolling("Add Widget")
             typeWidgetSearch(provider.loadLabel(main.packageManager).toString())
             click(provider.loadLabel(main.packageManager).toString())
-            await { find("Ready to place")?.isVisibleToUser == true }
-            click("Place")
+            await { find("Add")?.isVisibleToUser == true }
+            click("Add")
             await { automation.rootInActiveWindow?.packageName == "com.jake.duolauncher.test" }
             await { widgets.pendingPlacement?.slot == slot }
             val committedId = requireNotNull(widgets.pendingPlacement).id

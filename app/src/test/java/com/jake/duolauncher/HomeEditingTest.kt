@@ -5,17 +5,17 @@ import org.junit.Test
 
 class HomeEditingTest {
     private val layout = HomeLayout(listOf("a", "b", "c"), listOf("d", "e", null, "a"))
-    @Test fun `existing home app inserts forward and leaves the dock`() {
+    @Test fun `an app dropped on another swaps it to the nearest empty cell and leaves the dock`() {
         val next = dropApp(layout, "a", DropTarget.Home(2))
-        assertEquals(listOf("b", "c", "a"), next.slots)
+        assertEquals("b stays; c steps beside", listOf(null, "b", "a", "c"), next.slots)
         assertEquals(listOf("d", "e", null, null), next.dock)
         assertEquals(next, dropApp(next, "a", DropTarget.Home(2)))
     }
 
-    @Test fun `existing home app inserts backward and rotates only intervening cells`() {
+    @Test fun `a move backward sends the icon it lands on to the nearest empty cell`() {
         val before = HomeLayout(listOf("a", "b", "c", "d", "e"), emptyList())
         val next = dropApp(before, "e", DropTarget.Home(1))
-        assertEquals(listOf("a", "e", "b", "c", "d"), next.slots)
+        assertEquals(listOf("a", "e", "c", "d", null, "b"), next.slots)
     }
 
     @Test fun `existing home app moved to an empty target leaves its source hole`() {
@@ -24,10 +24,10 @@ class HomeEditingTest {
         assertEquals(listOf(null, "b", "a", "c", "d"), next.slots)
     }
 
-    @Test fun `existing move across rows preserves sparse cells within and outside its range`() {
+    @Test fun `a move across rows leaves every other icon where it was but the one it lands on`() {
         val before = HomeLayout(listOf("a", null, "b", "c", "d", null, "e", "f", "g", "h"), emptyList())
         val next = dropApp(before, "a", DropTarget.Home(8))
-        assertEquals(listOf(null, "b", "c", "d", null, "e", "f", "g", "a", "h"), next.slots)
+        assertEquals(listOf(null, null, "b", "c", "d", null, "e", "f", "a", "h", null, null, "g"), next.slots)
         assertEquals(before.slots.filterNotNull().toSet(), next.slots.filterNotNull().toSet())
     }
     @Test fun `move to new page retains empty cells and exact destination`() {
@@ -52,25 +52,24 @@ class HomeEditingTest {
         assertEquals(listOf("d", "a", "e", "f"), movedBackward.dock)
         assertEquals(listOf("home"), movedBackward.slots)
     }
-    @Test fun `moving dock shortcut onto home inserts it and clears dock`() {
+    @Test fun `moving dock shortcut onto home puts it there and clears dock`() {
         val next = dropApp(layout, "d", DropTarget.Home(1))
-        assertEquals(listOf("a", "d", "b", "c"), next.slots)
+        assertEquals("b steps to the nearest empty cell, just below", listOf("a", "d", "c", null, null, "b"), next.slots)
         assertEquals(listOf(null, "e", null, "a"), next.dock)
     }
 
-    @Test fun `new home app shifts only to the first vacancy`() {
+    @Test fun `a new app moves only the icon it lands on`() {
         val before = HomeLayout(listOf("a", "b", null, "c", null, "d"), emptyList())
         val next = dropApp(before, "new", DropTarget.Home(0))
-        assertEquals(listOf("new", "a", "b", "c", null, "d"), next.slots)
+        assertEquals("a goes to the empty cell just below; b, c and d stay", listOf("new", "b", null, "c", "a", "d"), next.slots)
     }
 
-    @Test fun `new home app wraps through rows and overflows a full page`() {
+    @Test fun `a new app on an icon sends that icon to the nearest empty cell below it`() {
         val fullPage = (0 until 16).map(Int::toString)
         val next = dropApp(HomeLayout(fullPage, emptyList()), "new", DropTarget.Home(14))
-        assertEquals(17, next.slots.size)
         assertEquals("new", next.slots[14])
-        assertEquals("14", next.slots[15])
-        assertEquals("15", next.slots[16])
+        assertEquals("the icon it landed on steps down one row", "14", next.slots[18])
+        assertEquals("15", next.slots[15])
         assertEquals(1, next.pageCount)
         assertEquals((fullPage + "new").toSet(), next.slots.filterNotNull().toSet())
     }

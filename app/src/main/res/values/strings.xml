@@ -392,6 +392,11 @@
     <string name="customize_reset_look">Reset look</string>
     <string name="sample_text">Aa</string>
     <string name="sample_figures">12</string>
+    <string name="customize_preview">Preview of %1$s</string>
+    <string name="customize_does_not_fit">Doesn\'t fit where it sits</string>
+    <string name="widget_removed">Widget removed</string>
+    <string name="resize_hint">Drag an edge to resize. Tap outside when done.</string>
+    <string name="add_to_home">Add to Home screen</string>
     <string name="hold_more_widgets">Widgets</string>
     <string name="resize_wider">Wider</string>
     <string name="resize_narrower">Narrower</string>
@@ -449,10 +454,10 @@
     <!-- What's new (WhatsNew.kt): rewrite these with each release -->
     <string name="whats_new_title">What\'s new in Uno %1$s</string>
     <string name="whats_new_done">Got it</string>
-    <string name="whats_new_1">Customize is easier: the widget stays in view while you choose, in three tabs (Look, Size, Arrange), with pictures of each tile, shape and size.</string>
-    <string name="whats_new_2">Eight new widgets: Stopwatch, Habit, Water, Breathe, Year in dots, Dice, Storage and Torch.</string>
-    <string name="whats_new_3">On the iOS layout the resize frame and the hold menu\'s spotlight now sit exactly on the widget.</string>
-    <string name="whats_new_4">Customize has Reset look, and says why a shape can\'t be chosen instead of hiding it.</string>
+    <string name="whats_new_1">Move things freely: an icon goes where you drop it, and only the one it lands on steps aside. Hold over an app for a moment to make a folder.</string>
+    <string name="whats_new_2">Removing a widget shows Undo, and Undo after adding or removing stays up for eight seconds.</string>
+    <string name="whats_new_3">Customize says which widget it is for, and works better with TalkBack: headings, choices read as options, and why a size is greyed.</string>
+    <string name="whats_new_4">The resize frame says how to use it, and an app dropped on a widget lands beside it instead of nowhere.</string>
     <!-- Island theme sharing as text -->
     <string name="island_theme_copy">Copy this theme as text</string>
     <string name="island_theme_paste">Paste a theme from text</string>

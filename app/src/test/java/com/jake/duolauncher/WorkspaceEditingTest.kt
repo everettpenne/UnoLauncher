@@ -19,13 +19,13 @@ class WorkspaceEditingTest {
         val before = HomeLayout(listOf("a"), List(4) { null }, listOf(WidgetPlacement(0, CLOCK_WIDGET, 1, 0, 0, 2, 2)))
         assertEquals("a", dropApp(before, "a", DropTarget.Home(48)).slots[48])
     }
-    @Test fun `home insertion crossing a page boundary leaves widgets and dock unchanged`() {
+    @Test fun `a new app on a busy row leaves widgets and dock unchanged`() {
         val before = HomeLayout((0 until 18).map(Int::toString), listOf("dock", null))
         val next = dropApp(before, "new", DropTarget.Home(15))
         assertEquals("new", next.slots[15])
-        assertEquals("15", next.slots[16])
-        assertEquals("16", next.slots[17])
-        assertEquals("17", next.slots[18])
+        assertEquals("15 steps down to the nearest empty cell", "15", next.slots[19])
+        assertEquals("16", next.slots[16])
+        assertEquals("17", next.slots[17])
         assertEquals(before.dock, next.dock)
         assertEquals(before.widgets, next.widgets)
     }

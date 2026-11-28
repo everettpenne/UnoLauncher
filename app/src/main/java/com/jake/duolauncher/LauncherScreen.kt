@@ -186,7 +186,7 @@ internal fun LauncherScreen(
     // The layout as the widget landed: Undo reverts the Add only if nothing on Home has changed since, else it just takes the widget away.
     var undoRevision by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(undoWidgetSlot, undoShown) {
-        if (undoShown != null) { undoRevision = state.editRevision; delay(5_000L); undoWidgetSlot = null }
+        if (undoShown != null) { undoRevision = state.editRevision; delay(UNDO_WINDOW_MS); undoWidgetSlot = null }
         else if (undoWidgetSlot != null) { delay(120_000L); undoWidgetSlot = null }
     }
     var emptyCellIndex by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -445,7 +445,21 @@ internal fun LauncherScreen(
     val forgetWidgetLook: (Int) -> Unit = { slot ->
         WidgetStyles.set(launcherActivity, slot, null); WidgetShapes.set(launcherActivity, slot, null); WidgetLooks.clear(launcherActivity, slot)
     }
-    val editActions = remember(model, widgets) { HomeEditActions({ app -> model.setPinned(app.id, false) }, { slot -> widgets.remove(slot); forgetWidgetLook(slot) }) }
+    // A widget just removed, and the layout's revision just after: "Widget removed · Undo" for five seconds. Its look is kept until then, so
+    // Undo brings it back as it was; Undo only reverts the removal if nothing else on Home has changed since.
+    var removedWidget by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    LaunchedEffect(removedWidget) {
+        val (slot, _) = removedWidget ?: return@LaunchedEffect
+        delay(UNDO_WINDOW_MS)
+        if (model.placement(slot) == null) forgetWidgetLook(slot)
+        removedWidget = null
+    }
+    val noteWidgetRemoved: (Int) -> Unit = { slot ->
+        removedWidget?.let { (earlier, _) -> if (model.placement(earlier) == null) forgetWidgetLook(earlier) }
+        removedWidget = slot to model.state.value.editRevision
+    }
+    val removeWidgetWithUndo: (Int) -> Unit = { slot -> widgets.remove(slot); noteWidgetRemoved(slot) }
+    val editActions = remember(model, widgets) { HomeEditActions({ app -> model.setPinned(app.id, false) }, { slot -> removeWidgetWithUndo(slot) }) }
     BackHandler(enabled = homeEditing && sheet.isEmpty() && !drag.active && selectedId == null && resizeSlot == null) { homeEditing = false }
     // Search is on top of all of the above, so its Back comes last: the handler registered last is asked first. Where it used to be, before
     // Home's own catch-all, that one took Back while search was open and search stayed.
@@ -506,9 +520,20 @@ internal fun LauncherScreen(
     val blockedDock = drag.moved && target is DropTarget.Dock &&
         if (drag.source?.folderId != null) state.dock.none { it == null }
         else drag.source?.appId?.let { !canPlaceInDock(state.layout, it) } == true
-    // Held over the middle of another app: the drop makes a folder, so nothing reflows out of the way.
+    // Over the middle of another app nothing reflows out of the way; held there a moment, the app grows and the drop makes a folder, as on
+    // Pixel. A drop there before that is an ordinary move: the app under it steps aside. (Every drop on an icon used to make a folder, so an
+    // icon could hardly be put where another was.)
     val folderTargetApp = dragTargets.folderApp
-    SideEffect { drag.folderIntentApp = folderTargetApp }
+    var folderIntent by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(folderTargetApp) {
+        folderIntent = null
+        if (folderTargetApp != null) {
+            delay(FOLDER_DWELL_MS)
+            folderIntent = folderTargetApp
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+    SideEffect { drag.folderIntentApp = folderIntent }
     // Held there for a moment, the widget will stack (as on iOS): a quick pass over a widget just moves it as before.
     var stackIntent by remember { mutableStateOf<Int?>(null) }
     val stackCandidate = dragTargets.stackSlot
@@ -599,7 +624,7 @@ internal fun LauncherScreen(
                 it.bounds.contains(drag.pointer) }?.let { (it.target as DropTarget.Widget).index } else null
         var madeFolderId: String? = null
         val folderOntoApp = if (moved && !cancelled && destination is DropTarget.Home)
-            folderDropTarget(drag.destination(drag.pointer, eligibleDragPages), drag.pointer, source, ::isFolderId) else null
+            folderDropTarget(drag.destination(drag.pointer, eligibleDragPages), drag.pointer, source, ::isFolderId)?.takeIf { it == drag.folderIntentApp } else null
         val changed = when {
             stackOnto != null && source.target is DropTarget.Widget -> mergeWidgetIntoStack(stackOnto, source.target.index)
             largeFolderSlot != null && source.appId != null && LargeFolders.add(largeFolderSlot, source.appId) -> {
@@ -616,7 +641,7 @@ internal fun LauncherScreen(
             source.folderId != null && destination != null && source.appId != null ->
                 model.removeAppFromFolder(source.folderId, source.appId, destination)
             destination == DropTarget.Remove -> model.removePlacement(source.target)
-                .also { removed -> if (removed && source.target is DropTarget.Widget) forgetWidgetLook(source.target.index) }
+                .also { removed -> if (removed && source.target is DropTarget.Widget) noteWidgetRemoved(source.target.index) }
             destination is DropTarget.Home && source.target is DropTarget.Widget -> model.moveWidgetTo(source.target.index, destination.index)
             destination != null && source.appId != null -> model.applyDrop(source.appId, destination)
             else -> false
@@ -1292,7 +1317,7 @@ internal fun LauncherScreen(
                                     }?.takeIf { it >= 0 }
                                     widgetExactTarget = false; sheet = "widgets"
                                 },
-                                onRemove = { widgets.remove(widgetSlot); forgetWidgetLook(widgetSlot); sheet = "" },
+                                onRemove = { removeWidgetWithUndo(widgetSlot); sheet = "" }, widgetName = widgetLabel(placement.id, widgets),
                                 onClose = { sheet = "" },
                                 ownStyle = WidgetStyles.own(widgetSlot), defaultStyle = appearance.widgetStyle,
                                 onStyle = { WidgetStyles.set(launcherActivity, widgetSlot, it) },
@@ -1637,6 +1662,20 @@ internal fun LauncherScreen(
                 }
             }
         }
+        removedWidget?.let { (slot, revision) ->
+            Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp)
+                .background(Glass.copy(alpha = .97f), Corner.pill).padding(start = 18.dp, end = 6.dp)
+                .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }.testTag("widget-removed-snackbar"),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.widget_removed), color = Ink)
+                Spacer(Modifier.width(8.dp))
+                TextButton(onClick = {
+                    if (state.editRevision == revision) model.undoEdit()
+                    removedWidget = null
+                    if (model.placement(slot) == null) forgetWidgetLook(slot)
+                }, modifier = Modifier.testTag("widget-removed-undo")) { Text(stringResource(R.string.undo), color = launcherAccent().first, fontWeight = FontWeight.SemiBold) }
+            }
+        }
         // Pixel's "Widget added" with Undo, for a few seconds after Add.
         undoShown?.let { slot ->
             Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp)
@@ -1864,6 +1903,11 @@ internal fun LauncherScreen(
                 val heightPx = (rowTop(resizeRow + resizeHeight) - rowTop(resizeRow) - resizeGapY).coerceAtLeast(resizePitchY)
                 val tint = if (valid) Color.White else Color(0xFFFF6B6B)
                 if (holdMenu == null) Box(Modifier.fillMaxSize().pointerInput(slot) { detectTapGestures { resizeSlot = null } }.testTag("widget-resize-scrim"))
+                // What the frame is for, said once it is the only thing up (the menu has gone): a new user would not guess the edges move.
+                if (holdMenu == null && feasible) Text(stringResource(R.string.resize_hint), color = Ink, textAlign = TextAlign.Center,
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp, start = 24.dp, end = 24.dp)
+                        .background(Glass.copy(alpha = .97f), Corner.pill).padding(horizontal = 18.dp, vertical = 12.dp)
+                        .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }.testTag("widget-resize-hint"))
                 val wider = stringResource(R.string.resize_wider); val narrower = stringResource(R.string.resize_narrower)
                 val taller = stringResource(R.string.resize_taller); val shorter = stringResource(R.string.resize_shorter)
                 Box(Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }
@@ -2131,6 +2175,9 @@ internal fun LauncherScreen(
 private data class DragTargets(val raw: DropTarget?, val target: DropTarget?, val folderApp: String?, val stackSlot: Int? = null)
 
 /** What a held widget or folder is, for [HoldMenu]: the widget's slot or the folder's id, and where it is on screen. */
+/** How long "Widget added" and "Widget removed" offer Undo: long enough to read and reach, with a screen reader too. */
+internal const val UNDO_WINDOW_MS = 8_000L
+
 internal class HoldTarget(val widgetSlot: Int?, val folderId: String?, val anchor: Rect)
 
 /** How blurred the wallpaper is at pager [position] (the page being shown, fractionally): 1 on the App Library (the last page) and on the feed

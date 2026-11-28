@@ -42,25 +42,27 @@ class GridEditingTest {
         assertEquals("app", next.slots[2 * HOME_CELLS])
     }
 
-    @Test fun `existing app insertion rotates only usable cells around widget footprint`() {
+    @Test fun `an app dropped on another beside a widget moves only that one, never under the widget`() {
         val widget = WidgetPlacement(0, 101, 0, 1, 1, 2, 2) // cells 5, 6, 9, 10
         val slots = MutableList<String?>(12) { null }.apply {
             listOf(0, 1, 2, 3, 4, 7, 8, 11).forEach { this[it] = "app$it" }
         }
         val before = HomeLayout(slots, emptyList(), listOf(widget))
         val next = dropApp(before, "app0", DropTarget.Home(11))
-        assertEquals(listOf("app1", "app2", "app3", "app4", "app7", "app8", "app11", "app0"),
-            listOf(0, 1, 2, 3, 4, 7, 8, 11).map { next.slots[it] })
+        assertEquals("app0", next.slots[11])
+        assertEquals("the one it landed on goes to the nearest free cell, just below", "app11", next.slots[15])
+        assertEquals(listOf(null, "app1", "app2", "app3", "app4", "app7", "app8"), listOf(0, 1, 2, 3, 4, 7, 8).map { next.slots[it] })
+        assertTrue(listOf(5, 6, 9, 10).all { next.slots.getOrNull(it) == null })
         assertEquals(before.widgetPlacements, next.widgetPlacements)
     }
 
-    @Test fun `new insertion shifts through usable cells around widget footprint`() {
+    @Test fun `a new app beside a widget moves only the icon it lands on`() {
         val widget = WidgetPlacement(0, 101, 0, 1, 1, 2, 2)
         val slots = MutableList<String?>(12) { null }.apply {
             this[4] = "a"; this[7] = "b"; this[8] = "c"; this[11] = "d"
         }
         val next = dropApp(HomeLayout(slots, emptyList(), listOf(widget)), "new", DropTarget.Home(4))
-        assertEquals(listOf("new", "a", "b", "c", "d"), listOf(4, 7, 8, 11, 12).map { next.slots[it] })
+        assertEquals(listOf("a", "new", "b", "c", "d"), listOf(0, 4, 7, 8, 11).map { next.slots[it] })
     }
 
     @Test fun `full page insertion spills past widget cells at start of next page`() {

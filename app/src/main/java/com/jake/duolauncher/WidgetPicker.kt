@@ -1,5 +1,7 @@
 package com.jake.duolauncher
 
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.foundation.border
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
@@ -312,6 +314,7 @@ internal fun VisualWidgetPicker(
     // [where] tells a widget in Suggested from the same one in its app's row, so only the one tapped is selected.
     val tile: @Composable (PickItem, Modifier, String) -> Unit = { item, modifier, where ->
         val selectKey = where + item.key
+        val addLabel = stringResource(com.jake.duolauncher.R.string.add_to_home)
         val isSelected = selected == selectKey
         var origin by remember { mutableStateOf(Offset.Zero) }
         Column(modifier) {
@@ -334,7 +337,9 @@ internal fun VisualWidgetPicker(
                     .clickable(enabled = item.fits, onClickLabel = if (isSelected) "Add to Home screen" else "Select") {
                         if (isSelected) add(item) else selected = selectKey
                     }
-                    .semantics { contentDescription = "${item.label}, ${item.sizeLine}"; this.selected = isSelected }
+                    // A screen reader can add it in one step, without finding the Add button that a tap reveals.
+                    .semantics { contentDescription = "${item.label}, ${item.sizeLine}"; this.selected = isSelected
+                        if (item.fits) customActions = listOf(CustomAccessibilityAction(addLabel) { add(item); true }) }
                     // A widget is in Suggested and in its app's row: the suggested one has its own tag, so each is found once.
                     .testTag(if (where == SUGGESTED) "widget-suggested-${item.key}" else item.tag))
             }

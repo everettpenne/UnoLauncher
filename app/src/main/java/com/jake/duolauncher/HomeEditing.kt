@@ -203,14 +203,44 @@ fun widgetCandidate(layout: HomeLayout, slot: Int, targetIndex: Int, spanX: Int,
     return candidate
 }
 
-/** Moves use insertion order and transfer shortcuts between Home and the dock. */
+/** Squared grid distance between two cells of one page. */
+private fun cellDistance(a: Int, b: Int): Int {
+    val la = homeCellLocal(a); val lb = homeCellLocal(b)
+    val dc = la % GRID_COLUMNS - lb % GRID_COLUMNS; val dr = la / GRID_COLUMNS - lb / GRID_COLUMNS
+    return dc * dc + dr * dr
+}
+
+/**
+ * The empty cell on [index]'s page nearest to it (then the earliest), as Pixel moves an icon out of the way: not under a widget, not [index]
+ * itself, and empty in [slots] or [free] (the cell a dragged icon is leaving). Null when the page has none. Ordinary pages only. Pure.
+ */
+internal fun nearestEmptyCell(slots: List<String?>, blocked: Set<Int>, index: Int, free: Int? = null): Int? {
+    val page = homeCellPage(index)
+    if (page < 0) return null
+    return (0 until HOME_CELLS).map { homeCellIndex(page, it) }
+        .filter { it != index && it !in blocked && (it == free || slots.getOrNull(it) == null) }
+        .minWithOrNull(compareBy({ cellDistance(it, index) }, { it }))
+}
+
+/**
+ * Moves follow Pixel's free placement: an icon goes where it is dropped. On an empty cell it simply lands; on another icon, that icon alone
+ * steps to the nearest empty cell (the dragged icon's old one counts), so the rest of the page stays where it was; on a cell a widget
+ * covers, the icon lands in the nearest free cell. Only a full page falls back to shifting icons along in reading order. The leading page
+ * and the dock keep their own rules. Shortcuts move between Home and the dock.
+ */
 fun dropApp(layout: HomeLayout, id: String, target: DropTarget): HomeLayout {
     if (id.isBlank() || layout.folders.any { id in it.appIds }) return layout
     return when (target) {
         is DropTarget.Home -> {
             val blocked = widgetCells(layout)
             val targetPage = homeCellPage(target.index)
-            if (targetPage !in -1..layout.pageCount || target.index in blocked) return layout
+            if (targetPage !in -1..layout.pageCount) return layout
+            // Dropped on a widget: the nearest free cell beside it, not nowhere.
+            if (target.index in blocked) {
+                if (targetPage < 0) return layout
+                val beside = nearestEmptyCell(layout.slots, blocked, target.index, free = layout.slots.indexOf(id).takeIf { it >= 0 }) ?: return layout
+                return dropApp(layout, id, DropTarget.Home(beside))
+            }
             if (targetPage == -1) {
                 val cells = normalizedLeadingSlots(layout.leadingSlots).toMutableList()
                 val targetLocal = homeCellLocal(target.index)
@@ -254,6 +284,15 @@ fun dropApp(layout: HomeLayout, id: String, target: DropTarget): HomeLayout {
             when {
                 source == target.index -> Unit
                 source >= 0 && !occupied -> { slots[source] = null; slots[target.index] = id }
+                // Onto another icon: that one steps aside to the nearest empty cell, and nothing else moves.
+                nearestEmptyCell(slots, blocked, target.index, free = source.takeIf { it >= 0 }) != null -> {
+                    val vacancy = nearestEmptyCell(slots, blocked, target.index, free = source.takeIf { it >= 0 })!!
+                    val occupant = slots[target.index]
+                    if (source >= 0) slots[source] = null
+                    while (slots.size <= vacancy) slots.add(null)
+                    slots[vacancy] = occupant
+                    slots[target.index] = id
+                }
                 source >= 0 -> {
                     val usable = (minOf(source, target.index)..maxOf(source, target.index)).filterNot { it in blocked }
                     val from = usable.indexOf(source)
@@ -337,8 +376,25 @@ fun moveWidget(layout: HomeLayout, slot: Int, index: Int): HomeLayout {
     val page = homeCellPage(index)
     if (page !in -1..layout.pageCount) return layout
     val local = homeCellLocal(index)
-    return placeWidget(layout, old.copy(page = page, column = local % GRID_COLUMNS,
+    val moved = placeWidget(layout, old.copy(page = page, column = local % GRID_COLUMNS,
         row = local / GRID_COLUMNS, spanY = old.spanY.coerceAtMost(GRID_ROWS)))
+    if (moved != layout || (old.page == page && old.column == local % GRID_COLUMNS && old.row == local / GRID_COLUMNS)) return moved
+    // Dropped where it would overlap another widget: the nearest place on that page where it fits, within a couple of cells, rather than
+    // springing back to where it came from.
+    val near = nearestWidgetSpot(layout, slot, index, old.spanX, old.spanY.coerceAtMost(GRID_ROWS)) ?: return layout
+    val nearLocal = homeCellLocal(near)
+    return placeWidget(layout, old.copy(page = page, column = nearLocal % GRID_COLUMNS, row = nearLocal / GRID_COLUMNS, spanY = old.spanY.coerceAtMost(GRID_ROWS)))
+}
+
+/** How far (squared cells) a dropped widget may be moved to find room: two cells straight, or one diagonally and one across. */
+internal const val WIDGET_NUDGE = 5
+
+/** The top-left cell nearest [index] on its page where a [spanX] by [spanY] widget fits (see [widgetCandidate]), within [WIDGET_NUDGE]. Pure. */
+internal fun nearestWidgetSpot(layout: HomeLayout, slot: Int, index: Int, spanX: Int, spanY: Int): Int? {
+    val page = homeCellPage(index)
+    return (0 until HOME_CELLS).map { homeCellIndex(page, it) }
+        .filter { cellDistance(it, index) <= WIDGET_NUDGE && widgetCandidate(layout, slot, it, spanX, spanY) != null }
+        .minWithOrNull(compareBy({ cellDistance(it, index) }, { it }))
 }
 
 fun resizeWidget(layout: HomeLayout, slot: Int, spanX: Int, spanY: Int): HomeLayout {

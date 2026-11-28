@@ -326,6 +326,8 @@ internal val FOLDER_SPAN_CONSTRAINTS = WidgetSpanConstraints(WidgetSpan(2, 2), W
 
 /** How long a dragged widget must rest over another's middle before it will stack onto it. */
 internal const val STACK_DWELL_MS = 450L
+/** How long an app is held over another before the drop makes a folder; a quicker drop moves it instead. */
+internal const val FOLDER_DWELL_MS = 400L
 
 /** The middle of a widget: only a drag held there stacks, so passing over an edge still just moves the widget. */
 internal fun widgetCentre(bounds: androidx.compose.ui.geometry.Rect) = bounds.deflate(minOf(bounds.width, bounds.height) * .2f)

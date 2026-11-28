@@ -1,5 +1,11 @@
 package com.jake.duolauncher
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.ui.semantics.selected
@@ -106,6 +112,8 @@ internal fun WidgetActions(
     onEditFolder: (() -> Unit)? = null,
     /** The widget drawn as it is on Home, at the top of the sheet. */
     preview: (@Composable () -> Unit)? = null,
+    /** The widget's name, under the title, so it is clear which widget is being changed. */
+    widgetName: String = "",
 ) {
     val sheetMaxHeight = with(LocalDensity.current) {
         (LocalWindowInfo.current.containerSize.height * .88f).toDp()
@@ -127,11 +135,16 @@ internal fun WidgetActions(
     var tab by rememberSaveable(placement.slot) { mutableStateOf(CustomizeTab.LOOK) }
     Column(Modifier.fillMaxWidth().heightIn(max = sheetMaxHeight).padding(horizontal = 24.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(com.jake.duolauncher.R.string.widget_options), Modifier.weight(1f), style = com.jake.duolauncher.appearance.Heads.sheet)
+            Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) {
+                Text(stringResource(com.jake.duolauncher.R.string.widget_options), style = com.jake.duolauncher.appearance.Heads.sheet)
+                if (widgetName.isNotBlank()) Text(widgetName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close Customize") }
         }
-        // The widget itself, live, pinned above the choices: every choice changes it here at once.
-        preview?.let { Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("widget-customize-preview"), contentAlignment = Alignment.Center) { it() } }
+        // The widget itself, live, pinned above the choices: every choice changes it here at once. A screen reader hears what it is.
+        val previewLabel = stringResource(com.jake.duolauncher.R.string.customize_preview, widgetName)
+        preview?.let { Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).clearAndSetSemantics { contentDescription = previewLabel }
+            .testTag("widget-customize-preview"), contentAlignment = Alignment.Center) { it() } }
         SegmentRow(CustomizeTab.entries, tab, { it.label }, { "widget-customize-tab-${it.name.lowercase()}" }) { tab = it }
         // A steady height whatever tab is open, so the sheet does not jump as tabs change.
         Column(Modifier.weight(1f, fill = false).heightIn(min = 300.dp).verticalScroll(rememberScrollState()).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -139,7 +152,7 @@ internal fun WidgetActions(
                 CustomizeTab.LOOK -> {
                     if (inflatable) {
                         CustomizeHeading(stringResource(com.jake.duolauncher.R.string.widget_look), "Inflated gives it big, puffy figures.")
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.testTag("widget-look-${placement.slot}")) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.selectableGroup().testTag("widget-look-${placement.slot}")) {
                             com.jake.duolauncher.widgets.WidgetLook.entries.forEach { look ->
                                 val isInflated = look == com.jake.duolauncher.widgets.WidgetLook.INFLATED
                                 SwatchTile(stringResource(if (isInflated) com.jake.duolauncher.R.string.widget_look_inflated else com.jake.duolauncher.R.string.widget_look_standard),
@@ -152,12 +165,12 @@ internal fun WidgetActions(
                     }
                     if (inflated) {
                         CustomizeHeading(stringResource(com.jake.duolauncher.R.string.widget_look_colour))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.horizontalScroll(rememberScrollState()).testTag("widget-palette-${placement.slot}")) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.horizontalScroll(rememberScrollState()).selectableGroup().testTag("widget-palette-${placement.slot}")) {
                             com.jake.duolauncher.widgets.InflatedPalette.entries.forEach { palette ->
                                 val on = com.jake.duolauncher.widgets.WidgetLooks.palette(placement.slot) == palette
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clip(Corner.medium)
-                                    .clickable(onClickLabel = palette.label) { com.jake.duolauncher.widgets.WidgetLooks.setPalette(lookContext, placement.slot, palette) }
-                                    .semantics { selected = on; contentDescription = palette.label }
+                                    .selectable(on, role = Role.RadioButton) { com.jake.duolauncher.widgets.WidgetLooks.setPalette(lookContext, placement.slot, palette) }
+                                    .semantics(mergeDescendants = true) { }
                                     .testTag("widget-palette-${palette.name.lowercase()}-${placement.slot}").padding(4.dp)) {
                                     Box(Modifier.size(44.dp).border(if (on) 3.dp else 0.dp, launcherAccent().first, CircleShape).padding(if (on) 5.dp else 0.dp)
                                         .clip(CircleShape).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(palette.deepColor, palette.paleColor))))
@@ -224,7 +237,7 @@ internal fun WidgetActions(
                         val room = WidgetSpanConstraints(WidgetSpan(minWidth, minHeight), WidgetSpan(minWidth, minHeight), WidgetSpan(maxWidth, maxHeight), true, true)
                         val sizes = IosWidgetSizes.allowed(room)
                         CustomizeHeading(stringResource(com.jake.duolauncher.R.string.resize), "Greyed sizes don't fit where it sits.")
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.testTag("widget-ios-sizes")) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.selectableGroup().testTag("widget-ios-sizes")) {
                             IosWidgetSizes.ALL.forEach { size ->
                                 val current = size.width == placement.spanX && size.height == placement.spanY
                                 val possible = feasible && size in sizes && (current || isValid(size.width, size.height))
@@ -310,7 +323,7 @@ internal enum class CustomizeTab(val label: String) { LOOK("Look"), SIZE("Size")
 @Composable
 private fun CustomizeHeading(title: String, detail: String? = null) {
     Column(Modifier.padding(top = 6.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
         detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
@@ -319,7 +332,7 @@ private fun CustomizeHeading(title: String, detail: String? = null) {
 @Composable
 private fun SwatchGrid(modifier: Modifier, content: @Composable (Modifier) -> Unit) {
     // FlowRow with a fixed share each: three across on a phone, so a label of two words fits under its picture.
-    BoxWithConstraints(modifier.fillMaxWidth()) {
+    BoxWithConstraints(modifier.fillMaxWidth().selectableGroup()) {
         val each = (maxWidth - 24.dp) / 3
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { content(Modifier.width(each)) }
     }
@@ -330,8 +343,11 @@ private fun SwatchGrid(modifier: Modifier, content: @Composable (Modifier) -> Un
 private fun SwatchTile(label: String, selected: Boolean, tag: String, onClick: () -> Unit, modifier: Modifier = Modifier,
     enabled: Boolean = true, height: androidx.compose.ui.unit.Dp = 72.dp, picture: @Composable () -> Unit) {
     val accent = launcherAccent().first
-    Column(modifier.clip(Corner.medium).clickable(enabled = enabled, onClickLabel = "Choose $label", onClick = onClick)
-        .semantics { this.selected = selected; contentDescription = label }.testTag(tag).alpha(if (enabled) 1f else .4f).padding(2.dp),
+    val unavailable = stringResource(com.jake.duolauncher.R.string.customize_does_not_fit)
+    // A choice among several, as a screen reader should hear it: its name, whether it is the one chosen, and, when greyed, why.
+    Column(modifier.clip(Corner.medium).selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+        .semantics(mergeDescendants = true) { contentDescription = label; if (!enabled) stateDescription = unavailable }
+        .testTag(tag).alpha(if (enabled) 1f else .4f).padding(2.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().height(height).clip(Corner.medium).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .06f))
             .border(if (selected) 3.dp else 1.dp, if (selected) accent else MaterialTheme.colorScheme.onSurface.copy(alpha = .10f), Corner.medium)

@@ -103,15 +103,15 @@ private fun InflatedBatteryFace(slot: Int, reading: BatteryReading, palette: Inf
     GlassCard(onClick = onOptions, padding = 10.dp, modifier = Modifier.testTag("uno-battery-$slot")) {
         Box(Modifier.weight(1f).fillMaxWidth().inflatedPress(), contentAlignment = Alignment.Center) {
             val low = !reading.charging && reading.level in 0..20
+            val ink = LocalGlassInk.current.primary
             Canvas(Modifier.fillMaxHeight().aspectRatio(1f)) {
-                inflatedRing(reading.level.coerceAtLeast(0) / 100f, palette, 6.dp.toPx(), if (low) androidx.compose.ui.graphics.Color(0xFFFF7A45)
-                    else androidx.compose.ui.graphics.Color.White)
+                inflatedRing(reading.level.coerceAtLeast(0) / 100f, palette, 6.dp.toPx(), ink, if (low) androidx.compose.ui.graphics.Color(0xFFFF7A45) else ink)
             }
             Box(Modifier.fillMaxHeight().aspectRatio(1f), contentAlignment = Alignment.Center) {
                 InflatedFigures(if (reading.level >= 0) "${reading.level}%" else "", palette, Modifier.fillMaxWidth(.66f).fillMaxHeight(.4f),
                     fit = "100%", squashY = WidgetLookRules.squash(reading.level.coerceAtLeast(0)),
                     description = if (reading.level >= 0) "Battery ${reading.level}%" else null)
-                if (reading.charging) Icon(Icons.Rounded.Bolt, "Charging", tint = androidx.compose.ui.graphics.Color.White,
+                if (reading.charging) Icon(Icons.Rounded.Bolt, "Charging", tint = ink,
                     modifier = Modifier.align(Alignment.TopCenter).fillMaxHeight(.2f).aspectRatio(1f).offset(y = 12.dp))
             }
         }

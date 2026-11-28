@@ -42,10 +42,16 @@ internal fun GlassCard(modifier: Modifier = Modifier, padding: androidx.compose.
     val previewing = LocalWidgetPreview.current
     val cardStyle = LocalWidgetStyle.current == WidgetStyle.CARD
     val hyper = LocalWidgetStyle.current == WidgetStyle.HYPER
+    val frosted = LocalWidgetStyle.current == WidgetStyle.FROSTED
+    val bare = LocalWidgetStyle.current == WidgetStyle.NONE
+    // Tiles that hold the ink up themselves (or have nothing to hold it up with): no veil behind the content.
+    val unveiled = hyper || frosted || bare
     val slotPaints = LocalSlotPaints.current
     // Built-in widget text follows the wallpaper behind it: white on dark, dark ink on pale. On a card it follows light or dark only.
     // An inflated widget's plate is black, light or dark: its ink is white.
-    val ink = if (LocalWidgetLook.current != null) com.jake.duolauncher.appearance.AdaptiveInk(Color.White, Modifier) else if (cardStyle) cardInk() else rememberAdaptiveInk(glass?.tint ?: Glass, if (glass != null) .14f else .24f)
+    val ink = if (com.jake.duolauncher.widgets.LocalOnPlate.current) com.jake.duolauncher.appearance.AdaptiveInk(Color.White, Modifier)
+        else if (cardStyle) cardInk()
+        else rememberAdaptiveInk(glass?.tint ?: Glass, when { bare -> 0f; frosted -> .26f; glass != null -> .14f; else -> .24f })
     val lobed = LocalWidgetShape.current
     // On a card there is no glass: a button inside it is the flat kind. As glass it took the wallpaper's colour through an opaque card, and on
     // a dark wallpaper came out dark under the card's dark ink ("Allow" on the Screen time widget).
@@ -57,7 +63,7 @@ internal fun GlassCard(modifier: Modifier = Modifier, padding: androidx.compose.
             // since a corner of the usual layout would fall outside a scalloped outline.
             // Hyper glass keeps no veil, as in its rounded square: its own shade holds the ink up.
             BoxWithConstraints(modifier.fillMaxSize().then(if (cardStyle) Modifier else ink.track)
-                .then(if (cardStyle || hyper) Modifier else Modifier.background(GlassVeil.behind(ink.color)))
+                .then(if (cardStyle || unveiled) Modifier else Modifier.background(GlassVeil.behind(ink.color)))
                 .then(if (previewing) Modifier else Modifier.clickable(onClick = onClick)), contentAlignment = androidx.compose.ui.Alignment.Center) {
                 val side = minOf(maxWidth, maxHeight)
                 // The widget is laid out exactly as in its rounded square (same size, same margins) and drawn smaller, so every widget keeps its
@@ -71,7 +77,7 @@ internal fun GlassCard(modifier: Modifier = Modifier, padding: androidx.compose.
             Column(modifier.fillMaxSize().then(if (slotPaints) Modifier else Modifier.widgetCard(Corner.widget)).clip(Corner.widget)
                 .then(if (previewing) Modifier else Modifier.clickable(onClick = onClick)).padding(padding),
                 verticalArrangement = Arrangement.SpaceBetween, content = content)
-        } else if (hyper && slotPaints) {
+        } else if (unveiled && slotPaints) {
             // Hyper glass: the slot has painted it (see Modifier.hyperWidget). A second layer of live glass here drew its own rim, which the
             // split of colour turned into a red and green outline.
             Column(modifier.fillMaxSize().then(ink.track).clip(Corner.widget).then(if (previewing) Modifier else Modifier.clickable(onClick = onClick))
@@ -112,7 +118,7 @@ internal fun ClockCard(onClick: () -> Unit) {
             com.jake.duolauncher.widgets.widgetAccent(com.jake.duolauncher.widgets.WidgetColors.Warm))
         Column {
             Text(time.format(DateTimeFormatter.ofPattern(format)), color = ink.primary, style = com.jake.duolauncher.widgets.WidgetType.number(38.sp),
-                maxLines = 1, modifier = Modifier.semantics { contentDescription = "Clock widget; tap to replace" })
+                maxLines = 1, modifier = Modifier.semantics { contentDescription = "Clock, ${time.format(DateTimeFormatter.ofPattern(format))}" })
             Text(time.format(DateTimeFormatter.ofPattern("EEE d MMM")), color = ink.soft(.92f), style = UnoType.caption1.copy(fontWeight = FontWeight.Medium), maxLines = 1)
         }
     }

@@ -28,10 +28,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.composed
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -71,12 +73,16 @@ internal fun WidgetSlot(id: Int, slot: Int, controller: WidgetController, modifi
     // A small Uno widget can take one of Material's shapes (its options, with Appearance › Style at Balanced or Expressive).
     val shapeContext = androidx.compose.ui.platform.LocalContext.current
     remember { WidgetShapes.load(shapeContext); WidgetLooks.load(shapeContext); true }
-    // Widget options › Look: an inflated widget sits on its own black plate, in place of its card or glass.
+    // Widget options › Look: an inflated widget sits on its own black plate, or on the tile it chose (any style, or none), kept apart from
+    // its standard style.
     val look = WidgetLooks.resolve(slot, id, WidgetStacks.stacks[slot].orEmpty().isNotEmpty())
     val lobed = WidgetShapeRules.outline(WidgetShapeRules.resolve(WidgetShapes.own(slot), id, WidgetStacks.stacks[slot].orEmpty().isNotEmpty(), Expression.now.widgetShapes, square))
-    val drawnStyle = if (look != null) WidgetStyle.CARD else style
+    val inflatedTile = if (look == null) null else com.jake.duolauncher.widgets.WidgetLookRules.tile(WidgetLooks.tile(slot), LocalPageGlass.current != null,
+        hyperAvailable = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU)
+    val onPlate = look != null && inflatedTile == null
+    val drawnStyle = if (look == null) style else inflatedTile ?: WidgetStyle.CARD
     CompositionLocalProvider(LocalWidgetStyle provides drawnStyle, LocalSlotPaints provides true, LocalWidgetShape provides lobed, LocalWidgetLook provides look,
-        com.jake.duolauncher.widgets.LocalLettering provides WidgetLooks.lettering(slot)) {
+        com.jake.duolauncher.widgets.LocalOnPlate provides onPlate, com.jake.duolauncher.widgets.LocalLettering provides WidgetLooks.lettering(slot)) {
         WidgetSlotBody(id, slot, controller, modifier, onAdd, fallback, drawnStyle)
     }
 }
@@ -119,7 +125,11 @@ private fun WidgetSlotBody(id: Int, slot: Int, controller: WidgetController, mod
         // In a Material shape: the card's own fill in that outline, or glass bent along it (the lobed lens), in place of the rounded square.
         // The Lock Screen clock sits bare on the wallpaper: a card behind its white type made it unreadable.
         if (WidgetStyleRules.bare(id) && members.isEmpty()) Modifier
-        else if (LocalWidgetLook.current != null) Modifier.inflatedPlate(lobed?.shape ?: Corner.widget, LocalWidgetLook.current!!)
+        else if (com.jake.duolauncher.widgets.LocalOnPlate.current) Modifier.inflatedPlate(lobed?.shape ?: Corner.widget, LocalWidgetLook.current!!)
+        // No tile: the widget straight on the wallpaper (still clipped to its shape, below, so what paints to its edge keeps the outline).
+        else if (style == WidgetStyle.NONE) Modifier
+        // Frosted, as a Home folder is: the blurred wallpaper picture Home keeps, in any outline; frosted live glass until that picture is ready.
+        else if (style == WidgetStyle.FROSTED && glass != null) Modifier.frostedWidget(lobed, glass)
         else if (lobed != null && style == WidgetStyle.CARD) Modifier.widgetCard(lobed.shape)
         // Hyper glass in a Material shape: bent, grained and lit along that outline; its plain glass until the wallpaper's picture is ready.
         else if (lobed != null && style == WidgetStyle.HYPER && glass != null) Modifier.hyperWidget(lobed.shape, glass.tint) {
@@ -366,11 +376,30 @@ internal fun widgetLabel(id: Int, controller: WidgetController) = when (id) {
 internal fun MovableWidget(id: Int, slot: Int, controller: WidgetController, drag: HomeDragState,
     target: DropTarget?, modifier: Modifier, page: Int, square: Boolean = true, onAdd: () -> Unit) {
     val cell = DropTarget.Widget(slot)
+    // Where the widget is in the window, for the window that grows out of it when a tap opens its app.
+    val bounds = remember { android.graphics.Rect() }
+    val openContext = androidx.compose.ui.platform.LocalContext.current
+    val openView = LocalView.current
+    // A tap on one of Uno's widgets opens what it is about (its app), as on Pixel; one with nothing to open opens Customize.
+    val open: (Int) -> () -> Unit = { faceId -> { if (!com.jake.duolauncher.widgets.WidgetOpen.launch(openContext, openView, faceId, bounds)) onAdd() } }
+    // The widget as last drawn, kept for the picture that follows the finger when it is dragged (as Pixel lifts the widget itself).
+    val ghost = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    DisposableEffect(slot, ghost) { WidgetGhosts.layers[slot] = ghost; onDispose { if (WidgetGhosts.layers[slot] === ghost) WidgetGhosts.layers.remove(slot) } }
     // A widget about to take another into its stack grows a little and takes a ring and a soft plate, as a folder target does on iOS.
     val stackIntent = drag.stackIntentSlot == slot
     val intent by animateFloatAsState(if (stackIntent) 1f else 0f, label = "stack intent")
+    // A widget just added springs in, as one dropped on Pixel's Home does.
+    val landing = remember { androidx.compose.animation.core.Animatable(1f) }
+    val landingHere = WidgetLanding.slot == slot
+    LaunchedEffect(landingHere) {
+        if (!landingHere) return@LaunchedEffect
+        landing.snapTo(.82f)
+        WidgetLanding.slot = null
+        landing.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = .55f, stiffness = 380f))
+    }
     WidgetSlot(id, slot, controller, modifier.dropRegion(drag, cell, page = page, widgetId = id)
-        .graphicsLayer { val scale = 1f + .05f * intent; scaleX = scale; scaleY = scale }
+        .onGloballyPositioned { it.boundsInWindow().let { r -> bounds.set(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt()) } }
+        .graphicsLayer { val scale = (1f + .05f * intent) * landing.value; scaleX = scale; scaleY = scale }
         .drawWithContent {
             drawContent()
             if (intent > 0f) {
@@ -386,28 +415,78 @@ internal fun MovableWidget(id: Int, slot: Int, controller: WidgetController, dra
         .alpha(if (drag.source?.target == cell) .3f else 1f)
         .border(if (drag.active && target == cell) 2.dp else 0.dp,
             if (drag.active && target == cell) Color.White else Color.Transparent, Corner.widget)
-        .semantics { onLongClick("Move or replace widget") { onAdd(); true } }, onAdd, square) { faceId, faceSlot ->
-        when (faceId) {
-            CLOCK_WIDGET -> ClockCard(onAdd)
-            DATE_WIDGET -> DateCard(onAdd)
-            FOLDER_WIDGET -> LargeFolderFace(faceSlot, onAdd)
-            INFO_WIDGET -> if (faceSlot % 3 == 2) ExpandedCard(onAdd) else GlassCard(onClick = onAdd) {
-                val ink = LocalGlassInk.current
-                Icon(Icons.Rounded.Widgets, null, tint = ink.primary, modifier = Modifier.size(28.dp))
-                Text(stringResource(com.jake.duolauncher.R.string.your_widgets), color = ink.primary, fontSize = 15.sp, maxLines = 1)
-                Text(stringResource(com.jake.duolauncher.R.string.tap_to_choose), color = ink.soft(), fontSize = 12.sp)
-            }
-            else -> {
-                val library = UnoWidgets.byId(faceId)
-                if (library != null) library.face(faceSlot, onAdd)
-                else Surface(Modifier.fillMaxSize().clickable(onClick = onAdd), color = Glass.copy(alpha = .18f),
-                    shape = Corner.large, border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .25f))) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Rounded.Add, null, tint = Color.White)
-                        Text(if (faceId >= 0) "Widget unavailable" else "Add widget", color = Color.White, fontSize = 12.sp)
-                    }
+        .semantics { onLongClick("Move or replace widget") { onAdd(); true } }
+        // Inside the dimming above, so the picture is the widget at full strength.
+        .drawWithContent { ghost.record { this@drawWithContent.drawContent() }; drawLayer(ghost) }, onAdd, square) { faceId, faceSlot ->
+        UnoWidgetFace(faceId, faceSlot, onAdd, open)
+    }
+}
+
+
+/** One of Uno's own widgets (or the stand-in for one that is missing), drawn by [faceId] for the data in [faceSlot]. A tap opens what it is
+ *  about ([open]), or [onOptions] where it has nothing to open. */
+@Composable
+internal fun UnoWidgetFace(faceId: Int, faceSlot: Int, onAdd: () -> Unit, open: (Int) -> () -> Unit) {
+    when (faceId) {
+        CLOCK_WIDGET -> ClockCard(open(faceId))
+        DATE_WIDGET -> DateCard(open(faceId))
+        FOLDER_WIDGET -> LargeFolderFace(faceSlot, onAdd)
+        INFO_WIDGET -> if (faceSlot % 3 == 2) ExpandedCard(onAdd) else GlassCard(onClick = onAdd) {
+            val ink = LocalGlassInk.current
+            Icon(Icons.Rounded.Widgets, null, tint = ink.primary, modifier = Modifier.size(28.dp))
+            Text(stringResource(com.jake.duolauncher.R.string.your_widgets), color = ink.primary, fontSize = 15.sp, maxLines = 1)
+            Text(stringResource(com.jake.duolauncher.R.string.tap_to_choose), color = ink.soft(), fontSize = 12.sp)
+        }
+        else -> {
+            val library = UnoWidgets.byId(faceId)
+            if (library != null) library.face(faceSlot, open(faceId))
+            else Surface(Modifier.fillMaxSize().clickable(onClick = onAdd), color = Glass.copy(alpha = .18f),
+                shape = Corner.large, border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .25f))) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Rounded.Add, null, tint = Color.White)
+                    Text(if (faceId >= 0) "Widget unavailable" else "Add widget", color = Color.White, fontSize = 12.sp)
                 }
             }
         }
     }
 }
+
+/**
+ * A placed widget as Customize shows it at the top: one of Uno's drawn as its slot draws it on Home (its style, shape and look, changing as they
+ * are chosen), an app's as its provider's preview (a second live view of it would take its updates from the one on Home). It takes no touches.
+ */
+@Composable
+internal fun WidgetCustomizePreview(placement: WidgetPlacement, controller: WidgetController, modifier: Modifier) {
+    val appMembers = WidgetStacks.stacks[placement.slot].orEmpty().any { !StackRules.isUno(it) }
+    Box(modifier) {
+        if (placement.id < 0 && !appMembers) WidgetSlot(placement.id, placement.slot, controller, Modifier.fillMaxSize(), onAdd = {},
+            square = placement.spanX == placement.spanY) { faceId, faceSlot -> UnoWidgetFace(faceId, faceSlot, {}, { {} }) }
+        else {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val info = remember(placement.id) { if (placement.id >= 0) controller.manager.getAppWidgetInfo(placement.id) else null }
+            if (info != null) WidgetProviderPreview(WidgetCatalogEntry(info, info.loadLabel(context.packageManager).toString(), "", ""),
+                WidgetSpan(placement.spanX, placement.spanY), Modifier.fillMaxSize().clip(Corner.widget))
+        }
+        Box(Modifier.matchParentSize().pointerInput(Unit) {
+            awaitPointerEventScope { while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.forEach { it.consume() } }
+        }.then(Modifier.clearAndSetSemantics { }))
+    }
+}
+
+/** A frosted widget: the blurred wallpaper picture with a soft tint and a fine rim (as a Home folder's tile), in [lobed]'s outline or the rounded
+ *  square. Until the picture is ready, frosted live glass: bent along a rounded square, or unbent glass in a Material shape. */
+@Composable
+private fun Modifier.frostedWidget(lobed: com.jake.duolauncher.appearance.LobedShape?, glass: PageGlass): Modifier {
+    val shape = lobed?.shape ?: Corner.widget
+    val dark = com.jake.duolauncher.appearance.DuoAppearanceRuntime.dark
+    return frostedGlass(shape, if (dark) Color.Black.copy(alpha = .22f) else Color.White.copy(alpha = .26f), elevated = false, card = false) {
+        if (lobed != null) shapedGlass(glass, lobed.shape, lobed.takeIf { it.bends }, surface = GlassFinish.tint(glass.tint.copy(alpha = GlassKind.REGULAR.tintAlpha)))
+        else liquidGlass(glass.backdrop, Corner.widget, glass.tint, kind = GlassKind.REGULAR, settings = glass.settings)
+    }
+}
+
+/** Each placed widget's last drawing, by slot, for the drag ghost (see MovableWidget). */
+internal object WidgetGhosts { val layers = mutableMapOf<Int, androidx.compose.ui.graphics.layer.GraphicsLayer>() }
+
+/** The slot of a widget just added (from the widgets sheet, or dropped from it), which springs in when it first appears on Home. */
+internal object WidgetLanding { var slot by mutableStateOf<Int?>(null) }

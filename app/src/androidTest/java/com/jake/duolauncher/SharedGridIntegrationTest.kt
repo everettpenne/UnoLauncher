@@ -56,7 +56,7 @@ class SharedGridIntegrationTest {
             compose.runOnIdle { model().removePlacement(DropTarget.Widget(0)) }
             val catalogBaseline = model().state.value.layout
             compose.onNodeWithTag("home-cell-0").performTouchInput { longClick() }
-            compose.onNodeWithText("Home options").assertIsDisplayed()
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("empty-space-widgets").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("empty-space-widgets").performClick()
             // The picker slides in; on a slow emulator it is not there the instant the menu row is tapped.
             compose.waitUntil(30_000) { runCatching { compose.onNodeWithTag("visual-widget-picker").assertIsDisplayed() }.isSuccess }
@@ -64,7 +64,9 @@ class SharedGridIntegrationTest {
             compose.onNodeWithTag("visual-widget-picker").assertIsDisplayed()
             compose.onNodeWithText("Widgets").assertIsDisplayed()
             compose.onNode(hasText("Search widgets") and hasSetTextAction()).assertIsDisplayed()
-            // The picker lists the whole built-in library now, so the Clock tile can be below the fold.
+            // Uno's widgets are an app in the sheet, as on Pixel: its row opens them; the Clock tile can be below the fold.
+            compose.onNodeWithTag("widget-catalog-list", useUnmergedTree = true).performScrollToNode(hasTestTag("widget-app-$UNO_WIDGET_PACKAGE"))
+            compose.onNodeWithTag("widget-app-$UNO_WIDGET_PACKAGE", useUnmergedTree = true).performClick()
             compose.onNodeWithTag("widget-catalog-list", useUnmergedTree = true).performScrollToNode(hasTestTag("widget-builtin-$CLOCK_WIDGET"))
             compose.onNodeWithTag("widget-builtin-$CLOCK_WIDGET").assertIsDisplayed()
                 .assertTextContains("Clock")
@@ -154,18 +156,23 @@ class SharedGridIntegrationTest {
             compose.runOnIdle { model().placeWidget(WidgetPlacement(slot, id, 1, 0, 0, 1, 2)) }
             compose.onNodeWithContentDescription("Home page 2").performClick()
             compose.waitForIdle()
+            // Held and let go, as on Pixel: the menu opens and the resize frame comes round the widget; Back puts both away.
             compose.onNodeWithTag("widget-slot-$slot").performTouchInput { longClick() }
-            compose.onNodeWithText("Widget options").assertIsDisplayed()
-            pressBack()
-            compose.onNodeWithText("Widget options").assertDoesNotExist()
-            compose.onNodeWithTag("widget-slot-$slot").performTouchInput { longClick() }
-            compose.onNodeWithText("Widget options").assertIsDisplayed()
-            compose.onNodeWithText("Resize on Home").performClick()
+            compose.onNodeWithTag("hold-edit-widget").assertIsDisplayed()
             compose.onNodeWithTag("widget-resize-preview-$slot").assertIsDisplayed()
-            compose.onNodeWithTag("widget-resize-handle-$slot").performTouchInput {
-                down(center); moveBy(Offset(width * 2f, 0f), 400); up()
+            pressBack()
+            compose.onNodeWithTag("widget-resize-preview-$slot").assertDoesNotExist()
+            compose.onNodeWithTag("hold-edit-widget").assertDoesNotExist()
+            compose.onNodeWithTag("widget-slot-$slot").performTouchInput { longClick() }
+            compose.onNodeWithTag("hold-edit-widget").performClick()
+            compose.onNodeWithText("Customize").assertIsDisplayed()
+            pressBack()
+            // The frame's right edge, dragged two cells: the size is kept when the finger lifts.
+            compose.onNodeWithTag("widget-slot-$slot").performTouchInput { longClick() }
+            compose.onNodeWithTag("widget-resize-handle-$slot-right").performTouchInput {
+                down(center); moveBy(Offset(width * 6f, 0f), 400); up()
             }
-            compose.onNodeWithText("Apply").performClick()
+            compose.waitForIdle()
             val resized = requireNotNull(model().placement(slot))
             assertTrue("Dragging the handle increases the widget width", resized.spanX > 1)
             val options = manager.getAppWidgetOptions(id)
@@ -211,9 +218,7 @@ class SharedGridIntegrationTest {
             compose.onNode(hasText("Search widgets") and hasSetTextAction())
                 .performTextInput(provider.loadLabel(compose.activity.packageManager).toString())
             compose.onNodeWithTag("widget-provider-${provider.provider.flattenToString()}").performScrollTo().performClick()
-            compose.onNodeWithTag("widget-placement-preview").assertIsDisplayed().assert(
-                SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Ready to place"))
-            compose.onNodeWithTag("widget-placement-apply").performClick()
+            compose.onNodeWithTag("widget-add-app:${provider.provider.flattenToString()}").performScrollTo().performClick()
             compose.waitUntil(40_000) { model().placement(slot)?.id?.let { it >= 0 } == true }
             val placed = requireNotNull(model().placement(slot))
             createdId = placed.id

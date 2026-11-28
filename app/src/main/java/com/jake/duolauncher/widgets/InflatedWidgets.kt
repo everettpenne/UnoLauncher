@@ -63,7 +63,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.luminance
 import com.jake.duolauncher.GlassCard
+import com.jake.duolauncher.WidgetStyle
+import com.jake.duolauncher.WidgetStyleRules
+import com.jake.duolauncher.appearance.LocalGlassInk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -113,6 +117,11 @@ internal object WidgetLookRules {
     const val LOOK = "widgetLook_"
     const val PALETTE = "widgetPalette_"
     const val LETTERING = "widgetLettering_"
+    const val TILE = "widgetLookTile_"
+
+    /** What an inflated widget sits on: its own [tile] choice, as it can be drawn (see WidgetStyleRules.available), or null for its black plate. */
+    fun tile(tile: WidgetStyle?, glassAvailable: Boolean, hyperAvailable: Boolean = true): WidgetStyle? =
+        tile?.let { WidgetStyleRules.available(it, glassAvailable, hyperAvailable) }
 
     /** The widgets drawn inflated: their face is made for it. Others keep their standard look and are not offered one. */
     val inflatable = setOf(UnoWidgets.ANALOG_CLOCK, com.jake.duolauncher.CLOCK_WIDGET, com.jake.duolauncher.DATE_WIDGET, UnoWidgets.BATTERY,
@@ -224,13 +233,14 @@ internal object WidgetLooks {
     private val looks = mutableStateMapOf<Int, WidgetLook>()
     private val palettes = mutableStateMapOf<Int, InflatedPalette>()
     private val letterings = mutableStateMapOf<Int, InflatedLettering>()
+    private val tiles = mutableStateMapOf<Int, WidgetStyle>()
     private var loaded = false
 
     fun load(context: Context) { if (!loaded) reload(context) }
 
     fun reload(context: Context) {
         loaded = true
-        looks.clear(); palettes.clear(); letterings.clear()
+        looks.clear(); palettes.clear(); letterings.clear(); tiles.clear()
         context.getSharedPreferences("appearance", Context.MODE_PRIVATE).all.forEach { (key, value) ->
             when {
                 key.startsWith(WidgetLookRules.LOOK) -> key.removePrefix(WidgetLookRules.LOOK).toIntOrNull()?.let { slot ->
@@ -239,6 +249,8 @@ internal object WidgetLooks {
                     WidgetLookRules.parsePalette(value as? String)?.let { palettes[slot] = it } }
                 key.startsWith(WidgetLookRules.LETTERING) -> key.removePrefix(WidgetLookRules.LETTERING).toIntOrNull()?.let { slot ->
                     WidgetLookRules.parseLettering(value as? String)?.let { letterings[slot] = it } }
+                key.startsWith(WidgetLookRules.TILE) -> key.removePrefix(WidgetLookRules.TILE).toIntOrNull()?.let { slot ->
+                    WidgetStyleRules.parse(value as? String)?.let { tiles[slot] = it } }
             }
         }
     }
@@ -246,6 +258,8 @@ internal object WidgetLooks {
     fun look(slot: Int): WidgetLook = looks[slot] ?: WidgetLook.STANDARD
     fun palette(slot: Int): InflatedPalette = palettes[slot] ?: InflatedPalette.ICE
     fun lettering(slot: Int): InflatedLettering = letterings[slot] ?: InflatedLettering.CLASSIC
+    /** The tile an inflated widget sits on, or null for its black plate. Kept apart from the widget's standard style. */
+    fun tile(slot: Int): WidgetStyle? = tiles[slot]
 
     /** The palette the widget in [slot] is drawn inflated in now, or null. */
     fun resolve(slot: Int, id: Int, stacked: Boolean): InflatedPalette? = WidgetLookRules.resolve(looks[slot], palettes[slot], id, stacked)
@@ -267,16 +281,26 @@ internal object WidgetLooks {
         letterings[slot] = lettering
     }
 
+    /** Sets the tile an inflated widget sits on; null puts it back on its plate. */
+    fun setTile(context: Context, slot: Int, tile: WidgetStyle?) {
+        val edit = context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit()
+        if (tile == null) { edit.remove(WidgetLookRules.TILE + slot); tiles.remove(slot) }
+        else { edit.putString(WidgetLookRules.TILE + slot, tile.name); tiles[slot] = tile }
+        edit.apply()
+    }
+
     /** Forgets a removed widget's look, so a slot used again starts plain. */
     fun clear(context: Context, slot: Int) {
         context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().remove(WidgetLookRules.LOOK + slot).remove(WidgetLookRules.PALETTE + slot)
-            .remove(WidgetLookRules.LETTERING + slot).apply()
-        looks.remove(slot); palettes.remove(slot); letterings.remove(slot)
+            .remove(WidgetLookRules.LETTERING + slot).remove(WidgetLookRules.TILE + slot).apply()
+        looks.remove(slot); palettes.remove(slot); letterings.remove(slot); tiles.remove(slot)
     }
 }
 
 /** The palette of the inflated widget being drawn, or null when it has its standard look. Its slot paints the plate. */
 internal val LocalWidgetLook = compositionLocalOf<InflatedPalette?> { null }
+/** True while the inflated widget being drawn sits on its black plate (it has no tile of its own), so its ink is white. */
+internal val LocalOnPlate = compositionLocalOf { false }
 
 /** How the inflated widget being drawn lays its figures out (see [InflatedLettering]). */
 internal val LocalLettering = compositionLocalOf { InflatedLettering.CLASSIC }
@@ -499,11 +523,11 @@ internal fun InflatedFigures(text: String, palette: InflatedPalette, modifier: M
 }
 
 /** A ring for a share of something (the battery, the day): a faint track, a soft glow of [palette] under the filled part, and the part in [tint]. */
-internal fun DrawScope.inflatedRing(fraction: Float, palette: InflatedPalette, stroke: Float, tint: Color = Color.White) {
+internal fun DrawScope.inflatedRing(fraction: Float, palette: InflatedPalette, stroke: Float, ink: Color = Color.White, tint: Color = ink) {
     val inset = stroke * 1.1f
     val arc = androidx.compose.ui.geometry.Size(size.minDimension - inset * 2f, size.minDimension - inset * 2f)
     val topLeft = Offset((size.width - arc.width) / 2f, (size.height - arc.height) / 2f)
-    drawArc(Color.White.copy(alpha = .12f), -90f, 360f, false, topLeft, arc, style = Stroke(stroke))
+    drawArc(ink.copy(alpha = .14f), -90f, 360f, false, topLeft, arc, style = Stroke(stroke))
     val sweep = 360f * fraction.coerceIn(0f, 1f)
     if (sweep <= 0f) return
     drawArc(palette.glowColor.copy(alpha = .45f), -90f, sweep, false, topLeft, arc, style = Stroke(stroke * 2.2f, cap = StrokeCap.Round))
@@ -511,9 +535,9 @@ internal fun DrawScope.inflatedRing(fraction: Float, palette: InflatedPalette, s
     drawArc(tint, -90f, sweep, false, topLeft, arc, style = Stroke(stroke, cap = StrokeCap.Round))
 }
 
-/** The small white capitals an inflated face labels itself with (a weekday, a month). */
+/** The small capitals an inflated face labels itself with (a weekday, a month): white on the plate, else the tile's ink. */
 @Composable
-internal fun InflatedCaption(text: String, modifier: Modifier = Modifier, color: Color = Color.White.copy(alpha = .9f)) {
+internal fun InflatedCaption(text: String, modifier: Modifier = Modifier, color: Color = LocalGlassInk.current.soft(.9f)) {
     Text(text.uppercase(), color = color, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = modifier,
         style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = .14.sp))
 }
@@ -564,7 +588,7 @@ internal fun InflatedClockFace(slot: Int, palette: InflatedPalette, onOptions: (
                     drawCircle(Color.Black.copy(alpha = .5f), 4.5.dp.toPx(), c)
                     drawCircle(Color.White, 3.2.dp.toPx(), c)
                 }
-                Text(now.format(DateTimeFormatter.ofPattern("EEEE")).uppercase(), color = Color.White.copy(alpha = .92f), maxLines = 1,
+                Text(now.format(DateTimeFormatter.ofPattern("EEEE")).uppercase(), color = LocalGlassInk.current.soft(.92f), maxLines = 1,
                     style = TextStyle(fontSize = (side.value * .045f).coerceIn(6f, 10f).sp, fontWeight = FontWeight.SemiBold, letterSpacing = .12.sp),
                     modifier = Modifier.align(Alignment.TopStart).offset(side * .70f, side * .80f))
             }
@@ -581,7 +605,7 @@ internal fun InflatedTimeFace(palette: InflatedPalette, onClick: () -> Unit) {
     GlassCard(onClick = onClick, padding = 12.dp) {
         Box(Modifier.weight(1f).fillMaxWidth().inflatedPress()) {
             InflatedFigures(time.format(DateTimeFormatter.ofPattern(format)), palette, Modifier.fillMaxSize(), fit = if (is24) "00:00" else "12:00",
-                description = "Clock widget; tap to replace")
+                description = "Clock, ${time.format(DateTimeFormatter.ofPattern(format))}")
         }
         InflatedCaption(time.format(DateTimeFormatter.ofPattern("EEE d MMM")), Modifier.align(Alignment.CenterHorizontally))
     }
@@ -593,7 +617,8 @@ internal fun InflatedDateFace(palette: InflatedPalette, onClick: () -> Unit) {
     val date = com.jake.duolauncher.currentTime()
     GlassCard(onClick = onClick, padding = 12.dp) {
         InflatedCaption(date.format(DateTimeFormatter.ofPattern("EEEE")), Modifier.align(Alignment.CenterHorizontally),
-            color = androidx.compose.ui.graphics.lerp(palette.glowColor, Color.White, .45f))
+            color = LocalGlassInk.current.primary.let { ink -> if (ink.luminance() > .5f) androidx.compose.ui.graphics.lerp(palette.glowColor, ink, .45f)
+                else androidx.compose.ui.graphics.lerp(palette.deepColor, ink, .25f) })
         Box(Modifier.weight(1f).fillMaxWidth().inflatedPress()) {
             InflatedFigures(date.dayOfMonth.toString(), palette, Modifier.fillMaxSize(), fit = "00", description = date.dayOfMonth.toString())
         }

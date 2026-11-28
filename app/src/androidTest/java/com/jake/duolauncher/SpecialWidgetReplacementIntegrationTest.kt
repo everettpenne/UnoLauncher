@@ -42,12 +42,12 @@ class SpecialWidgetReplacementIntegrationTest {
             compose.onNodeWithTag("widget-replacement-locked").assertIsDisplayed().assertTextContains("Replace here")
             compose.onNodeWithContentDescription("Previous home page").assertDoesNotExist()
             compose.onNodeWithContentDescription("Next home page").assertDoesNotExist()
+            compose.onNodeWithTag("widget-placement-preview").assertIsDisplayed()
         } else {
+            // An ordinary replacement is chosen as any widget is on Pixel: selected, then Add (which keeps the old one's place and size).
             compose.onNodeWithTag("widget-replacement-locked").assertDoesNotExist()
-            compose.onNodeWithContentDescription("Previous home page").assertExists().assertIsNotEnabled()
-            compose.onNodeWithContentDescription("Next home page").assertExists().assertIsEnabled()
+            compose.onNodeWithTag(tag.replace("widget-provider-", "widget-add-app:")).assertExists()
         }
-        compose.onNodeWithTag("widget-placement-preview").assertIsDisplayed()
     }
 
     private fun exerciseReplacement(special: WidgetPlacement,
@@ -56,14 +56,14 @@ class SpecialWidgetReplacementIntegrationTest {
         val leadingHomeBefore = model().state.value.leadingSlots
         val locked = special.row + special.spanY > GRID_ROWS
         openReplacement(special.slot, provider, locked)
-        compose.onNodeWithTag("widget-placement-cancel").performClick()
+        compose.onNodeWithTag(if (locked) "widget-placement-cancel" else "widget-picker-close").performClick()
         assertEquals(special, model().placement(special.slot))
         assertEquals(ordinaryHomeBefore, model().state.value.homeSlots)
         assertEquals(leadingHomeBefore, model().state.value.leadingSlots)
         assertEquals(idsBefore, controller().host.appWidgetIds.toSet())
 
         openReplacement(special.slot, provider, locked)
-        compose.onNodeWithTag("widget-placement-apply").assertIsEnabled().performClick()
+        compose.onNodeWithTag(if (locked) "widget-placement-apply" else "widget-add-app:${provider.provider.flattenToString()}").assertIsEnabled().performClick()
         compose.waitUntil(10_000) {
             model().placement(special.slot)?.id?.let { it >= 0 && it != special.id } == true &&
                 controller().pendingPlacement == null

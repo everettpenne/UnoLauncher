@@ -130,8 +130,11 @@ private fun InflatedPlayer(slot: Int, context: Context, live: NowPlaying?, np: M
     palette: InflatedPalette, onOptions: () -> Unit) {
     GlassCard(onClick = { val controller = live?.controller; if (controller != null) openPlayer(context, controller) else onOptions() },
         modifier = Modifier.testTag("uno-media-player-$slot"), padding = 0.dp) {
+        val tileInk = LocalGlassInk.current.primary
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            if (np == null) { EmptyPlayer(context, Color.White, Color.White.copy(alpha = .74f)); return@BoxWithConstraints }
+            if (np == null) { EmptyPlayer(context, tileInk, tileInk.copy(alpha = .74f)); return@BoxWithConstraints }
+            // Over the artwork's dark wash the ink is white; with no artwork it is the tile's (white on the plate).
+            val fg = if (art != null) Color.White else tileInk
             if (art != null) Box(Modifier.fillMaxSize().alpha(.55f)) { ArtWash(art) }
             @Suppress("UNUSED_EXPRESSION") tick
             val elapsed = MediaWidget.fraction(np.positionMs, np.positionUpdatedAtMs, np.speed, playing, SystemClock.elapsedRealtime(), np.durationMs)
@@ -142,17 +145,17 @@ private fun InflatedPlayer(slot: Int, context: Context, live: NowPlaying?, np: M
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // Small, the artwork sits by the title, cut to a cloud; wide, it has a tile of its own.
                     if (!wide && art != null) { CloudArt(art, Modifier.size(22.dp)); Spacer(Modifier.width(6.dp)) }
-                    Text(MediaWidget.displayTitle(np.title, np.playing), color = Color.White, style = UnoType.caption1.copy(fontWeight = FontWeight.SemiBold),
+                    Text(MediaWidget.displayTitle(np.title, np.playing), color = fg, style = UnoType.caption1.copy(fontWeight = FontWeight.SemiBold),
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("media-title"))
                 }
                 InflatedFigures(label, palette, Modifier.weight(1f).fillMaxWidth(), fit = if (label.length > 5) "0:00:00" else "00:00")
-                WavySeek(np, playing, tick, height = 26.dp)
-                Controls(context, playing, Color.White, art != null, Modifier.fillMaxWidth(), size = 38.dp)
+                WavySeek(np, playing, tick, height = 26.dp, ink = fg)
+                Controls(context, playing, fg, art != null, Modifier.fillMaxWidth(), size = 38.dp)
             }
             val tile = minOf(maxHeight - 16.dp, 92.dp)
             if (wide) Row(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                if (art != null) CloudArt(art, Modifier.size(tile)) else ArtTile(null, Color.White, Modifier.size(tile))
+                if (art != null) CloudArt(art, Modifier.size(tile)) else ArtTile(null, fg, Modifier.size(tile))
                 Column(Modifier.weight(1f).fillMaxHeight(), content = column)
             } else Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), content = column)
         }
@@ -172,7 +175,7 @@ private fun CloudArt(art: ImageBitmap, modifier: Modifier) {
  * so it costs no frames between. Tap to seek, as on the standard bar; a screen reader gets its value and can set it.
  */
 @Composable
-private fun WavySeek(now: MediaView, playing: Boolean, tick: Long, height: Dp) {
+private fun WavySeek(now: MediaView, playing: Boolean, tick: Long, height: Dp, ink: Color = Color.White) {
     @Suppress("UNUSED_EXPRESSION") tick
     val duration = now.durationMs
     val fraction = MediaWidget.fraction(now.positionMs, now.positionUpdatedAtMs, now.speed, playing, SystemClock.elapsedRealtime(), duration) ?: return
@@ -190,16 +193,16 @@ private fun WavySeek(now: MediaView, playing: Boolean, tick: Long, height: Dp) {
         val end = size.width * fraction
         val stroke = 3.dp.toPx()
         val gap = 5.dp.toPx()
-        if (end + gap < size.width) drawLine(Color.White.copy(alpha = .26f), Offset(end + gap, mid), Offset(size.width, mid), stroke, cap = StrokeCap.Round)
+        if (end + gap < size.width) drawLine(ink.copy(alpha = .26f), Offset(end + gap, mid), Offset(size.width, mid), stroke, cap = StrokeCap.Round)
         if (end > stroke) {
             val wave = androidx.compose.ui.graphics.Path()
             val a = 3.dp.toPx() * amplitude; val length = 16.dp.toPx()
             var x = 0f
             wave.moveTo(0f, mid)
             while (x < end - gap) { x = (x + 2f).coerceAtMost(end - gap); wave.lineTo(x, mid + a * kotlin.math.sin(2.0 * Math.PI * x / length).toFloat()) }
-            drawPath(wave, Color.White, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            drawPath(wave, ink, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
         }
-        drawLine(Color.White, Offset(end, mid - 7.dp.toPx()), Offset(end, mid + 7.dp.toPx()), 4.dp.toPx(), cap = StrokeCap.Round)
+        drawLine(ink, Offset(end, mid - 7.dp.toPx()), Offset(end, mid + 7.dp.toPx()), 4.dp.toPx(), cap = StrokeCap.Round)
     }
 }
 

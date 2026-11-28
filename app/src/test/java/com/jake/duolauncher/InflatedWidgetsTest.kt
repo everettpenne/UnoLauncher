@@ -102,4 +102,13 @@ class InflatedWidgetsTest {
         assertTrue(tilts.size > 1)
         (0..20).forEach { i -> "0123456789:%".forEach { c -> val (t, r) = WidgetLookRules.wobble(i, c); assertTrue(kotlin.math.abs(t) <= 9f && kotlin.math.abs(r) <= .03f) } }
     }
+
+    @Test fun anInflatedWidgetSitsOnItsPlateUnlessItChoseATile() {
+        assertNull(WidgetLookRules.tile(null, glassAvailable = true))
+        WidgetStyle.entries.forEach { assertEquals(it, WidgetLookRules.tile(it, glassAvailable = true)) }
+        assertEquals("glass off everywhere", WidgetStyle.CARD, WidgetLookRules.tile(WidgetStyle.GLASS, glassAvailable = false))
+        assertEquals(WidgetStyle.NONE, WidgetLookRules.tile(WidgetStyle.NONE, glassAvailable = false))
+        assertEquals("below Android 13", WidgetStyle.GLASS, WidgetLookRules.tile(WidgetStyle.HYPER, glassAvailable = true, hyperAvailable = false))
+        assertTrue(SettingsBackup.exportable(SettingsBackup.APPEARANCE, WidgetLookRules.TILE + 12))
+    }
 }

@@ -4,7 +4,7 @@ Uno's own widgets (Battery, Month, Moon phase and the rest) are drawn by the lau
 
 ## What a widget is
 
-- **A file** in `app/src/main/java/com/jake/duolauncher/widgets/`, named `<Name>Widget.kt`, in the package `com.jake.duolauncher.widgets`. It holds the widget's face (a `@Composable` taking `slot: Int` and `onOptions: () -> Unit`) and any helpers only it uses.
+- **A file** in `app/src/main/java/com/jake/duolauncher/widgets/`, named `<Name>Widget.kt`, in the package `com.jake.duolauncher.widgets`. It holds the widget's face (a `@Composable` taking `slot: Int` and `onOptions: () -> Unit`) and any helpers only it uses. Call `onOptions` for a tap that has nothing of its own to do: on Home it opens the app your widget is about when `WidgetOpen.target` (`widgets/WidgetOpen.kt`) names one (add yours there), and Customize otherwise.
 - **One line** in the registry, `widgets/UnoWidgets.kt`: an id constant and an `UnoWidgetDef(...)` entry. The widget picker, Home, layout backup and restore all read that list, so nothing else needs to change.
 - **Logic in plain functions** (calendar maths, moon phase, progress, formatting) that a JVM unit test can call. Put it in your widget file, or in `widgets/UnoWidgetLogic.kt` if another widget could use it. The face then only draws.
 
@@ -25,7 +25,7 @@ Copy the smallest existing widget (`NoteWidget.kt` or `ProgressWidget.kt`) and c
 
 The widget picker draws each Uno widget's **real face** as its preview, at the size it will have on Home, so what the person taps is what they get. Your face is drawn in a "preview" with two differences, and a good widget needs nothing special for either:
 
-- **It cannot be tapped.** `GlassCard` ignores its click in a preview, and the picker puts the "place this widget" tap on top. Anything else you make clickable inside a preview is covered by that tap too.
+- **It cannot be tapped.** `GlassCard` ignores its click in a preview, and the sheet puts its own tap (select, then Add) on top. Anything else you make clickable inside a preview is covered by that tap too.
 - **Its data is a sample.** Read your data through `WidgetData` as usual: in a preview, slot numbers are the reserved preview slots, `WidgetData.get` answers from `PreviewSamples` (add your widget's sample fields there, e.g. a note's text or a counter's count), and `WidgetData.set` is ignored, so a preview never saves anything.
 
 If your face shows something that comes from the phone rather than from `WidgetData` (the next alarm, the person's place, what is playing, their photos), check `LocalWidgetPreview.current` and show a plausible sample instead of an empty state: a preview that says "No alarm set" or "Nothing playing" tells the person nothing about the widget. `NextAlarmWidget`, `SunWidget`, `PhotosWidget` and `MediaPlayerWidget` are the examples. The look follows the widgets' shared palette in `WidgetStyle.kt` (`widgetAccent`, `WidgetColors`): one splash of colour per widget, the wallpaper accent when the person has turned that on.

@@ -467,6 +467,7 @@ class LauncherModel(application: Application) : AndroidViewModel(application) {
     fun removeHomePage(page: Int): Boolean = commitLayout(mutable.value.layout.withoutPage(page))
     fun moveWidgetTo(slot: Int, index: Int) = commitLayout(moveWidget(mutable.value.layout, slot, index))
     fun resizeWidget(slot: Int, spanX: Int, spanY: Int) = commitLayout(resizeWidget(mutable.value.layout, slot, spanX, spanY))
+    fun reframeWidget(slot: Int, column: Int, row: Int, spanX: Int, spanY: Int) = commitLayout(reframeWidget(mutable.value.layout, slot, column, row, spanX, spanY))
     fun placeWidget(placement: WidgetPlacement) = commitLayout(placeWidget(mutable.value.layout, placement))
     fun placement(slot: Int) = mutable.value.layout.placement(slot)
     /** A slot nobody uses: past every placed widget and every Uno widget stacked behind one (it still owns that slot's saved data). */

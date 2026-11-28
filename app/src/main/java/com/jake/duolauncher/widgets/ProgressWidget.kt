@@ -29,7 +29,8 @@ internal fun ProgressFace(slot: Int, onOptions: () -> Unit) {
     LocalWidgetLook.current?.let { palette ->
         GlassCard(onClick = onOptions, padding = 10.dp, modifier = Modifier.testTag("uno-progress-$slot")) {
             Box(Modifier.weight(1f).fillMaxWidth().inflatedPress(), contentAlignment = Alignment.Center) {
-                androidx.compose.foundation.Canvas(Modifier.fillMaxHeight().aspectRatio(1f)) { inflatedRing(progress.day, palette, 6.dp.toPx()) }
+                val ink = LocalGlassInk.current.primary
+                androidx.compose.foundation.Canvas(Modifier.fillMaxHeight().aspectRatio(1f)) { inflatedRing(progress.day, palette, 6.dp.toPx(), ink) }
                 Box(Modifier.fillMaxHeight().aspectRatio(1f), contentAlignment = Alignment.Center) {
                     val percent = (progress.day * 100).toInt()
                     InflatedFigures("$percent%", palette, Modifier.fillMaxWidth(.66f).fillMaxHeight(.4f), fit = "00%",

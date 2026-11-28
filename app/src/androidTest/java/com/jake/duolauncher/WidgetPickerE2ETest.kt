@@ -34,6 +34,7 @@ class WidgetPickerE2ETest {
         it.provider.packageName == "com.jake.duolauncher.test" && it.provider.className.endsWith(simpleName)
     }
     private fun providerTag(simpleName: String) = "widget-provider-${provider(simpleName).provider.flattenToString()}"
+    private fun addTag(simpleName: String) = "widget-add-app:${provider(simpleName).provider.flattenToString()}"
     private fun previewTag(simpleName: String) = "widget-preview-${provider(simpleName).provider.flattenToString()}"
 
     private fun clickExternalActivity(text: String) {
@@ -80,7 +81,8 @@ class WidgetPickerE2ETest {
 
     private fun openCatalogAt(index: Int = 24) {
         compose.onNodeWithTag("home-cell-$index").performTouchInput { longClick() }
-        compose.onNodeWithText("Add widget").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("empty-space-widgets").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("empty-space-widgets").performClick()
         compose.onNodeWithTag("visual-widget-picker").assertIsDisplayed()
     }
 
@@ -88,10 +90,9 @@ class WidgetPickerE2ETest {
         compose.onNodeWithTag("widget-catalog-search").performTextClearance()
         compose.onNodeWithTag("widget-catalog-search").performTextInput(
             provider(simpleName).loadLabel(compose.activity.packageManager).toString())
+        // As on Pixel: a tap selects the widget, and Add puts it on Home at once (the first empty room, from the page the sheet came from).
         compose.onNodeWithTag(providerTag(simpleName)).performScrollTo().performClick()
-        compose.onNodeWithTag("widget-placement-preview")
-            .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Ready to place"))
-        compose.onNodeWithTag("widget-placement-apply").assertIsEnabled().performClick()
+        compose.onNodeWithTag(addTag(simpleName)).performScrollTo().assertIsEnabled().performClick()
     }
 
     private fun cleanup(before: HomeLayout, idsBefore: Set<Int>) {
@@ -144,9 +145,9 @@ class WidgetPickerE2ETest {
                 .assertDoesNotExist()
 
             compose.onNodeWithTag(providerTag("ModernTargetWidgetProvider")).performClick()
-            compose.onNodeWithTag("widget-placement-preview").assertIsDisplayed()
-            compose.onNodeWithTag("widget-placement-cancel").performClick()
-            assertEquals("Canceling before drop must not bind or allocate",
+            compose.onNodeWithTag(addTag("ModernTargetWidgetProvider")).assertExists()
+            compose.onNodeWithTag("widget-picker-close").performClick()
+            assertEquals("Selecting a widget and closing the sheet must not bind or allocate",
                 idsBefore, controller().host.appWidgetIds.toSet())
 
             openCatalogAt()
@@ -240,7 +241,7 @@ class WidgetPickerE2ETest {
         } finally { cleanup(before, idsBefore) }
     }
 
-    @Test fun cancelingPlacementOnTemporaryPageReturnsToLastPersistedHome() {
+    @Test fun closingTheSheetAfterSelectingLeavesHomeAsItWas() {
         ready()
         val before = model().state.value.layout
         val idsBefore = controller().host.appWidgetIds.toSet()
@@ -251,18 +252,11 @@ class WidgetPickerE2ETest {
             compose.onNodeWithTag("widget-catalog-search").performTextInput("Instant Conditions")
             compose.onNodeWithTag(providerTag("OptionalConfigWidgetProvider"))
                 .performScrollTo().performClick()
-            compose.onNodeWithContentDescription("Next home page").performClick()
-            compose.waitUntil(5_000) {
-                runCatching { compose.onNode(SemanticsMatcher.expectValue(
-                    androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
-                    "Home page 3 of 3")).fetchSemanticsNode() }.isSuccess
-            }
-            compose.onNodeWithTag("widget-placement-cancel").performClick()
+            compose.onNodeWithTag(addTag("OptionalConfigWidgetProvider")).assertExists()
+            compose.onNodeWithTag("widget-picker-close").performClick()
             compose.onNode(SemanticsMatcher.expectValue(
                 androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
                 "Home page 2 of 2")).assertExists()
-            val librarySearch = compose.onAllNodesWithTag("library-search").fetchSemanticsNodes()
-            if (librarySearch.isNotEmpty()) compose.onNodeWithTag("library-search").assertIsNotFocused()
             assertEquals(fixture, model().state.value.layout)
             assertEquals(idsBefore, controller().host.appWidgetIds.toSet())
         } finally { cleanup(before, idsBefore) }

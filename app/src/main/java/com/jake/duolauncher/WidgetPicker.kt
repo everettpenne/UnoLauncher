@@ -1,5 +1,10 @@
 package com.jake.duolauncher
 
+import androidx.compose.foundation.border
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -198,6 +203,20 @@ internal fun WidgetProviderPreview(entry: WidgetCatalogEntry, span: WidgetSpan, 
     }
 }
 
+/** One widget the sheet offers: an app's (its [entry]) or one of Uno's own (its [builtinId]), with what the sheet shows for it. */
+private class PickItem(
+    val key: String, val label: String, val sizeLine: String, val description: String, val ratio: Float, val tag: String, val previewTag: String?,
+    val entry: WidgetCatalogEntry?, val builtinId: Int?, val fits: Boolean, val face: @Composable () -> Unit,
+)
+
+/** One app in the sheet: its name, its icon and its widgets. Uno's own widgets are an app like any other ([UNO_WIDGET_PACKAGE]). */
+private class PickApp(val key: String, val name: String, val icon: @Composable () -> androidx.compose.ui.graphics.ImageBitmap?, val items: List<PickItem>)
+
+/**
+ * The widgets sheet, as Pixel's: a search field, a Suggested row, then every app with widgets as a row (its icon, its name and how many);
+ * tapping a row opens its widgets in place, tapping a widget selects it and shows Add, and holding one drags it onto Home. Uno's own widgets
+ * are one of the apps. On a wide screen the apps are listed on the left and the open one's widgets shown on the right.
+ */
 @Composable
 internal fun VisualWidgetPicker(
     entries: List<WidgetCatalogEntry>?,
@@ -217,39 +236,139 @@ internal fun VisualWidgetPicker(
     glass: PageGlass? = null,
     /** What the preview tiles are drawn with: the wallpaper-only glass the Home widgets use, so a preview shows the wallpaper through it and not the icons behind the picker. */
     previewGlass: PageGlass? = glass,
+    /** Packages of the apps on Home, first: their widgets are the Suggested ones after Uno's. */
+    suggestedPackages: List<String> = emptyList(),
+    /** The app to open on arriving (a widget's "Widgets", or an app's): its package, or [UNO_WIDGET_PACKAGE]. */
+    openApp: String? = null,
+    /** Why the last Add did not go on Home (no room), shown under the selected widget. */
+    message: String? = null,
+    /** True on the iOS layout, where an Uno widget comes at the nearest iOS size. */
+    iosSizes: Boolean = false,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    // The app whose widgets are open (the drill-down); with a search typed, the flat list stays.
-    var detailApp by rememberSaveable { mutableStateOf<String?>(null) }
+    var expanded by rememberSaveable(openApp) { mutableStateOf(openApp) }
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
     val latestDragStart by rememberUpdatedState(onDragStart)
     val latestDrag by rememberUpdatedState(onDrag)
     val latestDrop by rememberUpdatedState(onDrop)
     val latestCancelDrag by rememberUpdatedState(onCancelDrag)
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val context = LocalContext.current
     val words = query.trim().lowercase()
-    val filtered = remember(entries, words) { entries.orEmpty().filter { entry ->
-        words.isEmpty() || listOf(entry.appLabel, entry.providerLabel, entry.description,
-            entry.provider.provider.packageName).any { it.lowercase().contains(words) }
-    } }
-    // With liquid glass the gallery floats as a frosted card over Home; heavy blur keeps the
-    // previews readable. Without it, the original near-opaque full-screen panel.
-    // Held to a readable width and centred, so on a tablet or an unfolded screen the tiles keep the size they have on a phone instead of
-    // stretching to half a metre each.
+    val unoName = stringResource(com.jake.duolauncher.R.string.uno_launcher)
+    fun size(w: Int, h: Int) = if (iosSizes) IosWidgetSizes.snap(WidgetSpan(w, h)) else WidgetSpan(w, h)
+    // Every widget on offer, grouped by app. Uno's: Clock and Date, the library, the widget panel and the large folders.
+    val apps = remember(entries, selectedProfile.isPersonal, iosSizes) {
+        val uno = if (!selectedProfile.isPersonal) emptyList() else buildList {
+            fun builtin(id: Int, label: String, blurb: String, span: WidgetSpan) = add(PickItem("uno:$id", label, "${span.width} × ${span.height}", blurb,
+                span.width.toFloat() / span.height, "widget-builtin-$id", null, null, id, true) { PlacementBuiltinFace(id, label, span) })
+            builtin(CLOCK_WIDGET, "Clock", "The time and the date.", size(2, 2))
+            builtin(DATE_WIDGET, "Date", "Today's weekday, date and month.", size(2, 2))
+            UnoWidgets.all.forEach { def -> builtin(def.id, def.label, def.blurb, size(def.spanX, def.spanY)) }
+            builtin(INFO_WIDGET, "Widget panel", "A panel for your widgets.", WidgetSpan(2, 2))
+            builtin(FOLDER_WIDGET, "Large folder", "A folder that shows its apps at full size.", WidgetSpan(2, 2))
+            builtin(FOLDER_WIDE_PICK, "Large folder, wide", "A large folder two wide and one high.", WidgetSpan(2, 1))
+            builtin(FOLDER_TALL_PICK, "Large folder, tall", "A large folder one wide and two high.", WidgetSpan(1, 2))
+        }
+        val unoApp = uno.takeIf { it.isNotEmpty() }?.let { items ->
+            PickApp(UNO_WIDGET_PACKAGE, unoName, { remember { runCatching { context.packageManager.getApplicationIcon(context.packageName)
+                .catalogBitmap().asImageBitmap() }.getOrNull() } }, items)
+        }
+        val others = entries.orEmpty().groupBy { it.provider.provider.packageName }.map { (pkg, group) ->
+            val first = group.first()
+            PickApp(pkg, first.appLabel, { remember(first.provider) { runCatching { first.provider.loadIcon(context, 0)?.catalogBitmap()?.asImageBitmap() }.getOrNull() } },
+                group.map { entry ->
+                    val span = footprint(entry.provider)
+                    val suffix = if (entry.isWork) "-profile-${entry.userSerial}" else ""
+                    PickItem("app:${entry.provider.provider.flattenToString()}$suffix", entry.providerLabel,
+                        span?.let { "${it.width} × ${it.height}" } ?: "Doesn’t fit this layout", entry.description,
+                        span?.let { it.width.toFloat() / it.height } ?: 1.5f, "widget-provider-${entry.provider.provider.flattenToString()}$suffix",
+                        "widget-preview-${entry.provider.provider.flattenToString()}$suffix", entry, null, span != null) {
+                        WidgetProviderPreview(entry, span ?: WidgetSpan(2, 2), Modifier.fillMaxSize())
+                    }
+                })
+        }
+        (listOfNotNull(unoApp) + others).sortedBy { it.name.lowercase() }
+    }
+    val suggested = remember(apps, suggestedPackages) {
+        val uno = apps.firstOrNull { it.key == UNO_WIDGET_PACKAGE }?.items.orEmpty()
+            .filter { it.builtinId in setOf(CLOCK_WIDGET, DATE_WIDGET, UnoWidgets.MEDIA_PLAYER, UnoWidgets.BATTERY) }
+        val fromHome = suggestedPackages.distinct().mapNotNull { pkg -> apps.firstOrNull { it.key == pkg }?.items?.firstOrNull { it.fits } }.take(4)
+        uno + fromHome
+    }
+    val matches = remember(apps, words) {
+        if (words.isEmpty()) emptyList() else apps.flatMap { app -> app.items.filter { item ->
+            listOf(app.name, item.label, item.description, item.entry?.provider?.provider?.packageName.orEmpty()).any { it.lowercase().contains(words) } } }
+    }
+    val add: (PickItem) -> Unit = { item ->
+        focusManager.clearFocus(); keyboard?.hide()
+        item.entry?.let { onTap(it.provider) } ?: item.builtinId?.let(onBuiltin)
+    }
+    // A tile: the widget's own face, its name and size; a tap selects it (and shows Add), a second tap or Add puts it on Home.
+    // [where] tells a widget in Suggested from the same one in its app's row, so only the one tapped is selected.
+    val tile: @Composable (PickItem, Modifier, String) -> Unit = { item, modifier, where ->
+        val selectKey = where + item.key
+        val isSelected = selected == selectKey
+        var origin by remember { mutableStateOf(Offset.Zero) }
+        Column(modifier) {
+            Box(Modifier.fillMaxWidth().aspectRatio(item.ratio.coerceIn(.5f, 2.2f))
+                .then(if (isSelected) Modifier.border(3.dp, launcherAccent().first, Corner.widget) else Modifier).padding(if (isSelected) 4.dp else 0.dp)) {
+                CompositionLocalProvider(LocalWidgetPreview provides true, LocalPageGlass provides previewGlass,
+                    LocalWidgetStyle provides (previewGlass?.widgetStyle ?: WidgetStyle.CARD)) {
+                    Box(Modifier.fillMaxSize().clip(Corner.widget).then(item.previewTag?.takeIf { where != SUGGESTED }?.let { Modifier.testTag(it) } ?: Modifier)) { item.face() }
+                }
+                // The tap catcher sits above the face, so the face itself never sees the touch. Held, an app's widget is dragged onto Home.
+                Box(Modifier.matchParentSize().clip(Corner.widget)
+                    .onGloballyPositioned { origin = it.boundsInRoot().topLeft }
+                    .then(item.entry?.takeIf { item.fits }?.let { entry -> Modifier.pointerInput(entry.provider) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { point -> focusManager.clearFocus(); keyboard?.hide(); latestDragStart(entry.provider, origin + point) },
+                            onDrag = { change, _ -> change.consume(); latestDrag(origin + change.position) },
+                            onDragEnd = { latestDrop() }, onDragCancel = { latestCancelDrag() })
+                    } } ?: Modifier)
+                    .clickable(enabled = item.fits, onClickLabel = if (isSelected) "Add to Home screen" else "Select") {
+                        if (isSelected) add(item) else selected = selectKey
+                    }
+                    .semantics { contentDescription = "${item.label}, ${item.sizeLine}"; this.selected = isSelected }
+                    // A widget is in Suggested and in its app's row: the suggested one has its own tag, so each is found once.
+                    .testTag(if (where == SUGGESTED) "widget-suggested-${item.key}" else item.tag))
+            }
+            Text(item.label, Modifier.padding(top = 8.dp, start = 2.dp), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(item.sizeLine, Modifier.padding(start = 2.dp), style = MaterialTheme.typography.labelSmall,
+                color = if (item.fits) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+            if (isSelected) {
+                if (item.description.isNotBlank()) Text(item.description, Modifier.padding(start = 2.dp, top = 2.dp), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                message?.let { Text(it, Modifier.padding(start = 2.dp, top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                GlassButton(prominent = true, onClick = { add(item) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("widget-add-${item.key}")) {
+                    Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(com.jake.duolauncher.R.string.add))
+                }
+            }
+        }
+    }
+    val grid: @Composable (List<PickItem>) -> Unit = { items ->
+        val where = "grid:"
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            items.chunked(2).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+                    row.forEach { tile(it, Modifier.weight(1f), where) }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-    Surface(Modifier.fillMaxHeight().widthIn(max = 640.dp).fillMaxWidth().alpha(if (hiddenForDrag) 0f else 1f)
+    Surface(Modifier.fillMaxHeight().widthIn(max = 980.dp).fillMaxWidth().alpha(if (hiddenForDrag) 0f else 1f)
         .then(if (hiddenForDrag) Modifier.clearAndSetSemantics { }.focusProperties { canFocus = false } else Modifier)
         .then(if (glass != null) Modifier.statusBarsPadding().navigationBarsPadding().padding(8.dp)
             .liquidGlass(glass.backdrop, Corner.xlarge, glass.tint, kind = GlassKind.REGULAR, settings = glass.settings) else Modifier)
         .testTag("visual-widget-picker"),
         color = if (glass != null) Color.Transparent else Glass.copy(alpha = .96f)) {
-        Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()
-            // The gallery behind an open app is hidden and left out of what a screen reader and the keyboard reach.
-            .then(if (detailApp != null) Modifier.alpha(0f).clearAndSetSemantics { }.focusProperties { canFocus = false } else Modifier)
-            .then(if (glass != null) Modifier.padding(top = 8.dp)
-            else Modifier.statusBarsPadding().navigationBarsPadding()).padding(horizontal = 16.dp)) {
-            // As iOS's gallery: a large title at the start, a round close button at the end, then a search field and one line saying how to add.
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 640.dp
+        Column(Modifier.fillMaxSize().then(if (glass != null) Modifier.padding(top = 8.dp) else Modifier.statusBarsPadding().navigationBarsPadding())
+            .padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(com.jake.duolauncher.R.string.widgets), Modifier.weight(1f).padding(start = 4.dp),
                     style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
@@ -258,16 +377,17 @@ internal fun VisualWidgetPicker(
                     Icon(Icons.Rounded.Close, null, tint = Ink.copy(alpha = .7f), modifier = Modifier.size(20.dp))
                 }
             }
-            GlassField(query, { query = it }, Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp)
+            GlassField(query, { query = it; selected = null }, Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp)
                 .testTag("widget-catalog-search"), singleLine = true, placeholder = { Text(stringResource(com.jake.duolauncher.R.string.search_widgets)) },
                 leadingIcon = { Icon(Icons.Rounded.Search, null) })
             Text(stringResource(com.jake.duolauncher.R.string.widget_picker_hint), Modifier.padding(start = 4.dp, bottom = 8.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (profiles.any { it.isWork }) Row(Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Personal and Work as tabs, as Pixel's sheet has them.
+            if (profiles.any { it.isWork }) androidx.compose.material3.PrimaryTabRow(profiles.indexOfFirst { it.userSerial == selectedProfile.userSerial }.coerceAtLeast(0),
+                Modifier.fillMaxWidth().padding(bottom = 8.dp), containerColor = Color.Transparent) {
                 profiles.forEach { profile ->
-                    GlassChip(selected = profile.userSerial == selectedProfile.userSerial,
-                        onClick = { onSelectProfile(profile) }, label = { Text(profile.label) })
+                    androidx.compose.material3.Tab(profile.userSerial == selectedProfile.userSerial, onClick = { selected = null; onSelectProfile(profile) },
+                        text = { Text(profile.label) }, modifier = Modifier.testTag("widget-profile-${profile.userSerial}"))
                 }
             }
             if (!selectedProfile.available || !selectedProfile.unlocked || selectedProfile.quiet) {
@@ -278,130 +398,68 @@ internal fun VisualWidgetPicker(
                         modifier = Modifier.padding(top = 12.dp)) { Text(stringResource(com.jake.duolauncher.R.string.turn_on)) }
                 }
             }
-            LazyColumn(Modifier.fillMaxSize().testTag("widget-catalog-list"), verticalArrangement = Arrangement.spacedBy(12.dp),
+            val openGroup = apps.firstOrNull { it.key == expanded }
+            val appRow: @Composable (PickApp, Boolean) -> Unit = { app, open ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(Corner.large)
+                    .background(if (open) Ink.copy(alpha = .07f) else Color.Transparent)
+                    .clickable { focusManager.clearFocus(); keyboard?.hide(); selected = null; expanded = if (open && !wide) null else app.key }
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .semantics { contentDescription = "${app.name}, ${app.items.size} widgets"; stateDescription = if (open) "Expanded" else "Collapsed" }
+                    .testTag("widget-app-${app.key}"), verticalAlignment = Alignment.CenterVertically) {
+                    val icon = app.icon()
+                    Box(Modifier.size(40.dp).clip(Corner.icon).background(Ink.copy(alpha = .08f))) {
+                        if (icon != null) Image(icon, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(app.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(if (app.items.size == 1) com.jake.duolauncher.R.string.widget_count_one else com.jake.duolauncher.R.string.widget_count_many, app.items.size),
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, label = "chevron")
+                    Icon(if (wide) Icons.Rounded.ChevronRight else Icons.Rounded.ExpandMore, null, tint = Ink.copy(alpha = .5f),
+                        modifier = Modifier.graphicsLayer { rotationZ = if (wide) 0f else turn })
+                }
+            }
+            if (wide && words.isEmpty()) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                // Two panes: the apps, and the open app's widgets (the suggestions until one is opened).
+                LazyColumn(Modifier.weight(.42f).fillMaxHeight().testTag("widget-catalog-list"), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    if (entries == null) item("loading") { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+                    items(apps, key = { it.key }) { app -> appRow(app, app.key == expanded) }
+                }
+                LazyColumn(Modifier.weight(.58f).fillMaxHeight(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    item("pane-title") { PickerSection(openGroup?.name ?: stringResource(com.jake.duolauncher.R.string.widget_suggested)) }
+                    item("pane-grid") { Box(Modifier.padding(top = 12.dp)) { grid(openGroup?.items ?: suggested) } }
+                }
+            } else LazyColumn(Modifier.fillMaxSize().testTag("widget-catalog-list"), verticalArrangement = Arrangement.spacedBy(4.dp),
                 contentPadding = PaddingValues(bottom = 24.dp)) {
-                if (entries == null) item("catalog-loading") {
-                    Box(Modifier.fillParentMaxSize().padding(40.dp), contentAlignment = Alignment.TopCenter) {
-                        CircularProgressIndicator()
-                    }
+                if (entries == null && words.isEmpty()) item("catalog-loading") {
+                    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 }
-                if (words.isEmpty() && selectedProfile.isPersonal) {
-                    item("duo-widgets") { PickerSection(stringResource(com.jake.duolauncher.R.string.uno_launcher)) }
-                    // Clock and Date are drawn as they will look on Home; the rest are plain cards.
-                    item("builtin-previews") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            PreviewTile("Clock", "2 × 2", 1f, "widget-builtin-$CLOCK_WIDGET", previewGlass, { onBuiltin(CLOCK_WIDGET) },
-                                Modifier.weight(1f)) { ClockCard {} }
-                            PreviewTile("Date", "2 × 2", 1f, "widget-builtin-$DATE_WIDGET", previewGlass, { onBuiltin(DATE_WIDGET) },
-                                Modifier.weight(1f)) { DateCard {} }
-                        }
-                    }
-                    // The widgets with no face to draw, as one grouped list, as iOS's Settings rows are.
-                    item("builtin-rows") {
-                        Surface(Modifier.fillMaxWidth(), color = Color.White.copy(alpha = .55f), shape = Corner.large) {
-                            Column {
-                                listOf(Triple(INFO_WIDGET, "Widget panel", "2 × 2"), Triple(FOLDER_WIDGET, "Large folder", "2 × 2"),
-                                    Triple(FOLDER_WIDE_PICK, "Large folder, wide", "2 × 1"), Triple(FOLDER_TALL_PICK, "Large folder, tall", "1 × 2"))
-                                    .forEachIndexed { index, (id, label, size) ->
-                                        if (index > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = Ink.copy(alpha = .10f))
-                                        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("widget-builtin-$id")
-                                            .clickable { focusManager.clearFocus(); keyboard?.hide(); onBuiltin(id) }
-                                            .semantics { contentDescription = "Place $label" }.padding(horizontal = 16.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically) {
-                                            Column(Modifier.weight(1f)) {
-                                                Text(label, style = MaterialTheme.typography.titleSmall)
-                                                Text(size, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
-                                            PlusBadge()
-                                        }
-                                    }
+                if (words.isNotEmpty()) {
+                    item("results") { Box(Modifier.padding(top = 8.dp)) { grid(matches) } }
+                    if (matches.isEmpty() && entries != null) item("none") { Text(stringResource(com.jake.duolauncher.R.string.no_widgets_found), Modifier.padding(16.dp)) }
+                } else {
+                    // Opened for one app (a widget's or an app's Widgets), the sheet shows that app alone, as Pixel's does.
+                    if (suggested.isNotEmpty() && openApp == null) {
+                        item("suggested-title") { PickerSection(stringResource(com.jake.duolauncher.R.string.widget_suggested)) }
+                        item("suggested") {
+                            androidx.compose.foundation.lazy.LazyRow(Modifier.padding(top = 8.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                items(suggested, key = { "s-" + it.key }) { tile(it, Modifier.width(150.dp), SUGGESTED) }
                             }
                         }
                     }
-                }
-                val unoMatches = UnoWidgets.all.filter { words.isEmpty() || "${it.label} ${it.blurb}".lowercase().contains(words) }
-                if (selectedProfile.isPersonal && unoMatches.isNotEmpty()) {
-                    item("uno-library") { PickerSection(stringResource(com.jake.duolauncher.R.string.uno_widgets)) }
-                    // Each Uno widget is its own live face, drawn at the size it will have on Home, so what you tap is what you get.
-                    items(unoMatches.chunked(2), key = { row -> "uno-row-${row.first().id}" }) { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            row.forEach { def ->
-                                PreviewTile(def.label, def.blurb, def.spanX.toFloat() / def.spanY, "widget-builtin-${def.id}", previewGlass,
-                                    { focusManager.clearFocus(); keyboard?.hide(); onBuiltin(def.id) }, Modifier.weight(1f),
-                                    sizeLine = "${def.spanX} × ${def.spanY}") { def.face(PreviewSamples.slotFor(def.id)) {} }
-                            }
-                            if (row.size == 1) Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
-                if (words.isEmpty() && selectedProfile.isPersonal && filtered.isNotEmpty()) {
                     item("apps-title") { PickerSection(stringResource(com.jake.duolauncher.R.string.widget_apps)) }
-                    item("apps-list") {
-                        Surface(Modifier.fillMaxWidth(), color = Color.White.copy(alpha = .55f), shape = Corner.large) {
-                            Column {
-                                filtered.groupBy { it.appLabel }.entries.forEachIndexed { index, (app, group) ->
-                                    if (index > 0) HorizontalDivider(Modifier.padding(start = 64.dp), color = Ink.copy(alpha = .10f))
-                                    WidgetAppRow(app, group, onClick = { focusManager.clearFocus(); keyboard?.hide(); detailApp = app })
-                                }
-                            }
+                    apps.forEach { app ->
+                        val open = app.key == expanded
+                        item("app-" + app.key) { appRow(app, open) }
+                        if (open) item("open-" + app.key) {
+                            Box(Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 16.dp)) { grid(app.items) }
                         }
                     }
                 }
-                (if (words.isEmpty() && selectedProfile.isPersonal) emptyMap() else filtered.groupBy { it.appLabel }).forEach { (app, group) ->
-                    item("header-$app") { PickerSection(app) }
-                    items(group, key = { it.provider.provider.flattenToString() }) { entry ->
-                        val span = footprint(entry.provider)
-                        var origin by remember { mutableStateOf(Offset.Zero) }
-                        // No card round it: its name, size and what it does, then its real face with the add badge, as every other tile in the gallery.
-                        Column(modifier = Modifier.fillMaxWidth()
-                            .testTag("widget-provider-${entry.provider.provider.flattenToString()}${if (entry.isWork) "-profile-${entry.userSerial}" else ""}")
-                            .onGloballyPositioned { origin = it.boundsInRoot().topLeft }
-                            .pointerInput(entry.provider) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = { point ->
-                                        focusManager.clearFocus(); keyboard?.hide()
-                                        latestDragStart(entry.provider, origin + point)
-                                    },
-                                    onDrag = { change, _ -> change.consume(); latestDrag(origin + change.position) },
-                                    onDragEnd = { latestDrop() }, onDragCancel = { latestCancelDrag() })
-                            }.clickable(enabled = span != null, onClick = {
-                                focusManager.clearFocus(); keyboard?.hide(); onTap(entry.provider)
-                            })) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(entry.providerLabel, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 2.dp))
-                                if (entry.isWork) AssistChip(onClick = {}, label = { Text(entry.profileLabel) }, modifier = Modifier.padding(start = 8.dp))
-                            }
-                            Text(span?.let { "${it.width} × ${it.height}" } ?: "Doesn’t fit this layout", Modifier.padding(start = 2.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (span == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (entry.description.isNotBlank()) Text(entry.description, Modifier.padding(start = 2.dp, top = 2.dp),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
-                                overflow = TextOverflow.Ellipsis)
-                            val ratio = span?.let { it.width.toFloat() / it.height } ?: 1.5f
-                            BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
-                                val boundedWidth = minOf(maxWidth, 220.dp * ratio)
-                                val boundedHeight = boundedWidth / ratio
-                                val previewTag = "widget-preview-${entry.provider.provider.flattenToString()}${if (entry.isWork) "-profile-${entry.userSerial}" else ""}"
-                                Box(Modifier.width(boundedWidth).height(boundedHeight)) {
-                                    Box(Modifier.fillMaxSize().clip(Corner.widget).testTag(previewTag)) {
-                                        WidgetProviderPreview(entry, span ?: WidgetSpan(2, 2), Modifier.fillMaxSize())
-                                    }
-                                    if (span != null) Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) { PlusBadge() }
-                                }
-                            }
-                        }
-                    }
-                }
-                if (entries != null && filtered.isEmpty()) item { Text(stringResource(com.jake.duolauncher.R.string.no_widgets_found), Modifier.padding(16.dp)) }
             }
         }
-        // An app opened from the gallery: its widgets one page at a time, as iOS shows them, with the way to add the one on screen.
-        val openGroup = detailApp?.let { app -> filtered.filter { it.appLabel == app } }?.takeIf { it.isNotEmpty() }
-        if (openGroup != null) WidgetAppDetail(openGroup, footprint, onBack = { detailApp = null },
-            onAdd = { entry -> focusManager.clearFocus(); keyboard?.hide(); onTap(entry.provider) },
-            onDragStart = { provider, point -> focusManager.clearFocus(); keyboard?.hide(); latestDragStart(provider, point) },
-            onDrag = { point -> latestDrag(point) }, onDrop = { latestDrop() }, onCancelDrag = { latestCancelDrag() },
-            modifier = Modifier.fillMaxSize().background(if (glass != null) Color.Transparent else Glass.copy(alpha = .98f)).testTag("widget-app-detail"))
         }
     }
     }
@@ -446,77 +504,6 @@ private fun PlusBadge() {
     }
 }
 
-/** One app in the gallery's list: its icon, its name, and how many widgets it has. A tap opens them. */
-@Composable
-private fun WidgetAppRow(app: String, group: List<WidgetCatalogEntry>, onClick: () -> Unit) {
-    val context = LocalContext.current
-    val icon = remember(group.first().provider) { runCatching { group.first().provider.loadIcon(context, 0)?.catalogBitmap()?.asImageBitmap() }.getOrNull() }
-    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp)
-        .semantics { contentDescription = "$app, ${group.size} widgets" }.testTag("widget-app-$app"), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(40.dp).clip(Corner.icon).background(Ink.copy(alpha = .08f))) {
-            if (icon != null) Image(icon, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(app, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(stringResource(if (group.size == 1) com.jake.duolauncher.R.string.widget_count_one else com.jake.duolauncher.R.string.widget_count_many, group.size),
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Icon(Icons.Rounded.ChevronRight, null, tint = Ink.copy(alpha = .4f))
-    }
-}
-
-/** An app's widgets, one per page of a pager that swipes sideways, each with its name, size and what it does, then a dot for each page and the
- *  Add Widget button, as iOS's gallery shows one app. */
-@Composable
-private fun WidgetAppDetail(group: List<WidgetCatalogEntry>, footprint: (AppWidgetProviderInfo) -> WidgetSpan?, onBack: () -> Unit,
-    onAdd: (WidgetCatalogEntry) -> Unit, onDragStart: (AppWidgetProviderInfo, Offset) -> Unit, onDrag: (Offset) -> Unit, onDrop: () -> Unit,
-    onCancelDrag: () -> Unit, modifier: Modifier = Modifier) {
-    val pager = androidx.compose.foundation.pager.rememberPagerState { group.size }
-    val current = group[pager.currentPage.coerceIn(0, group.size - 1)]
-    val currentSpan = footprint(current.provider)
-    Column(modifier.padding(horizontal = 16.dp).statusBarsPadding().navigationBarsPadding().padding(top = 10.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(36.dp).clip(CircleShape).background(Ink.copy(alpha = .10f)).clickable(onClick = onBack)
-                .semantics { contentDescription = "Back to the widget gallery" }.testTag("widget-detail-back"), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.ChevronLeft, null, tint = Ink.copy(alpha = .7f), modifier = Modifier.size(24.dp))
-            }
-            Text(group.first().appLabel, Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp), pageSpacing = 16.dp) { page ->
-            val entry = group[page]
-            val span = footprint(entry.provider)
-            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(entry.providerLabel, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                Text(span?.let { "${it.width} × ${it.height}" } ?: "Doesn’t fit this layout", style = MaterialTheme.typography.labelMedium,
-                    color = if (span == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                if (entry.description.isNotBlank()) Text(entry.description, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                val ratio = span?.let { it.width.toFloat() / it.height } ?: 1.5f
-                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(top = 14.dp), contentAlignment = Alignment.TopCenter) {
-                    val w = minOf(maxWidth, 300.dp * ratio, maxHeight * ratio)
-                    // Held and dragged, the preview goes onto Home as in the flat list: the gallery hides, and the drop is made where the finger lifts.
-                    var origin by remember { mutableStateOf(Offset.Zero) }
-                    Box(Modifier.width(w).height(w / ratio).clip(Corner.widget).testTag("widget-detail-preview-$page")
-                        .onGloballyPositioned { origin = it.boundsInRoot().topLeft }
-                        .pointerInput(entry.provider) {
-                            detectDragGesturesAfterLongPress(
-                                onDragStart = { point -> onDragStart(entry.provider, origin + point) },
-                                onDrag = { change, _ -> change.consume(); onDrag(origin + change.position) },
-                                onDragEnd = { onDrop() }, onDragCancel = { onCancelDrag() })
-                        }) {
-                        WidgetProviderPreview(entry, span ?: WidgetSpan(2, 2), Modifier.fillMaxSize())
-                    }
-                }
-            }
-        }
-        if (group.size > 1) Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.Center) {
-            repeat(group.size) { i ->
-                Box(Modifier.padding(horizontal = 3.dp).size(7.dp).clip(CircleShape).background(Ink.copy(alpha = if (i == pager.currentPage) .75f else .22f)))
-            }
-        }
-        GlassButton(prominent = true, onClick = { onAdd(current) }, enabled = currentSpan != null,
-            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("widget-detail-add")) { Text(stringResource(com.jake.duolauncher.R.string.add_widget)) }
-    }
-}
+/** The picker's key for Uno's own widgets, where an app widget's is its package: opening the picker on it expands Uno's row. */
+internal const val UNO_WIDGET_PACKAGE = "uno:widgets"
+private const val SUGGESTED = "suggested:"

@@ -147,7 +147,7 @@ class WeatherWidgetIntegrationTest {
     private fun addFromSettings(model: LauncherModel, provider: android.appwidget.AppWidgetProviderInfo,
         expectedIndex: Int): WidgetPlacement {
         val slot = model.nextWidgetSlot()
-        openNativeHomeCustomization(automation) { click("Launcher settings") }; click("Home Screen"); clickAfterScrolling("Add Widget")
+        openNativeHomeCustomization(automation) { click("Home settings") }; click("Home Screen"); clickAfterScrolling("Add Widget")
         val pm = instrumentation.targetContext.packageManager
         typeSearch(pm.getApplicationLabel(pm.getApplicationInfo(provider.provider.packageName, 0)).toString())
         val label = provider.loadLabel(pm).toString()

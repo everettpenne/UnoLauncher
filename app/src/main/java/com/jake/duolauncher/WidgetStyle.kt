@@ -20,17 +20,35 @@ import com.jake.duolauncher.appearance.DuoAppearanceRuntime
  * glass of the feed and the App Library (appearance/HyperGlassCard.kt): the wallpaper's blurred picture, nearly bare, with film grain, an edge
  * that bends it as the hyper glass icons' does, and the split of colour; drawn from the picture Home already keeps. Its cost while pages
  * move has not been measured. It does not drift. Android 13 or later; below that it is [GLASS].
+ * [FROSTED] is the frosted glass of a Home folder: the wallpaper's blurred picture Home already keeps, a soft tint and a fine rim, so it costs
+ * about what a card does. [NONE] is no tile at all: the widget sits straight on the wallpaper, its ink following what is behind it.
+ * The last two were added after the first three, whose saved names are kept.
  */
-enum class WidgetStyle { CARD, GLASS, HYPER }
+enum class WidgetStyle { CARD, GLASS, HYPER, FROSTED, NONE }
 
 /** What decides a widget's style, pure so it is unit-tested. */
 internal object WidgetStyleRules {
     /** The widget's own choice if it made one, else the global default; with glass switched off everywhere a widget is always a card. */
     fun resolve(own: WidgetStyle?, default: WidgetStyle, glassAvailable: Boolean, hyperAvailable: Boolean = true): WidgetStyle =
-        if (!glassAvailable) WidgetStyle.CARD else (own ?: default).let { if (it == WidgetStyle.HYPER && !hyperAvailable) WidgetStyle.GLASS else it }
+        available(own ?: default, glassAvailable, hyperAvailable)
+
+    /** [style] as it can be drawn: with glass switched off everywhere a glass style is a card (no tile needs no glass, so it stays), and
+     *  hyper glass below Android 13 is glass. */
+    fun available(style: WidgetStyle, glassAvailable: Boolean, hyperAvailable: Boolean = true): WidgetStyle = when {
+        style == WidgetStyle.NONE || style == WidgetStyle.CARD -> style
+        !glassAvailable -> WidgetStyle.CARD
+        style == WidgetStyle.HYPER && !hyperAvailable -> WidgetStyle.GLASS
+        else -> style
+    }
+
+    /** The styles Appearance › Widgets offers as every widget's default; Frosted and No tile are a widget's own choice. */
+    val defaults = listOf(WidgetStyle.CARD, WidgetStyle.GLASS, WidgetStyle.HYPER)
 
     /** A style's name as the settings show it. */
-    fun label(style: WidgetStyle): String = when (style) { WidgetStyle.CARD -> "Card"; WidgetStyle.GLASS -> "Glass"; WidgetStyle.HYPER -> "Hyper Glass" }
+    fun label(style: WidgetStyle): String = when (style) {
+        WidgetStyle.CARD -> "Card"; WidgetStyle.GLASS -> "Glass"; WidgetStyle.HYPER -> "Hyper Glass"
+        WidgetStyle.FROSTED -> "Frosted"; WidgetStyle.NONE -> "No tile"
+    }
 
     const val PREFIX = "widgetStyle_"
     fun key(slot: Int) = "$PREFIX$slot"

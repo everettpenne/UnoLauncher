@@ -27,9 +27,13 @@ class UnoWidgetPickerPreviewTest {
         compose.waitUntil(10_000) { present("empty-space-widgets") }
         compose.onNodeWithTag("empty-space-widgets").performClick()
         compose.waitUntil(15_000) { present("widget-catalog-list") }
+        // Uno's own widgets are one of the apps in the sheet, as on Pixel: open its row.
+        compose.onNodeWithTag("widget-catalog-list", useUnmergedTree = true).performScrollToNode(hasTestTag("widget-app-$UNO_WIDGET_PACKAGE"))
+        compose.onNodeWithTag("widget-app-$UNO_WIDGET_PACKAGE", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
     }
 
-    @Test fun everyUnoWidgetIsShownAsItsRealFaceAndTappingPlacesIt() {
+    @Test fun everyUnoWidgetIsShownAsItsRealFaceAndTapThenAddPlacesIt() {
         val before = model().state.value.layout
         try {
             openPicker()
@@ -45,11 +49,16 @@ class UnoWidgetPickerPreviewTest {
             assertEquals("3", WidgetData.get(PreviewSamples.slotFor(UnoWidgets.COUNTER), "count"))
             WidgetData.set(PreviewSamples.slotFor(UnoWidgets.COUNTER), "count", "99")
             assertEquals("writes to a preview slot are ignored", "3", WidgetData.get(PreviewSamples.slotFor(UnoWidgets.COUNTER), "count"))
-            // A tap on the preview places the widget (and does not press anything inside the preview).
+            // A tap on the preview selects it (and does not press anything inside the preview); Add puts it straight on Home.
             val count = model().state.value.widgetPlacements.size
             compose.onNodeWithTag("widget-catalog-list", useUnmergedTree = true).performScrollToNode(hasTestTag("widget-builtin-${UnoWidgets.NOTE}"))
             compose.onNodeWithTag("widget-builtin-${UnoWidgets.NOTE}", useUnmergedTree = true).performClick()
-            compose.waitUntil(15_000) { compose.onAllNodesWithTag("widget-placement-toolbar").fetchSemanticsNodes().isNotEmpty() || model().state.value.widgetPlacements.size > count }
+            compose.waitUntil(5_000) { present("widget-add-uno:${UnoWidgets.NOTE}") }
+            assertEquals("selecting places nothing", count, model().state.value.widgetPlacements.size)
+            compose.onNodeWithTag("widget-catalog-list", useUnmergedTree = true).performScrollToNode(hasTestTag("widget-add-uno:${UnoWidgets.NOTE}"))
+            compose.onNodeWithTag("widget-add-uno:${UnoWidgets.NOTE}", useUnmergedTree = true).performClick()
+            compose.waitUntil(15_000) { model().state.value.widgetPlacements.size > count }
+            assertTrue("the sheet closes", !present("visual-widget-picker"))
         } finally { compose.runOnIdle { model().restoreLayout(before) } }
     }
 }

@@ -174,6 +174,21 @@ internal fun makeRoomForWidget(layout: HomeLayout, placement: WidgetPlacement): 
     return next
 }
 
+/**
+ * Where Add puts a [spanX] by [spanY] widget, as Pixel does: the first cell, page by page in [pages] order, where it fits on empty space, so
+ * nothing moves; only when no page has such room, the first where icons under it can move aside (see [makeRoomForWidget]). Null when it fits
+ * nowhere. Pure, so it is unit-tested.
+ */
+fun firstWidgetSpot(layout: HomeLayout, slot: Int, pages: List<Int>, spanX: Int, spanY: Int): Int? {
+    val cells = pages.asSequence().flatMap { page -> (0 until HOME_CELLS).asSequence().map { homeCellIndex(page, it) } }
+    return cells.firstOrNull { widgetFitsEmpty(layout, slot, it, spanX, spanY) }
+        ?: cells.firstOrNull { widgetCandidate(layout, slot, it, spanX, spanY) != null }
+}
+
+/** Whether a [spanX] by [spanY] widget fits at [index] on empty space: nothing under it would have to move. */
+fun widgetFitsEmpty(layout: HomeLayout, slot: Int, index: Int, spanX: Int, spanY: Int): Boolean =
+    widgetCandidate(layout, slot, index, spanX, spanY)?.let { makeRoomForWidget(layout, it) == layout } == true
+
 /** Builds a non-persistable placement draft when the requested rectangle is available (icons under it are moved aside, see [makeRoomForWidget]). */
 fun widgetCandidate(layout: HomeLayout, slot: Int, targetIndex: Int, spanX: Int, spanY: Int): WidgetPlacement? {
     val page = homeCellPage(targetIndex)
@@ -329,6 +344,29 @@ fun moveWidget(layout: HomeLayout, slot: Int, index: Int): HomeLayout {
 fun resizeWidget(layout: HomeLayout, slot: Int, spanX: Int, spanY: Int): HomeLayout {
     val old = layout.placement(slot) ?: return layout
     return placeWidget(layout, old.copy(spanX = spanX, spanY = spanY))
+}
+
+/**
+ * A widget's frame dragged by any of its four edges, as Pixel's resize frame is: its new top-left cell and size on the same page. The layout
+ * is unchanged when that does not fit the grid or would overlap another widget; icons under it move aside (see [makeRoomForWidget]).
+ */
+fun reframeWidget(layout: HomeLayout, slot: Int, column: Int, row: Int, spanX: Int, spanY: Int): HomeLayout {
+    val old = layout.placement(slot) ?: return layout
+    if (column < 0 || row < 0 || spanX < 1 || spanY < 1 || column + spanX > GRID_COLUMNS || row + spanY > GRID_ROWS) return layout
+    return placeWidget(layout, old.copy(column = column, row = row, spanX = spanX, spanY = spanY))
+}
+
+/**
+ * Where a frame edge dragged from [start] (its first cell, [span] long) by [cells] whole cells puts the widget: the edge moves, the other one stays,
+ * and the size is held within [min]..[max] and the grid's [count] cells. [leading] is the left or top edge (it moves the start); else the right
+ * or bottom edge. Returns the new start and span. Pure, so it is unit-tested.
+ */
+fun dragFrameEdge(start: Int, span: Int, cells: Int, leading: Boolean, min: Int, max: Int, count: Int): Pair<Int, Int> {
+    val end = start + span
+    return if (leading) {
+        val newStart = (start + cells).coerceIn(maxOf(0, end - max), end - min)
+        newStart to end - newStart
+    } else start to (span + cells).coerceIn(min, minOf(max, count - start))
 }
 
 /** Remove only the shortcut/placement, never the installed app or widget binding. */

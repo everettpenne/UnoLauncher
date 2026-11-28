@@ -48,7 +48,8 @@ class LeadingWidgetInteractionIntegrationTest {
 
     private fun openCatalogAt(index: Int) {
         compose.onNodeWithTag("home-cell-$index").performTouchInput { longClick() }
-        compose.onNodeWithText("Add widget").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("empty-space-widgets").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("empty-space-widgets").performClick()
         compose.onNodeWithTag("visual-widget-picker").assertIsDisplayed()
     }
 
@@ -57,9 +58,7 @@ class LeadingWidgetInteractionIntegrationTest {
         openCatalogAt(index)
         compose.onNodeWithTag("widget-catalog-search").performTextInput("Instant Conditions")
         compose.onNodeWithTag(providerTag()).performScrollTo().performClick()
-        compose.onNodeWithTag("widget-placement-preview").assert(
-            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Ready to place"))
-        compose.onNodeWithTag("widget-placement-apply").assertIsEnabled().performClick()
+        compose.onNodeWithTag(providerTag().replace("widget-provider-", "widget-add-app:")).performScrollTo().assertIsEnabled().performClick()
         compose.waitUntil(10_000) { model().placement(slot)?.id?.let { it >= 0 } == true }
         return requireNotNull(model().placement(slot))
     }

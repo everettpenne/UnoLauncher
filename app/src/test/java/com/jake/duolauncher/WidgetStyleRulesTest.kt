@@ -33,4 +33,15 @@ class WidgetStyleRulesTest {
         assertEquals("glass off everywhere", WidgetStyle.CARD, WidgetStyleRules.resolve(WidgetStyle.HYPER, WidgetStyle.CARD, false))
         assertEquals(WidgetStyle.HYPER, WidgetStyleRules.parse("HYPER"))
     }
+
+    @Test fun frostedAndNoTileAreAWidgetsOwnChoiceAndNoTileNeedsNoGlass() {
+        assertEquals(WidgetStyle.FROSTED, WidgetStyleRules.resolve(WidgetStyle.FROSTED, WidgetStyle.CARD, true))
+        assertEquals(WidgetStyle.NONE, WidgetStyleRules.resolve(WidgetStyle.NONE, WidgetStyle.GLASS, true))
+        assertEquals("glass off everywhere", WidgetStyle.CARD, WidgetStyleRules.resolve(WidgetStyle.FROSTED, WidgetStyle.CARD, false))
+        assertEquals("no tile needs no glass", WidgetStyle.NONE, WidgetStyleRules.resolve(WidgetStyle.NONE, WidgetStyle.CARD, false))
+        assertEquals(WidgetStyle.NONE, WidgetStyleRules.parse("NONE"))
+        assertEquals(WidgetStyle.FROSTED, WidgetStyleRules.parse("FROSTED"))
+        assertEquals("the default stays one of the first three", listOf(WidgetStyle.CARD, WidgetStyle.GLASS, WidgetStyle.HYPER), WidgetStyleRules.defaults)
+        assertEquals("saved names keep their places", listOf("CARD", "GLASS", "HYPER"), WidgetStyle.entries.take(3).map { it.name })
+    }
 }

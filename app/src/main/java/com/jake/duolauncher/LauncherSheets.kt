@@ -99,6 +99,8 @@ internal fun WidgetActions(
     onStackWith: (() -> Unit)? = null,
     onRemoveFromStack: (Int) -> Unit = {},
     onEditFolder: (() -> Unit)? = null,
+    /** The widget drawn as it is on Home, at the top of the sheet. */
+    preview: (@Composable () -> Unit)? = null,
 ) {
     val sheetMaxHeight = with(LocalDensity.current) {
         (LocalWindowInfo.current.containerSize.height * .88f).toDp()
@@ -117,29 +119,12 @@ internal fun WidgetActions(
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(com.jake.duolauncher.R.string.widget_options), Modifier.weight(1f), style = com.jake.duolauncher.appearance.Heads.sheet)
-            IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close widget options") }
+            IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close Customize") }
         }
+        // The widget itself, live, as Pixel's customize screen shows it: every choice below changes it here at once.
+        preview?.let { Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("widget-customize-preview"), contentAlignment = Alignment.Center) { it() } }
         onEditFolder?.let { ActionRow(Icons.Rounded.Folder, "Choose folder apps", it, Modifier.testTag("widget-folder-apps-${placement.slot}")) }
-        onStackWith?.let { ActionRow(Icons.Rounded.Layers, "Stack another widget here", it, Modifier.testTag("widget-stack-${placement.slot}")) }
-        // A stack can turn itself to the widget usually looked at about now. It learns from the turns made by hand, so switching it on
-        // also switches Home's learning on (Home Screen settings says what that keeps, and forgets it).
-        if (stackMembers.isNotEmpty()) {
-            val smartContext = androidx.compose.ui.platform.LocalContext.current
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("widget-smart-${placement.slot}")) {
-                val smart = placement.slot in WidgetStacks.smart
-                GlassChip(smart, onClick = {
-                    WidgetStacks.setSmart(placement.slot, !smart)
-                    if (!smart && !HomeHabits.learning) HomeHabits.setLearning(smartContext, true)
-                }, label = { Text(stringResource(com.jake.duolauncher.R.string.stack_smart_rotate)) }, modifier = Modifier.testTag("widget-smart-chip-${placement.slot}"))
-            }
-            Text(stringResource(com.jake.duolauncher.R.string.stack_smart_rotate_detail),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        stackMembers.forEach { (memberId, label) ->
-            ActionRow(Icons.Rounded.RemoveCircleOutline, "Remove $label from this stack", { onRemoveFromStack(memberId) },
-                Modifier.testTag("widget-unstack-$memberId"), tint = MaterialTheme.colorScheme.error)
-        }
-        // Look: a widget with an inflated face can take it (and a colour for it). An inflated widget has its own black plate, so its style is not offered.
+        // Look: a widget with an inflated face can take it (and a colour for it). An inflated widget sits on its own black plate, or a tile it chooses.
         val lookContext = androidx.compose.ui.platform.LocalContext.current
         remember { com.jake.duolauncher.widgets.WidgetLooks.load(lookContext); true }
         val inflated = com.jake.duolauncher.widgets.WidgetLooks.resolve(placement.slot, placement.id, stackMembers.isNotEmpty()) != null
@@ -178,6 +163,19 @@ internal fun WidgetActions(
                 }
             }
         }
+        if (inflated) {
+            // An inflated widget's tile, kept apart from its standard style: its plate, or any style, or none.
+            val tile = com.jake.duolauncher.widgets.WidgetLooks.tile(placement.slot)
+            Text(stringResource(com.jake.duolauncher.R.string.widget_style), style = MaterialTheme.typography.titleMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("widget-tile-${placement.slot}")) {
+                GlassChip(tile == null, onClick = { com.jake.duolauncher.widgets.WidgetLooks.setTile(lookContext, placement.slot, null) },
+                    label = { Text(stringResource(com.jake.duolauncher.R.string.widget_style_plate)) }, modifier = Modifier.testTag("widget-tile-plate-${placement.slot}"))
+                widgetStyleChoices().forEach { style ->
+                    GlassChip(tile == style, onClick = { com.jake.duolauncher.widgets.WidgetLooks.setTile(lookContext, placement.slot, style) },
+                        label = { Text(widgetStyleName(style)) }, modifier = Modifier.testTag("widget-tile-${style.name.lowercase()}-${placement.slot}"))
+                }
+            }
+        }
         if (!inflated) onStyle?.let { change ->
             Text(stringResource(com.jake.duolauncher.R.string.widget_style), style = MaterialTheme.typography.titleMedium)
             // Wrapped, not scrolled sideways: with four styles the last was hidden past the sheet's edge.
@@ -185,13 +183,10 @@ internal fun WidgetActions(
                 GlassChip(ownStyle == null, onClick = { change(null) },
                     label = { Text(stringResource(com.jake.duolauncher.R.string.widget_style_default, WidgetStyleRules.label(defaultStyle))) },
                     modifier = Modifier.testTag("widget-style-default-${placement.slot}"))
-                GlassChip(ownStyle == WidgetStyle.CARD, onClick = { change(WidgetStyle.CARD) }, label = { Text(stringResource(com.jake.duolauncher.R.string.widget_style_card)) },
-                    modifier = Modifier.testTag("widget-style-card-${placement.slot}"))
-                GlassChip(ownStyle == WidgetStyle.GLASS, onClick = { change(WidgetStyle.GLASS) }, label = { Text(stringResource(com.jake.duolauncher.R.string.widget_style_glass)) },
-                    modifier = Modifier.testTag("widget-style-glass-${placement.slot}"))
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU)
-                    GlassChip(ownStyle == WidgetStyle.HYPER, onClick = { change(WidgetStyle.HYPER) }, label = { Text(stringResource(com.jake.duolauncher.R.string.widget_style_hyper)) },
-                        modifier = Modifier.testTag("widget-style-hyper-${placement.slot}"))
+                widgetStyleChoices().forEach { style ->
+                    GlassChip(ownStyle == style, onClick = { change(style) }, label = { Text(widgetStyleName(style)) },
+                        modifier = Modifier.testTag("widget-style-${style.name.lowercase()}-${placement.slot}"))
+                }
             }
         }
         // A Material shape for a small square Uno widget (Appearance › Style at Balanced or Expressive). Kept here, with the widget's own
@@ -263,6 +258,25 @@ internal fun WidgetActions(
             GlassButton(enabled = valid, onClick = { onResize(width, height); onClose() },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(com.jake.duolauncher.R.string.apply_size)) }
         }
+        onStackWith?.let { ActionRow(Icons.Rounded.Layers, "Stack another widget here", it, Modifier.testTag("widget-stack-${placement.slot}")) }
+        // A stack can turn itself to the widget usually looked at about now. It learns from the turns made by hand, so switching it on
+        // also switches Home's learning on (Home Screen settings says what that keeps, and forgets it).
+        if (stackMembers.isNotEmpty()) {
+            val smartContext = androidx.compose.ui.platform.LocalContext.current
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("widget-smart-${placement.slot}")) {
+                val smart = placement.slot in WidgetStacks.smart
+                GlassChip(smart, onClick = {
+                    WidgetStacks.setSmart(placement.slot, !smart)
+                    if (!smart && !HomeHabits.learning) HomeHabits.setLearning(smartContext, true)
+                }, label = { Text(stringResource(com.jake.duolauncher.R.string.stack_smart_rotate)) }, modifier = Modifier.testTag("widget-smart-chip-${placement.slot}"))
+            }
+            Text(stringResource(com.jake.duolauncher.R.string.stack_smart_rotate_detail),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        stackMembers.forEach { (memberId, label) ->
+            ActionRow(Icons.Rounded.RemoveCircleOutline, "Remove $label from this stack", { onRemoveFromStack(memberId) },
+                Modifier.testTag("widget-unstack-$memberId"), tint = MaterialTheme.colorScheme.error)
+        }
         ActionRow(Icons.Rounded.FindReplace, "Replace", onReplace)
         HorizontalDivider()
         ActionRow(Icons.Rounded.DeleteOutline, "Remove", onRemove, tint = MaterialTheme.colorScheme.error)
@@ -275,3 +289,16 @@ internal fun isSystemApp(context: android.content.Context, app: AppEntry): Boole
     val flags = context.packageManager.getApplicationInfo(app.packageName, 0).flags
     (flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0 && (flags and android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
 }.getOrDefault(!app.isWork)
+
+/** The styles a widget can choose for itself, in the order its options show them: Hyper Glass only on Android 13 or later. */
+internal fun widgetStyleChoices(): List<WidgetStyle> = listOf(WidgetStyle.CARD, WidgetStyle.FROSTED, WidgetStyle.GLASS, WidgetStyle.HYPER, WidgetStyle.NONE)
+    .filter { it != WidgetStyle.HYPER || android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU }
+
+@Composable
+internal fun widgetStyleName(style: WidgetStyle): String = stringResource(when (style) {
+    WidgetStyle.CARD -> com.jake.duolauncher.R.string.widget_style_card
+    WidgetStyle.GLASS -> com.jake.duolauncher.R.string.widget_style_glass
+    WidgetStyle.HYPER -> com.jake.duolauncher.R.string.widget_style_hyper
+    WidgetStyle.FROSTED -> com.jake.duolauncher.R.string.widget_style_frosted
+    WidgetStyle.NONE -> com.jake.duolauncher.R.string.widget_style_none
+})

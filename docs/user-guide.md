@@ -48,11 +48,15 @@ If Android exposes a managed profile, **All apps** shows **Personal** and **Work
 
 ## Widgets
 
-Open **Widgets** from an empty-space menu, **Add widget to this page** in Launcher settings, or **Add a widget** during setup. Search the catalog, select **Personal** or **Work** when those choices exist, then tap a preview to place it or hold it to drag. Android may ask you to allow the binding, and some providers open their own setup screen.
+Widgets work as they do on a Pixel.
 
-Hold an existing widget to pick it up, then drag it across cells or pages. A small amount of held finger jitter is allowed. Move into the lower-right **Remove** target to delete it from Home. Long press and release without dragging to open **Widget options**, which can include **Widget settings**, **Resize on Home**, page moves, **Replace**, and **Remove**.
+**Adding.** Long-press an empty spot on Home and choose **Widgets** (or **Add widget to this page** in Launcher settings, **Add a widget** during setup, or **Widgets** in an app's or a widget's menu). The sheet shows **Suggested** widgets, then every app that has widgets, Uno Launcher among them; tap an app to open its widgets. Search finds a widget by its name or its app's, and **Personal** and **Work** are tabs when both exist. Tap a widget to select it and tap **Add**: it goes into the first empty space (the spot you pressed if it fits there, else the first room on that page or the next), the sheet closes, and the widget springs in. **Widget added · Undo** shows for five seconds. You can also hold a widget in the sheet and drag it where you want it. Android may ask you to allow the binding, and some providers open their own setup screen first.
 
-For **Resize on Home**, drag the resize handle and choose **Apply**, or choose **Cancel**. The alternate size controls end with **Apply size**. Uno rejects sizes or moves that overlap another item, exceed the four-column by six-row grid, or violate the provider's allowed sizes.
+**Editing.** Hold a widget: a menu opens with **Customize**, **Widgets** (that app's other widgets), **Widget settings** (when the app has them), **Edit Home Screen** and **Remove Widget**. Let go without moving and a resize frame comes round the widget, with a handle on each edge; drag one to make the widget wider, narrower, taller or shorter, a cell at a time (on the iOS layout, between the iOS sizes). Icons in the way move aside, the frame turns red when a size won't fit, and a tap anywhere else (or Back) ends it. With TalkBack the frame offers Wider, Narrower, Taller and Shorter. Hold and drag instead to move the widget, across cells or pages, or onto **Remove**.
+
+**Customize** shows the widget at the top, changing as you choose its look, colour, lettering, style (Card, Frosted, Glass, Hyper Glass or No tile; an inflated widget also has its Plate), shape, size, page and stack, and has **Replace** and **Remove**.
+
+**Opening.** Tapping one of Uno's widgets opens what it is about: the clocks open the Clock app, Date, Month, Day progress and Glance open your calendar, and the batteries open battery usage, the window growing out of the widget. Widgets that do something when tapped (Counter, Note, Checklist, Countdown, Photos, Screen time, Next alarm, the media player) keep doing it; ones with nothing to open open Customize. App widgets open what their app chose.
 
 Scrollable Android widgets keep their native vertical scrolling when the touch begins on scrollable provider content. A horizontal swipe can still change Home pages. Hold still before moving when you intend to pick up the widget.
 

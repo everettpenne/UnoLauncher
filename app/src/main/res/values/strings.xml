@@ -446,10 +446,10 @@
     <!-- What's new (WhatsNew.kt): rewrite these with each release -->
     <string name="whats_new_title">What\'s new in Uno %1$s</string>
     <string name="whats_new_done">Got it</string>
-    <string name="whats_new_1">Widgets work as on a Pixel: pick one from a sheet of apps, tap Add and it lands in the first empty space, with Undo. Hold a widget for its menu, and let go for a frame you resize from any edge.</string>
-    <string name="whats_new_2">Tapping one of Uno\'s widgets opens its app: the clocks open Clock, the date and calendars your calendar, the batteries battery usage.</string>
-    <string name="whats_new_3">Customize shows the widget itself as you change it. Two new styles, Frosted and No tile, for any widget.</string>
-    <string name="whats_new_4">Inflated widgets can sit on any tile (Card, Frosted, Glass, Hyper Glass or none) in any shape.</string>
+    <string name="whats_new_1">Customize is easier: the widget stays in view while you choose, in three tabs (Look, Size, Arrange), with pictures of each tile, shape and size.</string>
+    <string name="whats_new_2">Eight new widgets: Stopwatch, Habit, Water, Breathe, Year in dots, Dice, Storage and Torch.</string>
+    <string name="whats_new_3">On the iOS layout the resize frame and the hold menu\'s spotlight now sit exactly on the widget.</string>
+    <string name="whats_new_4">Customize has Reset look, and says why a shape can\'t be chosen instead of hiding it.</string>
     <!-- Island theme sharing as text -->
     <string name="island_theme_copy">Copy this theme as text</string>
     <string name="island_theme_paste">Paste a theme from text</string>

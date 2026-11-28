@@ -32,6 +32,13 @@ internal object PreviewSamples {
         UnoWidgets.COUNTDOWN to "date" -> LocalDate.now().plusDays(23).toString()
         UnoWidgets.WORLD_CLOCK to "zones" -> "Europe/London,Asia/Tokyo,America/New_York"
         UnoWidgets.CHECKLIST to "items" -> "1|Buy oat milk\n0|Book the train to Lisbon\n0|Call Sam about Friday"
+        UnoWidgets.STOPWATCH to "banked" -> "247000"
+        UnoWidgets.HABIT to "name" -> "Read"
+        UnoWidgets.HABIT to "days" -> (0L..4L).joinToString(",") { LocalDate.now().minusDays(it).toString() }
+        UnoWidgets.WATER to "date" -> LocalDate.now().toString()
+        UnoWidgets.WATER to "count" -> "5"
+        UnoWidgets.DICE to "a" -> "5"
+        UnoWidgets.DICE to "b" -> "2"
         else -> null
     }
 

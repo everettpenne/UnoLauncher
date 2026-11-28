@@ -10,7 +10,7 @@ import android.provider.CalendarContract
 import android.view.View
 
 /** The app an Uno widget is about, which a tap on it opens (as a tap on a Pixel widget opens its app). */
-internal enum class OpenTarget(val label: String) { CLOCK("Clock"), CALENDAR("Calendar"), BATTERY("Battery") }
+internal enum class OpenTarget(val label: String) { CLOCK("Clock"), CALENDAR("Calendar"), BATTERY("Battery"), STORAGE("Storage") }
 
 /**
  * What tapping one of Uno's own widgets opens. Only widgets whose tap has nothing of its own to do are here: a Counter still counts,
@@ -19,8 +19,9 @@ internal enum class OpenTarget(val label: String) { CLOCK("Clock"), CALENDAR("Ca
 internal object WidgetOpen {
     fun target(id: Int): OpenTarget? = when (id) {
         com.jake.duolauncher.CLOCK_WIDGET, UnoWidgets.ANALOG_CLOCK -> OpenTarget.CLOCK
-        com.jake.duolauncher.DATE_WIDGET, UnoWidgets.MONTH, UnoWidgets.PROGRESS, UnoWidgets.GLANCE -> OpenTarget.CALENDAR
+        com.jake.duolauncher.DATE_WIDGET, UnoWidgets.MONTH, UnoWidgets.PROGRESS, UnoWidgets.GLANCE, UnoWidgets.YEAR_DOTS -> OpenTarget.CALENDAR
         UnoWidgets.BATTERY, UnoWidgets.LIQUID_BATTERY -> OpenTarget.BATTERY
+        UnoWidgets.STORAGE -> OpenTarget.STORAGE
         else -> null
     }
 
@@ -32,6 +33,7 @@ internal object WidgetOpen {
         // Today in the calendar app, as a tap on Pixel's date opens it.
         OpenTarget.CALENDAR -> Intent(Intent.ACTION_VIEW, CalendarContract.CONTENT_URI.buildUpon().appendPath("time").appendPath(nowMillis.toString()).build())
         OpenTarget.BATTERY -> Intent(Intent.ACTION_POWER_USAGE_SUMMARY)
+        OpenTarget.STORAGE -> Intent(android.provider.Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
     }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     /**

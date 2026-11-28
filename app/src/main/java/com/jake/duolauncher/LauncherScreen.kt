@@ -1824,7 +1824,11 @@ internal fun LauncherScreen(
         // anywhere else (or Back) ends it. Drawn over the hold menu, which stays open beside it.
         resizeSlot?.let { slot ->
             val placement = model.placement(slot)
-            val bounds = drag.regions[DropTarget.Widget(slot)]?.bounds
+            // Widget bounds are in root coordinates; this layer may start lower (inside the status bar's inset on the iOS layout), so its own
+            // corner is taken off, as the hold menu does.
+            var frameOrigin by remember { mutableStateOf(Offset.Zero) }
+            Box(Modifier.fillMaxSize().onGloballyPositioned { frameOrigin = it.positionInRoot() })
+            val bounds = drag.regions[DropTarget.Widget(slot)]?.bounds?.translate(-frameOrigin)
             if (placement != null && bounds != null) {
                 val minW = resizeConstraints?.minimum?.width ?: 2
                 val minH = resizeConstraints?.minimum?.height ?: 2

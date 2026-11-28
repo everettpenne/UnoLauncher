@@ -257,6 +257,9 @@ internal fun HoldMenu(anchor: Rect, glass: PageGlass?, items: List<HoldMenuItem>
 private fun Modifier.wholeWindow(origin: androidx.compose.ui.geometry.Offset): Modifier {
     val density = LocalDensity.current
     val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
-    return this.requiredSize(with(density) { window.width.toDp() }, with(density) { window.height.toDp() })
+    // Anchored at the top start: a required size bigger than the room it is given is otherwise centred on it, which put the dim (and the
+    // window over the held thing) half the insets too high wherever the menu sits inside them (the iOS layout).
+    return this.wrapContentSize(androidx.compose.ui.Alignment.TopStart, unbounded = true)
+        .requiredSize(with(density) { window.width.toDp() }, with(density) { window.height.toDp() })
         .offset { IntOffset((-origin.x).roundToInt(), (-origin.y).roundToInt()) }
 }

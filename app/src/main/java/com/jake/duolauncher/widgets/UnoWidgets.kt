@@ -41,6 +41,14 @@ internal object UnoWidgets {
     const val SCREEN_TIME = -39
     const val LOCK_CLOCK = -40
     const val SUGGESTIONS = -41
+    const val STOPWATCH = -42
+    const val HABIT = -43
+    const val WATER = -44
+    const val BREATHE = -45
+    const val YEAR_DOTS = -46
+    const val DICE = -47
+    const val STORAGE = -48
+    const val TORCH = -49
 
     val all: List<UnoWidgetDef> = listOf(
         UnoWidgetDef(BATTERY, "Battery", "A ring for the charge level, and time to full while charging.", 2, 2) { s, o -> BatteryFace(s, o) },
@@ -64,6 +72,14 @@ internal object UnoWidgets {
         UnoWidgetDef(LOCK_CLOCK, "Lock Screen clock", "Today's date over a large time, on the wallpaper as on iOS's lock screen. Tap to choose its typeface and colour.", 4, 2) { s, o -> LockClockFace(s, o) },
         UnoWidgetDef(SUGGESTIONS, "Suggested apps", "The apps you usually open about now, then the ones you open most. Learns the hours only if you turn that on.", 4, 2) { s, o -> SuggestionsFace(s, o) },
         UnoWidgetDef(SCREEN_TIME, "Screen time", "Today's screen time and top apps, toward a daily goal you set.", 2, 2) { s, o -> ScreenTimeFace(s, o) },
+        UnoWidgetDef(STOPWATCH, "Stopwatch", "Tap to start and pause. Keeps time while the phone sleeps.", 2, 2) { s, o -> StopwatchFace(s, o) },
+        UnoWidgetDef(HABIT, "Habit", "One thing a day: tap when it's done, and watch the streak grow.", 2, 2) { s, o -> HabitFace(s, o) },
+        UnoWidgetDef(WATER, "Water", "Glasses drunk today toward a goal you set. Tap for each glass.", 2, 2) { s, o -> WaterFace(s, o) },
+        UnoWidgetDef(BREATHE, "Breathe", "Tap for a minute of slow box breathing, in time with a circle.", 2, 2) { s, o -> BreatheFace(s, o) },
+        UnoWidgetDef(YEAR_DOTS, "Year in dots", "A dot for every day of the year, the days gone filled in.", 2, 2) { s, o -> YearDotsFace(s, o) },
+        UnoWidgetDef(DICE, "Dice", "Two dice. Tap to roll.", 2, 2) { s, o -> DiceFace(s, o) },
+        UnoWidgetDef(STORAGE, "Storage", "How full the phone is and what's free. Tap for storage settings.", 2, 2) { s, o -> StorageFace(s, o) },
+        UnoWidgetDef(TORCH, "Torch", "The phone's light, on and off with a tap.", 2, 2) { s, o -> TorchFace(s, o) },
     )
 
     fun byId(id: Int): UnoWidgetDef? = all.firstOrNull { it.id == id }

@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -93,10 +95,16 @@ internal fun PlacementBuiltinFace(builtinId: Int?, providerLabel: String?, span:
             builtinId == CLOCK_WIDGET -> ClockCard {}
             builtinId == DATE_WIDGET -> DateCard {}
             unoWidget != null -> unoWidget.face(PreviewSamples.slotFor(unoWidget.id)) {}
-            else -> Column(Modifier.fillMaxSize().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            // A large folder or the widget panel: a card with its kind and size, the same tile the other previews sit on.
+            else -> GlassCard(onClick = {}, padding = 10.dp) {
+                val ink = LocalGlassInk.current
+                Spacer(Modifier.weight(1f))
+                Icon(if (builtinId == INFO_WIDGET) Icons.Rounded.Widgets else Icons.Rounded.Folder, null, tint = ink.primary,
+                    modifier = Modifier.size(22.dp).align(Alignment.CenterHorizontally))
                 Text(providerLabel ?: when (builtinId) { FOLDER_WIDGET, FOLDER_WIDE_PICK, FOLDER_TALL_PICK -> "Large folder"; else -> "Widget panel" },
-                    color = Ink, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                Text("${span.width} × ${span.height}", color = Ink.copy(alpha = .7f))
+                    color = ink.primary, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2,
+                    modifier = Modifier.align(Alignment.CenterHorizontally))
+                Spacer(Modifier.weight(1f))
             }
         }
     }

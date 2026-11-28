@@ -10,9 +10,32 @@ if [[ -z "$version" ]]; then
 fi
 output_dir=${1:-"$repository_root/dist/UnoLauncher-$version"}
 
+# Signing without typing: values not already set come from a settings file kept outside the repository (the keystore's path
+# and alias, which are not secret) and from the macOS Keychain (the two passwords, stored once by hand; see
+# docs/public-release.md). Anything set in the environment still wins.
+signing_settings=${DUO_RELEASE_SETTINGS:-"$HOME/.config/uno-release/signing.env"}
+if [[ -f "$signing_settings" ]]; then
+    while IFS='=' read -r name value; do
+        case "$name" in
+            DUO_RELEASE_STORE_FILE|DUO_RELEASE_KEY_ALIAS)
+                if [[ -z "${!name:-}" ]]; then export "$name=${value/#\~/$HOME}"; fi ;;
+        esac
+    done < "$signing_settings"
+fi
+keychain_service=${DUO_RELEASE_KEYCHAIN_SERVICE:-uno-release-signing}
+for pair in DUO_RELEASE_STORE_PASSWORD:store-password DUO_RELEASE_KEY_PASSWORD:key-password; do
+    variable_name=${pair%%:*}
+    if [[ -z "${!variable_name:-}" ]] && command -v security >/dev/null 2>&1; then
+        if secret=$(security find-generic-password -s "$keychain_service" -a "${pair#*:}" -w 2>/dev/null); then
+            export "$variable_name=$secret"
+        fi
+        unset secret
+    fi
+done
+
 for variable_name in DUO_RELEASE_STORE_FILE DUO_RELEASE_STORE_PASSWORD DUO_RELEASE_KEY_ALIAS DUO_RELEASE_KEY_PASSWORD; do
     if [[ -z "${!variable_name:-}" ]]; then
-        echo "Missing required release signing variable: $variable_name" >&2
+        echo "Missing required release signing variable: $variable_name (set it, or see docs/public-release.md to keep it in the Keychain)" >&2
         exit 1
     fi
 done

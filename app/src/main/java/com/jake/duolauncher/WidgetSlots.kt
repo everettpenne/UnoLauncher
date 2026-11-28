@@ -61,6 +61,8 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun WidgetSlot(id: Int, slot: Int, controller: WidgetController, modifier: Modifier, onAdd: () -> Unit,
+    /** Whether the widget is as wide as it is tall: only then is it drawn in its Material shape, which is kept for when it is square again. */
+    square: Boolean = true,
     /** Draws a built-in widget: its id and the slot that owns its saved data (a stacked widget keeps the slot it had). */
     fallback: @Composable (faceId: Int, faceSlot: Int) -> Unit) {
     // The widget's own style, else the default (Appearance › Widgets); a card needs no glass behind it, a glass widget keeps today's.
@@ -68,10 +70,14 @@ internal fun WidgetSlot(id: Int, slot: Int, controller: WidgetController, modifi
         hyperAvailable = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU)
     // A small Uno widget can take one of Material's shapes (its options, with Appearance › Style at Balanced or Expressive).
     val shapeContext = androidx.compose.ui.platform.LocalContext.current
-    remember { WidgetShapes.load(shapeContext); true }
-    val lobed = WidgetShapeRules.outline(WidgetShapeRules.resolve(WidgetShapes.own(slot), id, WidgetStacks.stacks[slot].orEmpty().isNotEmpty(), Expression.now.widgetShapes))
-    CompositionLocalProvider(LocalWidgetStyle provides style, LocalSlotPaints provides true, LocalWidgetShape provides lobed) {
-        WidgetSlotBody(id, slot, controller, modifier, onAdd, fallback, style)
+    remember { WidgetShapes.load(shapeContext); WidgetLooks.load(shapeContext); true }
+    // Widget options › Look: an inflated widget sits on its own black plate, in place of its card or glass.
+    val look = WidgetLooks.resolve(slot, id, WidgetStacks.stacks[slot].orEmpty().isNotEmpty())
+    val lobed = WidgetShapeRules.outline(WidgetShapeRules.resolve(WidgetShapes.own(slot), id, WidgetStacks.stacks[slot].orEmpty().isNotEmpty(), Expression.now.widgetShapes, square))
+    val drawnStyle = if (look != null) WidgetStyle.CARD else style
+    CompositionLocalProvider(LocalWidgetStyle provides drawnStyle, LocalSlotPaints provides true, LocalWidgetShape provides lobed, LocalWidgetLook provides look,
+        com.jake.duolauncher.widgets.LocalLettering provides WidgetLooks.lettering(slot)) {
+        WidgetSlotBody(id, slot, controller, modifier, onAdd, fallback, drawnStyle)
     }
 }
 
@@ -113,7 +119,11 @@ private fun WidgetSlotBody(id: Int, slot: Int, controller: WidgetController, mod
         // In a Material shape: the card's own fill in that outline, or glass bent along it (the lobed lens), in place of the rounded square.
         // The Lock Screen clock sits bare on the wallpaper: a card behind its white type made it unreadable.
         if (WidgetStyleRules.bare(id) && members.isEmpty()) Modifier
+        else if (LocalWidgetLook.current != null) Modifier.inflatedPlate(lobed?.shape ?: Corner.widget, LocalWidgetLook.current!!)
         else if (lobed != null && style == WidgetStyle.CARD) Modifier.widgetCard(lobed.shape)
+        // Hyper glass in a Material shape: bent, grained and lit along that outline; its plain glass until the wallpaper's picture is ready.
+        else if (lobed != null && style == WidgetStyle.HYPER && glass != null) Modifier.hyperWidget(lobed.shape, glass.tint) {
+            shapedGlass(glass, lobed.shape, lobed.takeIf { it.bends }, surface = GlassFinish.tint(glass.tint.copy(alpha = GlassKind.CLEAR.tintAlpha))) }
         else if (lobed != null && glass != null) Modifier.shapedGlass(glass, lobed.shape, lobed.takeIf { it.bends },
             surface = GlassFinish.tint(glass.tint.copy(alpha = GlassKind.CLEAR.tintAlpha)))
         else if (style == WidgetStyle.CARD) Modifier.widgetCard(Corner.widget)
@@ -354,7 +364,7 @@ internal fun widgetLabel(id: Int, controller: WidgetController) = when (id) {
 
 @Composable
 internal fun MovableWidget(id: Int, slot: Int, controller: WidgetController, drag: HomeDragState,
-    target: DropTarget?, modifier: Modifier, page: Int, onAdd: () -> Unit) {
+    target: DropTarget?, modifier: Modifier, page: Int, square: Boolean = true, onAdd: () -> Unit) {
     val cell = DropTarget.Widget(slot)
     // A widget about to take another into its stack grows a little and takes a ring and a soft plate, as a folder target does on iOS.
     val stackIntent = drag.stackIntentSlot == slot
@@ -376,7 +386,7 @@ internal fun MovableWidget(id: Int, slot: Int, controller: WidgetController, dra
         .alpha(if (drag.source?.target == cell) .3f else 1f)
         .border(if (drag.active && target == cell) 2.dp else 0.dp,
             if (drag.active && target == cell) Color.White else Color.Transparent, Corner.widget)
-        .semantics { onLongClick("Move or replace widget") { onAdd(); true } }, onAdd) { faceId, faceSlot ->
+        .semantics { onLongClick("Move or replace widget") { onAdd(); true } }, onAdd, square) { faceId, faceSlot ->
         when (faceId) {
             CLOCK_WIDGET -> ClockCard(onAdd)
             DATE_WIDGET -> DateCard(onAdd)

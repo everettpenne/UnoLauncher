@@ -200,8 +200,29 @@ half4 main(float2 coord) {
 }
 """
 
+/**
+ * The same edge for any other outline (a widget in one of Material's shapes): how far in a point is and which way its nearest edge faces are
+ * read from two small pictures of the outline ([CardEdgeMaps]), placed over the card by their shaders' own matrices.
+ */
+private const val MAPPED_BEND_AGSL = """
+uniform shader distanceMap;
+uniform shader directionMap;
+uniform float2 size;
+uniform float range;
+uniform float reach;
+uniform float bend;
+
+float2 bent(float2 coord, out float inside) {
+    half4 dv = distanceMap.eval(coord);
+    inside = float(dv.r + dv.g + dv.b) / 3.0 * range;
+    float2 n = float2(directionMap.eval(coord).rg) * 2.0 - 1.0;
+    float t = 1.0 - clamp(inside / reach, 0.0, 1.0);
+    return coord - n * (bend * t * t);
+}
+"""
+
 /** The picture behind a feed or library card: bent at the edge as the icons' glass is, then drifted, with a narrow blue light inside the rim. */
-private const val BENT_CARD_AGSL = BEND_AGSL + """
+private const val BENT_CARD_MAIN = """
 uniform shader content;
 uniform float phase;
 uniform float drift;
@@ -221,7 +242,7 @@ half4 main(float2 coord) {
 """
 
 /** The grain under the same bend, so the film grain is drawn in towards the edge with the picture behind it. */
-private const val BENT_GRAIN_AGSL = BEND_AGSL + """
+private const val BENT_GRAIN_MAIN = """
 uniform shader grain;
 
 half4 main(float2 coord) {
@@ -312,45 +333,133 @@ private fun rememberCardPresence(): CardPresence {
     return presence
 }
 
+/**
+ * An outline that is not a rounded rectangle, as the bent card's shader needs it: the distance in from the edge (packed as [HyperGlass.Field]'s
+ * is, red, green and blue a third of a step apart) and the edge's direction, measured once from a drawing of the outline [SIDE] pixels
+ * square. Like [PolygonShape] it is fitted to the card's shorter side and centred.
+ */
+internal class CardEdgeMap(val distance: Bitmap, val direction: Bitmap) {
+    /** The distance the packed numbers run to, in the map's pixels: from the edge to the middle, so nothing saturates. */
+    val range: Float get() = SIDE / 2f
+    companion object { const val SIDE = 160 }
+}
+
+internal object CardEdgeMaps {
+    private const val FINE = 3
+    private val cache = HashMap<Shape, CardEdgeMap>()
+
+    fun cached(shape: Shape): CardEdgeMap? = synchronized(cache) { cache[shape] }
+
+    /** The map for [shape] (made once a shape and kept: there are only Material's few). Slow enough to keep off the main thread. */
+    fun of(shape: Shape): CardEdgeMap {
+        cached(shape)?.let { return it }
+        val side = CardEdgeMap.SIDE
+        val fine = side * FINE
+        val outline = shape.createOutline(androidx.compose.ui.geometry.Size(fine.toFloat(), fine.toFloat()), androidx.compose.ui.unit.LayoutDirection.Ltr,
+            androidx.compose.ui.unit.Density(1f))
+        val drawing = Bitmap.createBitmap(fine, fine, Bitmap.Config.ARGB_8888)
+        val canvas = androidx.compose.ui.graphics.Canvas(drawing.asImageBitmap())
+        canvas.drawPath(Path().apply { addOutline(outline) }, androidx.compose.ui.graphics.Paint().apply { color = Color.White; isAntiAlias = false })
+        val pixels = IntArray(fine * fine).also { drawing.getPixels(it, 0, fine, 0, 0, fine, fine) }
+        drawing.recycle()
+        val field = HyperGlass.maskField(BooleanArray(fine * fine) { (pixels[it] ushr 24) > 127 }, side, side, FINE)
+        val map = CardEdgeMap(
+            Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888).also { it.setPixels(packDistance(field.d, side / 2f), 0, side, 0, 0, side, side) },
+            Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888).also { it.setPixels(field.packedDirection(), 0, side, 0, 0, side, side) })
+        return synchronized(cache) { cache.getOrPut(shape) { map } }
+    }
+
+    /** [d] (pixels in from the edge; outside it is nought) as 0..1 of [range], in three channels a third of a step apart. Pure, so it is unit-tested. */
+    fun packDistance(d: FloatArray, range: Float): IntArray = IntArray(d.size) {
+        val v = (d[it] / range).coerceIn(0f, 1f) * 255f
+        val r = v.toInt().coerceIn(0, 255); val g = (v + 1f / 3f).toInt().coerceIn(0, 255); val b = (v + 2f / 3f).toInt().coerceIn(0, 255)
+        (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    /** What the shader reads back from [packDistance]'s pixel, in pixels. */
+    fun unpack(pixel: Int, range: Float): Float = (((pixel shr 16) and 0xFF) + ((pixel shr 8) and 0xFF) + (pixel and 0xFF)) / 3f / 255f * range
+}
+
+/** The edge map for a card's [shape] when it is not a rounded rectangle; null until it is made (the card is drawn unbent meanwhile) and for a rounded one. */
+@Composable
+private fun rememberCardEdgeMap(shape: Shape): CardEdgeMap? {
+    if (shape is androidx.compose.foundation.shape.CornerBasedShape) return null
+    // Held per shape: a widget changed from one shape to another must not keep the first one's map (produceState keeps its value across keys).
+    val map = remember(shape) { mutableStateOf(CardEdgeMaps.cached(shape)) }
+    LaunchedEffect(shape) {
+        if (map.value == null) map.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { CardEdgeMaps.of(shape) }
+    }
+    return map.value
+}
+
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 private class FrostedCardShader {
-    private val shader = android.graphics.RuntimeShader(BENT_CARD_AGSL)
-    private val grains = HyperGlassCards.grainShaders.map { android.graphics.RuntimeShader(BENT_GRAIN_AGSL).apply { setInputShader("grain", it) } }
+    /** The picture's shader and the grains' for one way of finding the edge. */
+    private class Program(bend: String) {
+        val shader = android.graphics.RuntimeShader(bend + BENT_CARD_MAIN)
+        val grains = HyperGlassCards.grainShaders.map { android.graphics.RuntimeShader(bend + BENT_GRAIN_MAIN).apply { setInputShader("grain", it) } }
+    }
+    private val rounded by lazy { Program(BEND_AGSL) }
+    private val mapped by lazy { Program(MAPPED_BEND_AGSL) }
     private val paint = android.graphics.Paint()
     private val grainPaint = android.graphics.Paint().apply { blendMode = android.graphics.BlendMode.OVERLAY }
     private val matrix = android.graphics.Matrix()
+    private val mapMatrix = android.graphics.Matrix()
     private var picture: android.graphics.BitmapShader? = null
     private var pictureOf: ImageBitmap? = null
+    private var maps: Pair<android.graphics.BitmapShader, android.graphics.BitmapShader>? = null
+    private var mapsOf: CardEdgeMap? = null
 
-    private fun android.graphics.RuntimeShader.edge(width: Float, height: Float, radius: Float, density: Float) {
+    private fun mapShaders(map: CardEdgeMap): Pair<android.graphics.BitmapShader, android.graphics.BitmapShader> {
+        maps?.takeIf { mapsOf === map }?.let { return it }
+        fun of(b: Bitmap) = android.graphics.BitmapShader(b, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP)
+            .apply { filterMode = android.graphics.BitmapShader.FILTER_MODE_LINEAR }
+        return (of(map.distance) to of(map.direction)).also { maps = it; mapsOf = map }
+    }
+
+    /** [map] null: a rounded rectangle of corner [radius]. [flat]: no bend and no rim light (an outline whose map is not made yet). */
+    private fun android.graphics.RuntimeShader.edge(width: Float, height: Float, radius: Float, density: Float, map: CardEdgeMap?, flat: Boolean) {
         // On something small (a widget) the edge reaches in only a little ([HyperGlassCards.SMALL_REACH] of its side) and bends as much
         // less, keeping its slope: a quarter of the side turned the grain into streaks across most of a widget.
         val reach = minOf(HyperGlassCards.BEND_REACH_DP * density, minOf(width, height) * HyperGlassCards.SMALL_REACH)
         setFloatUniform("size", width, height)
-        setFloatUniform("radius", radius)
         setFloatUniform("reach", reach)
-        setFloatUniform("bend", HyperGlassCards.BEND_DP / HyperGlassCards.BEND_REACH_DP * reach)
+        setFloatUniform("bend", if (flat) 0f else HyperGlassCards.BEND_DP / HyperGlassCards.BEND_REACH_DP * reach)
+        if (map == null) { setFloatUniform("radius", radius); return }
+        // The map is a square fitted to the shorter side and centred, as the outline is.
+        val side = minOf(width, height)
+        val scale = side / CardEdgeMap.SIDE
+        mapMatrix.setScale(scale, scale); mapMatrix.postTranslate((width - side) / 2f, (height - side) / 2f)
+        val (distance, direction) = mapShaders(map)
+        distance.setLocalMatrix(mapMatrix); direction.setLocalMatrix(mapMatrix)
+        setInputShader("distanceMap", distance); setInputShader("directionMap", direction)
+        setFloatUniform("range", map.range * scale)
     }
 
-    /** The picture behind, bent and drifted, with the rim's light; then [shade]; then the plain fill and the grain, bent the same way. */
+    /**
+     * The picture behind, bent and drifted, with the rim's light; then [shade]; then the plain fill and the grain, bent the same way. [map] is
+     * the outline's edge when it is not a rounded rectangle; [flat] says it is not but its map is not ready, so nothing is bent.
+     */
     fun draw(scope: DrawScope, image: ImageBitmap, origin: Offset, rootWidth: Int, rootHeight: Int, filter: android.graphics.ColorFilter?, path: Path,
-        radius: Float, shade: Color) = with(scope) {
+        radius: Float, shade: Color, map: CardEdgeMap? = null, flat: Boolean = false) = with(scope) {
         if (pictureOf !== image) {
             picture = android.graphics.BitmapShader(image.asAndroidBitmap(), android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP)
                 .apply { filterMode = android.graphics.BitmapShader.FILTER_MODE_LINEAR }
             pictureOf = image
         }
         val source = picture ?: return
+        val program = if (map != null) mapped else rounded
+        val shader = program.shader
         // The picture is the whole screen's wallpaper: placed at the screen's own place, so it lies where the real wallpaper does under the card.
         matrix.setScale(rootWidth.toFloat() / image.width, rootHeight.toFloat() / image.height)
         matrix.postTranslate(-origin.x, -origin.y)
         source.setLocalMatrix(matrix)
         shader.setInputShader("content", source)
-        shader.edge(size.width, size.height, radius, density)
+        shader.edge(size.width, size.height, radius, density, map, flat)
         shader.setFloatUniform("phase", HyperGlassCards.phase)
         shader.setFloatUniform("drift", HyperGlassCards.DRIFT)
         shader.setFloatUniform("rimReach", HyperGlassCards.RIM_REACH_DP * density)
-        shader.setFloatUniform("rimAlpha", HyperGlassCards.RIM_ALPHA)
+        shader.setFloatUniform("rimAlpha", if (flat) 0f else HyperGlassCards.RIM_ALPHA)
         paint.shader = shader
         paint.colorFilter = filter
         clipPath(path) {
@@ -358,8 +467,8 @@ private class FrostedCardShader {
             drawRect(shade)
             drawRect(Color.White.copy(alpha = HyperGlassCards.FILL))
             grainPaint.alpha = (HyperGlassCards.GRAIN * .7071f * 255f).toInt()
-            for (g in grains) {
-                g.edge(size.width, size.height, radius, density)
+            for (g in program.grains) {
+                g.edge(size.width, size.height, radius, density, map, flat)
                 grainPaint.shader = g
                 drawIntoCanvas { it.nativeCanvas.drawRect(0f, 0f, size.width, size.height, grainPaint) }
             }
@@ -382,6 +491,8 @@ internal fun Modifier.hyperFrostedCard(shape: Shape, image: ImageBitmap, shade: 
     val filter = remember(tone) { com.kyant.backdrop.effects.colorControlsColorFilter(tone.brightness, tone.contrast, 1.45f) }
     val dark = DuoAppearanceRuntime.dark
     val path = remember { Path() }
+    val edgeMap = rememberCardEdgeMap(shape)
+    val rounded = shape is androidx.compose.foundation.shape.CornerBasedShape
     return this
         .then(if (!elevated) Modifier else Modifier.shadow(16.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = if (dark) .26f else .10f),
             spotColor = Color.Black.copy(alpha = if (dark) .34f else .16f)))
@@ -398,7 +509,8 @@ internal fun Modifier.hyperFrostedCard(shape: Shape, image: ImageBitmap, shade: 
             // The corner as a plain round one: near enough to the continuous corner for where the edge bends.
             val radius = (shape as? androidx.compose.foundation.shape.CornerBasedShape)?.topStart?.toPx(size, this)
                 ?: (Corner.XLARGE_DP.dp.toPx())
-            shader.draw(this, image, origin, root.width, root.height, filter, path, radius.coerceAtMost(size.minDimension / 2f), shade)
+            shader.draw(this, image, origin, root.width, root.height, filter, path, radius.coerceAtMost(size.minDimension / 2f), shade,
+                map = edgeMap, flat = !rounded && edgeMap == null)
         }
 }
 

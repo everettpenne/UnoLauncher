@@ -25,6 +25,34 @@ export DUO_RELEASE_KEY_PASSWORD='...'
 ./scripts/release-signed.sh
 ```
 
+### Signing without typing the passwords (macOS)
+
+Any value not set in the environment is looked up instead. The keystore's path and alias come from
+`~/.config/uno-release/signing.env`, or the file named by `DUO_RELEASE_SETTINGS`. It holds plain
+`NAME=value` lines and no passwords:
+
+```sh
+DUO_RELEASE_STORE_FILE=~/path/outside/the/repository/duolauncher-release.jks
+DUO_RELEASE_KEY_ALIAS=...
+```
+
+The two passwords come from the login Keychain, under the service `uno-release-signing`, or the one
+named by `DUO_RELEASE_KEYCHAIN_SERVICE`. Store each once. `-w` given last prompts for the password,
+so it never reaches the shell history:
+
+```sh
+security add-generic-password -U -s uno-release-signing -a store-password -w
+security add-generic-password -U -s uno-release-signing -a key-password -w
+```
+
+This trades a prompt for convenience. While you are logged in and the Keychain is unlocked, any
+program running as you can read these items and sign with the release key. Delete them to go back to
+typing:
+
+```sh
+security delete-generic-password -s uno-release-signing -a store-password
+```
+
 The public release key is separate from Android's debug key. Because both variants intentionally
 use `com.jake.duolauncher`, Android will not install one as an update to an installation signed by
 the other key. Preserve an existing configured debug installation; test the public release on a

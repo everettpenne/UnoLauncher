@@ -24,6 +24,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.platform.LocalDensity
@@ -137,7 +139,46 @@ internal fun WidgetActions(
             ActionRow(Icons.Rounded.RemoveCircleOutline, "Remove $label from this stack", { onRemoveFromStack(memberId) },
                 Modifier.testTag("widget-unstack-$memberId"), tint = MaterialTheme.colorScheme.error)
         }
-        onStyle?.let { change ->
+        // Look: a widget with an inflated face can take it (and a colour for it). An inflated widget has its own black plate, so its style is not offered.
+        val lookContext = androidx.compose.ui.platform.LocalContext.current
+        remember { com.jake.duolauncher.widgets.WidgetLooks.load(lookContext); true }
+        val inflated = com.jake.duolauncher.widgets.WidgetLooks.resolve(placement.slot, placement.id, stackMembers.isNotEmpty()) != null
+        if (com.jake.duolauncher.widgets.WidgetLookRules.eligible(placement.id) && stackMembers.isEmpty()) {
+            Text(stringResource(com.jake.duolauncher.R.string.widget_look), style = MaterialTheme.typography.titleMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("widget-look-${placement.slot}")) {
+                com.jake.duolauncher.widgets.WidgetLook.entries.forEach { look ->
+                    GlassChip(com.jake.duolauncher.widgets.WidgetLooks.look(placement.slot) == look,
+                        onClick = { com.jake.duolauncher.widgets.WidgetLooks.setLook(lookContext, placement.slot, look) },
+                        label = { Text(stringResource(if (look == com.jake.duolauncher.widgets.WidgetLook.INFLATED) com.jake.duolauncher.R.string.widget_look_inflated
+                            else com.jake.duolauncher.R.string.widget_look_standard)) },
+                        modifier = Modifier.testTag("widget-look-${look.name.lowercase()}-${placement.slot}"))
+                }
+            }
+            if (inflated) {
+                Text(stringResource(com.jake.duolauncher.R.string.widget_look_colour), style = MaterialTheme.typography.titleMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("widget-palette-${placement.slot}")) {
+                    com.jake.duolauncher.widgets.InflatedPalette.entries.forEach { palette ->
+                        GlassChip(com.jake.duolauncher.widgets.WidgetLooks.palette(placement.slot) == palette,
+                            onClick = { com.jake.duolauncher.widgets.WidgetLooks.setPalette(lookContext, placement.slot, palette) },
+                            label = { Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(14.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(palette.deepColor, palette.paleColor))))
+                                Spacer(Modifier.width(6.dp)); Text(palette.label)
+                            } },
+                            modifier = Modifier.testTag("widget-palette-${palette.name.lowercase()}-${placement.slot}"))
+                    }
+                }
+                Text(stringResource(com.jake.duolauncher.R.string.widget_look_lettering), style = MaterialTheme.typography.titleMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("widget-lettering-${placement.slot}")) {
+                    com.jake.duolauncher.widgets.InflatedLettering.entries.forEach { lettering ->
+                        GlassChip(com.jake.duolauncher.widgets.WidgetLooks.lettering(placement.slot) == lettering,
+                            onClick = { com.jake.duolauncher.widgets.WidgetLooks.setLettering(lookContext, placement.slot, lettering) },
+                            label = { Text(lettering.label) },
+                            modifier = Modifier.testTag("widget-lettering-${lettering.name.lowercase()}-${placement.slot}"))
+                    }
+                }
+            }
+        }
+        if (!inflated) onStyle?.let { change ->
             Text(stringResource(com.jake.duolauncher.R.string.widget_style), style = MaterialTheme.typography.titleMedium)
             // Wrapped, not scrolled sideways: with four styles the last was hidden past the sheet's edge.
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("widget-style-${placement.slot}")) {

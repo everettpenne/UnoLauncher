@@ -191,6 +191,10 @@ private class DrawBackdropElement(
     override fun update(node: DrawBackdropNode) {
         node.backdrop = backdrop
         node.shapeProvider = shapeProvider
+        // A new outline (a widget given another shape) must reach the layer's clip and the drawing: neither is redone by itself, so the
+        // old outline went on clipping, and showed as a ghost of it, until something else laid the node out again.
+        val reshaped = node.shapeKey != shapeProvider.innerShape
+        node.shapeKey = shapeProvider.innerShape
         node.effects = effects
         node.layerBlock = layerBlock
         node.exportedBackdrop = exportedBackdrop
@@ -202,7 +206,7 @@ private class DrawBackdropElement(
         node.renderScale = renderScale
         node.direct = direct
         node.invalidateDrawCache()
-        if (redraw) node.invalidateDraw()
+        if (redraw || reshaped) node.invalidateDraw()
     }
 
     override fun InspectorInfo.inspectableProperties() {
@@ -280,8 +284,12 @@ private class DrawBackdropNode(
     // State, so the layer block below runs again when it changes.
     var direct by mutableStateOf(direct)
 
+    // The outline the layer is clipped to, as state for the same reason: read by the layer block, so a new shape clips anew.
+    var shapeKey: Shape by mutableStateOf(shapeProvider.innerShape)
+
     private val layoutLayerBlock: GraphicsLayerScope.() -> Unit = {
         clip = true
+        shapeKey
         shape = shapeProvider.shape
         compositingStrategy =
             if (direct) androidx.compose.ui.graphics.CompositingStrategy.Auto

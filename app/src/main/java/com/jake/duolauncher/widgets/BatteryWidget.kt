@@ -12,6 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -59,6 +60,8 @@ internal fun BatteryFace(slot: Int, onOptions: () -> Unit) {
         while (true) { value = withContext(Dispatchers.Default) { readBattery(context) }; delay(30_000) }
     }
     val reading = if (LocalWidgetPreview.current) SAMPLE_READING else live
+    // Widget options › Look › Inflated: its own face.
+    LocalWidgetLook.current?.let { InflatedBatteryFace(slot, reading, it, onOptions); return }
     GlassCard(onClick = onOptions, modifier = Modifier.testTag("uno-battery-$slot")) {
         val ink = LocalGlassInk.current
         CardTitle(Icons.Rounded.BatteryChargingFull, "Battery", widgetAccent(WidgetColors.Green))
@@ -88,5 +91,30 @@ internal fun BatteryFace(slot: Int, onOptions: () -> Unit) {
             maxLines = 1, modifier = Modifier.align(Alignment.CenterHorizontally))
         Text(reading.toFull ?: if (reading.charging) "Charging" else "On battery", color = ink.soft(), style = WidgetType.caption, maxLines = 1,
             modifier = Modifier.align(Alignment.CenterHorizontally))
+    }
+}
+
+/**
+ * The Battery widget, inflated: the charge as a ring, its percentage in big figures inside that flatten a little as it runs down, and a bolt over
+ * them while charging. Low (20 % or less, not charging), the ring turns warm.
+ */
+@Composable
+private fun InflatedBatteryFace(slot: Int, reading: BatteryReading, palette: InflatedPalette, onOptions: () -> Unit) {
+    GlassCard(onClick = onOptions, padding = 10.dp, modifier = Modifier.testTag("uno-battery-$slot")) {
+        Box(Modifier.weight(1f).fillMaxWidth().inflatedPress(), contentAlignment = Alignment.Center) {
+            val low = !reading.charging && reading.level in 0..20
+            Canvas(Modifier.fillMaxHeight().aspectRatio(1f)) {
+                inflatedRing(reading.level.coerceAtLeast(0) / 100f, palette, 6.dp.toPx(), if (low) androidx.compose.ui.graphics.Color(0xFFFF7A45)
+                    else androidx.compose.ui.graphics.Color.White)
+            }
+            Box(Modifier.fillMaxHeight().aspectRatio(1f), contentAlignment = Alignment.Center) {
+                InflatedFigures(if (reading.level >= 0) "${reading.level}%" else "", palette, Modifier.fillMaxWidth(.66f).fillMaxHeight(.4f),
+                    fit = "100%", squashY = WidgetLookRules.squash(reading.level.coerceAtLeast(0)),
+                    description = if (reading.level >= 0) "Battery ${reading.level}%" else null)
+                if (reading.charging) Icon(Icons.Rounded.Bolt, "Charging", tint = androidx.compose.ui.graphics.Color.White,
+                    modifier = Modifier.align(Alignment.TopCenter).fillMaxHeight(.2f).aspectRatio(1f).offset(y = 12.dp))
+            }
+        }
+        InflatedCaption(reading.toFull ?: if (reading.charging) "Charging" else "On battery", Modifier.align(Alignment.CenterHorizontally))
     }
 }

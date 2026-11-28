@@ -383,6 +383,11 @@
     <string name="widget_style_card">Card</string>
     <string name="widget_style_glass">Glass</string>
     <string name="widget_style_hyper">Hyper Glass</string>
+    <string name="widget_look">Look</string>
+    <string name="widget_look_standard">Standard</string>
+    <string name="widget_look_inflated">Inflated</string>
+    <string name="widget_look_colour">Colour</string>
+    <string name="widget_look_lettering">Lettering</string>
     <string name="home_preview_label">Home screen preview</string>
     <string name="setup_continue">Continue</string>
     <string name="setup_back">Back</string>

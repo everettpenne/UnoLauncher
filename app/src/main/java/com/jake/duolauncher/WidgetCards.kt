@@ -44,7 +44,8 @@ internal fun GlassCard(modifier: Modifier = Modifier, padding: androidx.compose.
     val hyper = LocalWidgetStyle.current == WidgetStyle.HYPER
     val slotPaints = LocalSlotPaints.current
     // Built-in widget text follows the wallpaper behind it: white on dark, dark ink on pale. On a card it follows light or dark only.
-    val ink = if (cardStyle) cardInk() else rememberAdaptiveInk(glass?.tint ?: Glass, if (glass != null) .14f else .24f)
+    // An inflated widget's plate is black, light or dark: its ink is white.
+    val ink = if (LocalWidgetLook.current != null) com.jake.duolauncher.appearance.AdaptiveInk(Color.White, Modifier) else if (cardStyle) cardInk() else rememberAdaptiveInk(glass?.tint ?: Glass, if (glass != null) .14f else .24f)
     val lobed = LocalWidgetShape.current
     // On a card there is no glass: a button inside it is the flat kind. As glass it took the wallpaper's colour through an opaque card, and on
     // a dark wallpaper came out dark under the card's dark ink ("Allow" on the Screen time widget).
@@ -54,8 +55,9 @@ internal fun GlassCard(modifier: Modifier = Modifier, padding: androidx.compose.
         } else if (lobed != null && slotPaints) {
             // In a Material shape: the slot has painted and clipped it (card or glass). The content is kept inside the shape's dips and centred,
             // since a corner of the usual layout would fall outside a scalloped outline.
+            // Hyper glass keeps no veil, as in its rounded square: its own shade holds the ink up.
             BoxWithConstraints(modifier.fillMaxSize().then(if (cardStyle) Modifier else ink.track)
-                .then(if (cardStyle) Modifier else Modifier.background(GlassVeil.behind(ink.color)))
+                .then(if (cardStyle || hyper) Modifier else Modifier.background(GlassVeil.behind(ink.color)))
                 .then(if (previewing) Modifier else Modifier.clickable(onClick = onClick)), contentAlignment = androidx.compose.ui.Alignment.Center) {
                 val side = minOf(maxWidth, maxHeight)
                 // The widget is laid out exactly as in its rounded square (same size, same margins) and drawn smaller, so every widget keeps its
@@ -99,6 +101,8 @@ internal fun currentTime(everyMs: Long = 60_000L): LocalDateTime {
 
 @Composable
 internal fun ClockCard(onClick: () -> Unit) {
+    // Widget options › Look › Inflated: its own face.
+    com.jake.duolauncher.widgets.LocalWidgetLook.current?.let { com.jake.duolauncher.widgets.InflatedTimeFace(it, onClick); return }
     val time = currentTime()
     val format = if (android.text.format.DateFormat.is24HourFormat(LocalContext.current)) "HH:mm" else "h:mm"
     // As iOS's Clock widget reads: the place in the clock's orange at the top, the time large and semibold, the day under it.
@@ -116,6 +120,7 @@ internal fun ClockCard(onClick: () -> Unit) {
 
 @Composable
 internal fun DateCard(onClick: () -> Unit) {
+    com.jake.duolauncher.widgets.LocalWidgetLook.current?.let { com.jake.duolauncher.widgets.InflatedDateFace(it, onClick); return }
     val date = currentTime()
     // As iOS's Calendar widget reads: the weekday in red capitals, the day of the month large, the month under it. The day's size follows the widget's
     // height (52 sp in a full-size widget): on a small screen's 114 dp widget it was clipped, with the month cut off the bottom.

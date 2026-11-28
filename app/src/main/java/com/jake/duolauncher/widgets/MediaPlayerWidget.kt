@@ -15,10 +15,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -84,6 +87,8 @@ internal fun MediaPlayerFace(slot: Int, onOptions: () -> Unit) {
         while (true) { value = System.currentTimeMillis(); delay(1_000L) }
     }
     val art = remember(np?.art) { np?.art?.asImageBitmap() }
+    // Widget options › Look › Inflated: its own face.
+    LocalWidgetLook.current?.let { InflatedPlayer(slot, context, live, np, art, playing, tick, it, onOptions); return }
     GlassCard(onClick = { val controller = live?.controller; if (controller != null) openPlayer(context, controller) else onOptions() },
         modifier = Modifier.testTag("uno-media-player-$slot"), padding = 0.dp) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -113,6 +118,88 @@ internal fun MediaPlayerFace(slot: Int, onOptions: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/**
+ * The Media player, inflated: the time into the track in big figures over the artwork (blurred and dimmed into the black plate), the title
+ * small over them, a white playhead and the controls under them. Wide, the artwork sits beside them as a tile too.
+ */
+@Composable
+private fun InflatedPlayer(slot: Int, context: Context, live: NowPlaying?, np: MediaView?, art: ImageBitmap?, playing: Boolean, tick: Long,
+    palette: InflatedPalette, onOptions: () -> Unit) {
+    GlassCard(onClick = { val controller = live?.controller; if (controller != null) openPlayer(context, controller) else onOptions() },
+        modifier = Modifier.testTag("uno-media-player-$slot"), padding = 0.dp) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            if (np == null) { EmptyPlayer(context, Color.White, Color.White.copy(alpha = .74f)); return@BoxWithConstraints }
+            if (art != null) Box(Modifier.fillMaxSize().alpha(.55f)) { ArtWash(art) }
+            @Suppress("UNUSED_EXPRESSION") tick
+            val elapsed = MediaWidget.fraction(np.positionMs, np.positionUpdatedAtMs, np.speed, playing, SystemClock.elapsedRealtime(), np.durationMs)
+                ?.let { (np.durationMs * it).toLong() } ?: np.positionMs
+            val label = MediaWidget.timeLabel(elapsed)
+            val wide = maxWidth >= 240.dp
+            val column: @Composable ColumnScope.() -> Unit = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Small, the artwork sits by the title, cut to a cloud; wide, it has a tile of its own.
+                    if (!wide && art != null) { CloudArt(art, Modifier.size(22.dp)); Spacer(Modifier.width(6.dp)) }
+                    Text(MediaWidget.displayTitle(np.title, np.playing), color = Color.White, style = UnoType.caption1.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("media-title"))
+                }
+                InflatedFigures(label, palette, Modifier.weight(1f).fillMaxWidth(), fit = if (label.length > 5) "0:00:00" else "00:00")
+                WavySeek(np, playing, tick, height = 26.dp)
+                Controls(context, playing, Color.White, art != null, Modifier.fillMaxWidth(), size = 38.dp)
+            }
+            val tile = minOf(maxHeight - 16.dp, 92.dp)
+            if (wide) Row(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                if (art != null) CloudArt(art, Modifier.size(tile)) else ArtTile(null, Color.White, Modifier.size(tile))
+                Column(Modifier.weight(1f).fillMaxHeight(), content = column)
+            } else Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), content = column)
+        }
+    }
+}
+
+/** The artwork cut to a scalloped cloud, one of Material's shapes, as Material 3 Expressive's players show it. */
+@Composable
+private fun CloudArt(art: ImageBitmap, modifier: Modifier) {
+    val cloud = remember { PolygonShape(ExpressivePolygons.cookie12) }
+    Image(art, "Album art", modifier.clip(cloud), contentScale = ContentScale.Crop)
+}
+
+/**
+ * The inflated player's playhead: the part played is a wave while the music plays and lies flat when it is paused, the rest a faint straight
+ * line, and the knob a short upright bar, as Material 3 Expressive draws it. The wave stands still (it is redrawn with the time, once a second),
+ * so it costs no frames between. Tap to seek, as on the standard bar; a screen reader gets its value and can set it.
+ */
+@Composable
+private fun WavySeek(now: MediaView, playing: Boolean, tick: Long, height: Dp) {
+    @Suppress("UNUSED_EXPRESSION") tick
+    val duration = now.durationMs
+    val fraction = MediaWidget.fraction(now.positionMs, now.positionUpdatedAtMs, now.speed, playing, SystemClock.elapsedRealtime(), duration) ?: return
+    var width by remember { mutableIntStateOf(1) }
+    val seek = { target: Float -> runCatching { now.controller?.transportControls?.seekTo(MediaWidget.seekTarget(target, duration)) }; Unit }
+    val amplitude by androidx.compose.animation.core.animateFloatAsState(if (playing) 1f else 0f, label = "wave")
+    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(height).onSizeChanged { width = it.width }
+        .pointerInput(duration, now.controller) { detectTapGestures { seek(it.x / width.coerceAtLeast(1)) } }
+        .semantics {
+            contentDescription = "Seek"
+            progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+            setProgress { target -> seek(target); true }
+        }.testTag("media-seek")) {
+        val mid = size.height / 2f
+        val end = size.width * fraction
+        val stroke = 3.dp.toPx()
+        val gap = 5.dp.toPx()
+        if (end + gap < size.width) drawLine(Color.White.copy(alpha = .26f), Offset(end + gap, mid), Offset(size.width, mid), stroke, cap = StrokeCap.Round)
+        if (end > stroke) {
+            val wave = androidx.compose.ui.graphics.Path()
+            val a = 3.dp.toPx() * amplitude; val length = 16.dp.toPx()
+            var x = 0f
+            wave.moveTo(0f, mid)
+            while (x < end - gap) { x = (x + 2f).coerceAtMost(end - gap); wave.lineTo(x, mid + a * kotlin.math.sin(2.0 * Math.PI * x / length).toFloat()) }
+            drawPath(wave, Color.White, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        }
+        drawLine(Color.White, Offset(end, mid - 7.dp.toPx()), Offset(end, mid + 7.dp.toPx()), 4.dp.toPx(), cap = StrokeCap.Round)
     }
 }
 
@@ -149,12 +236,12 @@ private fun TrackText(now: MediaView, ink: Color, soft: Color, titleStyle: andro
 }
 
 @Composable
-private fun Controls(context: Context, playing: Boolean, ink: Color, onArt: Boolean, modifier: Modifier) {
+private fun Controls(context: Context, playing: Boolean, ink: Color, onArt: Boolean, modifier: Modifier, size: Dp = 44.dp) {
     Row(modifier, horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-        MediaControl(Icons.Rounded.SkipPrevious, "Previous", ink, size = 44.dp) { mediaCommand(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
-        MediaControl(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play", ink, size = 48.dp,
+        MediaControl(Icons.Rounded.SkipPrevious, "Previous", ink, size = size) { mediaCommand(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
+        MediaControl(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play", ink, size = size + 4.dp,
             filled = true, iconColor = if (onArt) Color.Black.copy(alpha = .86f) else Color.White) { mediaCommand(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
-        MediaControl(Icons.Rounded.SkipNext, "Next", ink) { mediaCommand(context, KeyEvent.KEYCODE_MEDIA_NEXT) }
+        MediaControl(Icons.Rounded.SkipNext, "Next", ink, size = size) { mediaCommand(context, KeyEvent.KEYCODE_MEDIA_NEXT) }
     }
 }
 
@@ -180,14 +267,14 @@ private fun EmptyPlayer(context: Context, ink: Color, soft: Color) {
  *  listener last reported, moved on by the playback speed. A screen reader gets its value and can set it. With [showTimes], the elapsed
  *  and remaining time sit at its ends. */
 @Composable
-private fun SeekBar(now: MediaView, playing: Boolean, tick: Long, tint: Color, showTimes: Boolean) {
+private fun SeekBar(now: MediaView, playing: Boolean, tick: Long, tint: Color, showTimes: Boolean, height: Dp = 48.dp) {
     @Suppress("UNUSED_EXPRESSION") tick   // read, so the bar is redrawn each second while playing
     val duration = now.durationMs
     val fraction = MediaWidget.fraction(now.positionMs, now.positionUpdatedAtMs, now.speed, playing,
         SystemClock.elapsedRealtime(), duration) ?: return
     var width by remember { mutableIntStateOf(1) }
     val seek = { target: Float -> runCatching { now.controller?.transportControls?.seekTo(MediaWidget.seekTarget(target, duration)) }; Unit }
-    Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(height), verticalAlignment = Alignment.CenterVertically) {
         if (showTimes) Text(MediaWidget.timeLabel((duration * fraction).toLong()), color = tint.copy(alpha = .8f), fontSize = 10.sp,
             modifier = Modifier.padding(end = 8.dp))
         Box(Modifier.weight(1f).fillMaxHeight().onSizeChanged { width = it.width }

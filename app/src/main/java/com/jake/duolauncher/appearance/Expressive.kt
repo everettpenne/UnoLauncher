@@ -57,7 +57,7 @@ internal object DisplayFonts {
     /** Overridden in unit tests, where there is no /system/fonts. */
     internal var exists: (String) -> Boolean = { File(it).canRead() }
 
-    private fun fileFor(face: DisplayFace): String? = files[face]?.firstOrNull(exists)
+    internal fun fileFor(face: DisplayFace): String? = files[face]?.firstOrNull(exists)
 
     /** The faces this phone can draw. Classic always; the others only when their font is on the phone, so a choice never silently falls back. */
     fun available(): List<DisplayFace> = DisplayFace.values().filter { it in bundled || fileFor(it) != null }

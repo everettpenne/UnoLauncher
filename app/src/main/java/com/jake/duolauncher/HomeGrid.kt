@@ -493,7 +493,7 @@ internal fun SharedHomeGrid(
                     val widgetStill = !editing || drag.source?.target == DropTarget.Widget(placement.slot)
                     MovableWidget(placement.id, placement.slot, widgets, drag, target,
                         Modifier.offset(x = x, y = y.dp).width(width).height(height.dp).homeWiggle(!widgetStill, placement.slot * 31 + 7, scale = .45f),
-                        page = page) { onWidget(placement.slot) }
+                        page = page, square = placement.spanX == placement.spanY) { onWidget(placement.slot) }
                     if (editing && !drag.active) RemoveBadge(widgetLabel(placement.id, widgets),
                         Modifier.offset(x = x - 14.dp, y = (y - 10f).dp)) { editActions?.removeWidget?.invoke(placement.slot) }
                 }

@@ -86,6 +86,8 @@ class PersonalityTest {
         assertEquals(WidgetShape.DEFAULT, WidgetShapeRules.resolve(WidgetShape.COOKIE, CLOCK_WIDGET, stacked = true, shapesAllowed = true))
         assertEquals(WidgetShape.DEFAULT, WidgetShapeRules.resolve(WidgetShape.SUNNY, 12, stacked = false, shapesAllowed = true))
         assertEquals(WidgetShape.DEFAULT, WidgetShapeRules.resolve(null, CLOCK_WIDGET, stacked = false, shapesAllowed = true))
+        // Shapes are offered only for a square widget: resized to a wide size it is its rounded rectangle, and its shape comes back with the square.
+        assertEquals(WidgetShape.DEFAULT, WidgetShapeRules.resolve(WidgetShape.COOKIE, CLOCK_WIDGET, stacked = false, shapesAllowed = true, square = false))
         assertEquals(WidgetShape.SUNNY, WidgetShapeRules.parse("SUNNY")); assertNull(WidgetShapeRules.parse("HEXAGON"))
         // A widget that paints to its edge would be a rectangle floating in the shape; the Lock Screen clock has no card at all.
         assertFalse(WidgetShapeRules.eligible(com.jake.duolauncher.widgets.UnoWidgets.LIQUID_BATTERY))

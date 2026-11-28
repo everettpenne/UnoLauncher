@@ -124,9 +124,10 @@ internal object WidgetShapeRules {
     /** Uno's own widgets only (an app's widget draws its own background), and not the folder, a widget waiting to be restored, or one that paints to its edge. */
     fun eligible(id: Int): Boolean = id <= CLOCK_WIDGET && id != NEEDS_BINDING_WIDGET && id != FOLDER_WIDGET && id !in edgeToEdge
 
-    /** The shape a widget is drawn in: its own choice, when the style allows shapes, it is eligible, and it is not a stack. */
-    fun resolve(own: WidgetShape?, id: Int, stacked: Boolean, shapesAllowed: Boolean): WidgetShape =
-        if (own == null || !shapesAllowed || stacked || !eligible(id)) WidgetShape.DEFAULT else own
+    /** The shape a widget is drawn in: its own choice, when the style allows shapes, it is eligible, it is not a stack and it is [square] (as the
+     *  options sheet offers shapes only then; a shaped widget resized to a wide size is its rounded rectangle until it is square again). */
+    fun resolve(own: WidgetShape?, id: Int, stacked: Boolean, shapesAllowed: Boolean, square: Boolean = true): WidgetShape =
+        if (own == null || !shapesAllowed || stacked || !square || !eligible(id)) WidgetShape.DEFAULT else own
 
     /** The content's box is exactly the square inside the dips' circle. (At 1.1 a corner of it, where a widget's first and last lines start, crossed a dip.) */
     const val ROOM = 1f
@@ -162,6 +163,11 @@ internal object WidgetShapes {
     }
 
     fun own(slot: Int): WidgetShape? = shapes[slot]
+
+    /** The outline a placed widget is drawn in just now (as its slot resolves it), for what has to follow it: the hold menu's window. */
+    fun outlineOf(placement: WidgetPlacement): androidx.compose.ui.graphics.Shape =
+        WidgetShapeRules.outline(WidgetShapeRules.resolve(own(placement.slot), placement.id, WidgetStacks.stacks[placement.slot].orEmpty().isNotEmpty(),
+            com.jake.duolauncher.appearance.Expression.now.widgetShapes, placement.spanX == placement.spanY))?.shape ?: com.jake.duolauncher.appearance.Corner.widget
 
     /** Sets a widget's shape; Default (or null) clears it. */
     fun set(context: Context, slot: Int, shape: WidgetShape?) {

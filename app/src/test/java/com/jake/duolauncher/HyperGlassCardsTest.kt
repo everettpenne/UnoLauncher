@@ -1,6 +1,8 @@
 package com.jake.duolauncher
 
 import com.jake.duolauncher.appearance.AppearanceState
+import com.jake.duolauncher.appearance.CardEdgeMap
+import com.jake.duolauncher.appearance.CardEdgeMaps
 import com.jake.duolauncher.appearance.HyperGlassCards
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -49,5 +51,18 @@ class HyperGlassCardsTest {
         assertTrue(HyperGlassCards.bendPx(5f * d, d) > HyperGlassCards.bendPx(20f * d, d))
         // The bend is steepest at the edge (2 x BEND / REACH); at 1 or more it folds the picture over itself, which showed as streaks.
         assertTrue(2f * HyperGlassCards.BEND_DP / HyperGlassCards.BEND_REACH_DP < .8f)
+    }
+
+    @Test fun aShapesEdgeMapReadsBackItsDistanceToAFractionOfAPixel() {
+        // The map packs the distance in from the edge three channels a third of a step apart: what the shader reads back is within a
+        // third of a step of what was packed, all the way in to the middle, and the outside reads as nought.
+        val range = CardEdgeMap.SIDE / 2f
+        val d = floatArrayOf(-3f, 0f, .2f, 1f, 7.5f, 33.3f, 79.9f, 80f, 120f)
+        val packed = CardEdgeMaps.packDistance(d, range)
+        d.forEachIndexed { i, v ->
+            val want = v.coerceIn(0f, range)
+            assertEquals("distance $v", want, CardEdgeMaps.unpack(packed[i], range), range / 255f * .67f)
+        }
+        packed.forEach { assertEquals(0xFF, it ushr 24) }
     }
 }

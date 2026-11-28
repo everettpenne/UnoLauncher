@@ -1256,7 +1256,7 @@ internal fun LauncherScreen(
                                     }?.takeIf { it >= 0 }
                                     widgetExactTarget = false; sheet = "widgets"
                                 },
-                                onRemove = { widgets.remove(widgetSlot); WidgetStyles.set(launcherActivity, widgetSlot, null); WidgetShapes.set(launcherActivity, widgetSlot, null); sheet = "" },
+                                onRemove = { widgets.remove(widgetSlot); WidgetStyles.set(launcherActivity, widgetSlot, null); WidgetShapes.set(launcherActivity, widgetSlot, null); WidgetLooks.clear(launcherActivity, widgetSlot); sheet = "" },
                                 onClose = { sheet = "" },
                                 ownStyle = WidgetStyles.own(widgetSlot), defaultStyle = appearance.widgetStyle,
                                 onStyle = { WidgetStyles.set(launcherActivity, widgetSlot, it) },
@@ -1752,7 +1752,9 @@ internal fun LauncherScreen(
                 HoldMenuItem(Icons.Rounded.Edit, stringResource(R.string.hold_rename_folder), "hold-rename-folder") { openFolderId = hold.folderId; close() },
                 HoldMenuItem(Icons.Rounded.Smartphone, stringResource(R.string.edit_home_screen), "hold-edit-home") { homeEditing = true; close() },
             )
-            HoldMenu(hold.anchor, controlGlass, items, if (hold.widgetSlot != null) Corner.widget else Corner.icon, onDismiss = close)
+            // The window in the dim has the held widget's own outline: its Material shape if it has one (a rounded square round a cookie left a bright square).
+            HoldMenu(hold.anchor, controlGlass, items, hold.widgetSlot?.let { slot -> model.placement(slot)?.let { WidgetShapes.outlineOf(it) } ?: Corner.widget }
+                ?: Corner.icon, onDismiss = close)
         }
         appsById[selectedId]?.takeIf { menuAnchor != null && !menuMore }?.let { app ->
             val pinnedNow = state.layout.indexOfShortcut(app.id) != null

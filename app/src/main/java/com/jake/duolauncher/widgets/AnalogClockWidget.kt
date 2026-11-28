@@ -25,6 +25,8 @@ import kotlin.math.sin
 
 @Composable
 internal fun AnalogClockFace(slot: Int, onOptions: () -> Unit) {
+    // Widget options › Look › Inflated: its own face.
+    LocalWidgetLook.current?.let { InflatedClockFace(slot, it, onOptions); return }
     // Redraws on the minute, when the minute hand moves; there is no seconds hand to keep redrawing.
     val now by produceState(LocalDateTime.now()) {
         while (true) { value = LocalDateTime.now(); delay(AnalogClock.msToNextMinute(value.toLocalTime()) + 20L) }

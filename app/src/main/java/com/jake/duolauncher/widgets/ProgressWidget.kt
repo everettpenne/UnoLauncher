@@ -23,7 +23,26 @@ import java.time.LocalDate
 
 @Composable
 internal fun ProgressFace(slot: Int, onOptions: () -> Unit) {
-    val progress = TimeProgress.of(rememberNow(60_000))
+    val today = rememberNow(60_000)
+    val progress = TimeProgress.of(today)
+    // Widget options › Look › Inflated: the day as a ring, with month and year under it.
+    LocalWidgetLook.current?.let { palette ->
+        GlassCard(onClick = onOptions, padding = 10.dp, modifier = Modifier.testTag("uno-progress-$slot")) {
+            Box(Modifier.weight(1f).fillMaxWidth().inflatedPress(), contentAlignment = Alignment.Center) {
+                androidx.compose.foundation.Canvas(Modifier.fillMaxHeight().aspectRatio(1f)) { inflatedRing(progress.day, palette, 6.dp.toPx()) }
+                Box(Modifier.fillMaxHeight().aspectRatio(1f), contentAlignment = Alignment.Center) {
+                    val percent = (progress.day * 100).toInt()
+                    InflatedFigures("$percent%", palette, Modifier.fillMaxWidth(.66f).fillMaxHeight(.4f), fit = "00%",
+                        description = "$percent% of the day")
+                    InflatedCaption("Today", Modifier.align(Alignment.TopCenter).padding(top = 22.dp))
+                }
+            }
+                        // The month and the year by name, so the line fits a small widget: "NOV 91% · 2026 92%".
+            InflatedCaption("${today.format(java.time.format.DateTimeFormatter.ofPattern("MMM"))} ${(progress.month * 100).toInt()}% · ${today.year} ${(progress.year * 100).toInt()}%",
+                Modifier.align(Alignment.CenterHorizontally))
+        }
+        return
+    }
     GlassCard(onClick = onOptions, modifier = Modifier.testTag("uno-progress-$slot")) {
         val ink = LocalGlassInk.current
         CardTitle(Icons.Rounded.Timelapse, "${progress.daysLeftInYear} days left", widgetAccent(WidgetColors.Teal))

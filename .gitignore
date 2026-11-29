@@ -25,6 +25,7 @@ docs/*
 !docs/making-a-wallpaper.md
 !docs/polish-checklist.md
 !docs/device-checklist.md
+!docs/heads-up-adb-option.md
 !docs/releases/
 docs/releases/*
 !docs/releases/*.md

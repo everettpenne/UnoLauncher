@@ -159,7 +159,6 @@ internal class IslandOverlayHost(
         composeView = view
         layoutParams = params
         IslandRuntime.updateOverlay(true)
-        PopupHandoff.sync(context)
 
         // Overlay windows receive neither status-bar nor cutout insets reliably, so the
         // island's environment is built from the display itself: real metrics for the size,
@@ -435,7 +434,6 @@ internal class IslandOverlayHost(
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         viewModelStore.clear()
         IslandRuntime.updateOverlay(false)
-        PopupHandoff.sync(context)
     }
 }
 

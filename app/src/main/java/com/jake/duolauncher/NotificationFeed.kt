@@ -166,7 +166,7 @@ class UnoNotificationListener : NotificationListenerService() {
     }.getOrNull()
     private val prefs by lazy { getSharedPreferences("extras", Context.MODE_PRIVATE) }
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        handler?.post { recount(); syncMedia(); syncLiveUpdates(); syncReplies(); PopupHandoff.sync(this) }
+        handler?.post { recount(); syncMedia(); syncLiveUpdates(); syncReplies() }
     }
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { syncMedia(it) }
 
@@ -183,7 +183,6 @@ class UnoNotificationListener : NotificationListenerService() {
             runCatching { sessions?.addOnActiveSessionsChangedListener(sessionsListener, component, handler) }
             syncMedia()
             scheduleSweep()
-            PopupHandoff.sync(this)
         }
     }
 
@@ -202,8 +201,6 @@ class UnoNotificationListener : NotificationListenerService() {
         runCatching { sessions?.removeOnActiveSessionsChangedListener(sessionsListener) }
         unwatchAll()
         worker?.quitSafely(); worker = null; handler = null
-        // Without the listener the island cannot show anything, so Android's own pop-ups come back.
-        runCatching { PopupHandoff.sync(this) }
     }
 
     // A download posts a fresh notification every second and a busy phone posts bursts: each one used to recount badges and re-read every
@@ -243,22 +240,9 @@ class UnoNotificationListener : NotificationListenerService() {
     private fun scheduleSweep() { handler?.let { it.removeCallbacks(sweep); it.postDelayed(sweep, LiveUpdateLogic.SAFETY_SWEEP_MS) } }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        handler?.post { peek(sbn); trackCall(sbn); openUrgent(sbn); rememberForAssistant(sbn); scheduleSync() }
+        handler?.post { peek(sbn); trackCall(sbn); rememberForAssistant(sbn); scheduleSync() }
     }
 
-    /** The notifications with a full-screen alert already seen, so an update to a ringing alarm doesn't open its screen again. */
-    private val urgentSeen = HashSet<String>()
-
-    /** An alarm or timer going off while the island has Android's pop-ups: its own screen is opened, as Android would (PopupHandoff). */
-    private fun openUrgent(sbn: StatusBarNotification) {
-        val n = sbn.notification
-        val fullScreen = n.fullScreenIntent
-        val firstPost = fullScreen != null && urgentSeen.add(sbn.key)
-        val locked = getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true
-        if (PopupHandoff.opensFullScreen(fullScreen != null, n.category == Notification.CATEGORY_CALL, sbn.packageName == packageName,
-                firstPost, PopupHandoff.active(this), locked))
-            Handler(android.os.Looper.getMainLooper()).post { sendTapAction(this, fullScreen) }
-    }
 
     /**
      * Keeps the notification's app, title and text in memory for Uno Lab's assistant ("who messaged me"), only while the assistant and its
@@ -281,7 +265,7 @@ class UnoNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        handler?.post { untrackCall(sbn); urgentSeen.remove(sbn.key); scheduleSync() }
+        handler?.post { untrackCall(sbn); scheduleSync() }
     }
 
     // Opened from the shade (Android says the removal was a click): the app's notifications are wanted, so its drop-downs stay (PeekSmarts).
@@ -413,9 +397,7 @@ class UnoNotificationListener : NotificationListenerService() {
     }.getOrNull()
 
     private fun trackCall(sbn: StatusBarNotification) {
-        // With the island in place of Android's pop-ups a ringing call has nowhere else to show, so it is followed even with Calls off.
-        val handedOff = PopupHandoff.active(this)
-        if (!prefs.getBoolean("callDetails", true) && !handedOff) { NotificationFeed.ongoingCall = null; return }
+        if (!prefs.getBoolean("callDetails", true)) { NotificationFeed.ongoingCall = null; return }
         val caller = CallLogic.callerFrom(sbn.notification.category, sbn.notification.extras.getCharSequence(Notification.EXTRA_TITLE),
             sbn.isOngoing, sbn.packageName, packageName)
         if (caller != null) {
@@ -445,7 +427,9 @@ class UnoNotificationListener : NotificationListenerService() {
                 incoming = incoming, answer = answer, decline = decline ?: hangUp.takeIf { incoming }, fullScreen = n.fullScreenIntent)
             NotificationFeed.ongoingCall = call
             val main = Handler(android.os.Looper.getMainLooper())
-            if (incoming && !wasRinging && handedOff) main.post { IncomingCallSurface.ring(this, call) }
+            // The island's call card only where Android shows no call pop-up of its own (its pop-up for the phone app's call channel was turned
+            // off); otherwise the call is the island's pill, under Android's pop-up, so the two never stack.
+            if (incoming && !wasRinging && !systemPopup(sbn).first) main.post { IncomingCallSurface.ring(call) }
             if (!incoming && wasRinging) main.post { IncomingCallSurface.stopped() }
         }
     }
@@ -478,10 +462,7 @@ class UnoNotificationListener : NotificationListenerService() {
         val flags = sbn.notification.flags
         if (flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE or Notification.FLAG_GROUP_SUMMARY) != 0) return
         val now = System.currentTimeMillis()
-        // One peek per app every few seconds, so a chat that sends ten messages doesn't flicker the island.
-        // Per profile: a work chat and the personal one are two apps as far as the person is concerned.
         val peekKey = NotificationProfiles.badgeKey(sbn.packageName, profileOf(sbn)?.first)
-        if (now - (lastPeek[peekKey] ?: 0L) < PEEK_GAP_MS) return
         // Smarter drop-downs (PeekSmarts): People Only, an app quieted for never being opened, a flood, and one conversation at most every
         // few seconds. Each check reads only what the notification already says about itself (its category, style and shortcut).
         val n = sbn.notification
@@ -489,6 +470,15 @@ class UnoNotificationListener : NotificationListenerService() {
             n.extras.getString(Notification.EXTRA_TEMPLATE) == Notification.MessagingStyle::class.java.name, n.shortcutId)
         if (prefs.getBoolean("peekPeopleOnly", false) && !conversation) return
         if (PeekSmarts.quieted(PeekSmarts.parseCounts(prefs.getString("peekUnopened", null)), sbn.packageName)) return
+        // Android is dropping this one down itself: the island leaves it to Android rather than stacking a second card on it, and notes the
+        // channel so its "Pop on screen" can be turned off from Island settings (PopupGuard). An update that only alerts once doesn't count.
+        val (popsUp, channel) = systemPopup(sbn)
+        if (PopupGuard.handable(n.category) && channel != null)
+            PopupChannels.record(this, PopupChannels.Entry(sbn.packageName, channel.id, channel.name?.toString().orEmpty(), profileOf(sbn)?.first, now), popsUp)
+        if (popsUp) return
+        // One peek per app every few seconds, so a chat that sends ten messages doesn't flicker the island.
+        // Per profile: a work chat and the personal one are two apps as far as the person is concerned.
+        if (now - (lastPeek[peekKey] ?: 0L) < PEEK_GAP_MS) return
         if (now < (quietUntil[peekKey] ?: 0L)) return
         val conversationKey = peekKey + "|" + (n.shortcutId ?: n.group ?: "")
         if (conversation && now - (lastConversation[conversationKey] ?: 0L) < PeekSmarts.CONVERSATION_GAP_MS) return
@@ -514,6 +504,18 @@ class UnoNotificationListener : NotificationListenerService() {
         PeekLearning.shown(this, sbn.packageName)
         NotificationFeed.onPeek?.invoke(PeekNotification(sbn.packageName, label, shown?.first, shown?.second, icon,
             sbn.notification.contentIntent, seconds, tint, actions))
+    }
+
+    /**
+     * Whether Android shows its own pop-up for [sbn] (PopupGuard), and its channel. Read from the notification's ranking: its importance and
+     * whether Do Not Disturb suppressed the peek. When the ranking can't be read it counts as a pop-up, so the island never stacks on one.
+     */
+    private fun systemPopup(sbn: StatusBarNotification): Pair<Boolean, android.app.NotificationChannel?> {
+        val ranking = Ranking()
+        val found = runCatching { currentRanking?.getRanking(sbn.key, ranking) == true }.getOrDefault(false)
+        val popsUp = PopupGuard.systemPopsUp(if (found) ranking.importance else null, if (found) ranking.suppressedVisualEffects else null,
+            PopupGuard.headsUpOn(this))
+        return popsUp to (if (found) ranking.channel else null)
     }
 
     /** The buttons a notification offers, as card actions: a reply with free-form text first, then the others (see [PeekActionRules]). */

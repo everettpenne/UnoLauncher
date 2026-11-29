@@ -51,8 +51,6 @@ internal data class LedgerInputs(
     val localAssistant: Boolean? = null,
     /** Calendar access: asked for only by the local assistant's Calendar source. */
     val calendarAllowed: Boolean = false,
-    /** Secure-settings access, granted over adb for Replace Android's Pop-ups; null when neither granted nor asked for (no row is shown). */
-    val popupsGranted: Boolean? = null,
 )
 
 internal object PermissionLedger {
@@ -133,13 +131,7 @@ internal object PermissionLedger {
             if (i.calendarAllowed) "Allowed" else "Not allowed", i.calendarAllowed,
             "Letting the local assistant answer questions about your schedule, if you allow it from What Qwen Can See.",
             "The titles and times of events in the next seven days, read only when you ask Qwen about your schedule, and handed to Uno Lab on this phone with that question. Nothing is stored or sent over the network.",
-            LedgerAction.APP_INFO) else null, i.popupsGranted?.let { granted ->
-            LedgerRow("popups", "Secure settings (pop-ups)",
-                if (granted) "Allowed" else "Not allowed", granted,
-                "One thing only: turning Android's pop-up notifications off while the island shows notifications in every app, and back on when it stops (Island settings › Notifications › Replace Android's Pop-ups). Sounds and vibration are left alone. You grant it once over adb; Android shows no switch for it, so it is taken back with adb shell pm revoke, or by uninstalling.",
-                "Nothing. It writes that one setting and reads it back.",
-                LedgerAction.NONE)
-        })
+            LedgerAction.APP_INFO) else null)
     }
 
     /** The plain-language line under the title: which island you actually have right now. */

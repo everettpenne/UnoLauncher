@@ -72,29 +72,23 @@ In **Appearance**, **Choose a photo** creates a private preview. It does not rep
 
 Appearance choices are **Light**, **Dark**, **Follow system**, and **Sunrise / sunset**. Sunrise/sunset accepts coordinates through **Use this place**, or requests approximate location only when you choose **Use device location**. If location is unavailable, Uno visibly falls back to the system theme. **Clear location** removes saved coordinates; Uno Launcher does not request location in the background.
 
-## The island in place of Android's pop-ups
+## Notifications on the island instead of Android's pop-ups
 
-Do Not Disturb hides Android's pop-up notifications, but it silences them too. **Island settings → Notifications → Replace Android's Pop-ups** hides only the pop-ups: the island shows each notification instead, and the phone still rings, dings and vibrates as it would. The status-bar icon and the shade are unchanged, so leave Do Not Disturb off.
+Do Not Disturb isn't needed to stop notifications showing twice. When Android drops a notification down from the top itself, the island leaves it to Android so the two never stack. To have the island show an app's notifications instead, turn off that app's own pop-ups; its sound and vibration stay.
 
-It needs three things, and the Pop-ups group under the switch says which is missing:
+**Island settings → Notifications → Pop-ups to Hand to the Island** lists the apps (and which of their notification kinds, such as "Incoming messages") that Android dropped down lately while the island would have shown them. Tap one to open that page in Android's settings, and turn **Pop on screen** off. From then on that kind of notification still rings and vibrates, sits in the status bar and the shade, and the island shows it. It leaves the list once one arrives without popping up.
 
-- **Show Notifications** on, and notification access.
-- **Island → Over Other Apps** on, so the island is there in every app (otherwise a notification in another app would only sound).
-- A one-time permission that Android has no switch for. With the phone connected to a computer over adb (USB, or wireless debugging), run the command the page shows (**Copy Command** copies it):
+To undo, turn **Pop on screen** back on in the same place (Android Settings → Notifications → App notifications → the app → that kind).
+
+Leave calls and alarms alone. They're never listed, and they keep Android's own pop-up and full screen. While a call rings, the island's pill shows it, and opening the island shows **Decline** and **Answer**. If you have turned off the phone app's own call pop-up, the island drops down with the call and those buttons instead.
+
+There is a stronger option that turns Android's pop-ups off for every app with one adb command: [docs/heads-up-adb-option.md](heads-up-adb-option.md). It's simpler, but calls, alarms and timers then show nothing while the phone is unlocked, and nothing turns the pop-ups back on if Uno stops. Undo it with:
 
 ```
-adb shell pm grant com.jake.duolauncher android.permission.WRITE_SECURE_SETTINGS
+adb shell settings put global heads_up_notifications_enabled 1
 ```
 
-Uno turns the pop-ups off only while all of that holds, and back on as soon as it doesn't: the switch or the island's notifications turned off, notification access taken away, or the island no longer over apps. If you had pop-ups off before, Uno leaves them off.
-
-A ringing call drops the island down with the caller, **Decline** and **Answer** (the phone app's own buttons), and stays down while it rings. Answer opens the phone app's call screen. If the card is swiped or tapped away, tap the island: the call is at the top with the same buttons. If the island has stepped aside (search, a settings sheet), the phone app's full call screen opens instead.
-
-An alarm or a timer going off opens its own screen while the phone is unlocked, as Android does with pop-ups on (with them off, Android itself opens it only over the lock screen). Over an app you chose to hide the island over, a ringing call opens the phone app's call screen instead of the island's card. Until Home has started (just after Uno is updated or restarted), Uno leaves Android's pop-ups on, since nothing would hand notifications to the island yet.
-
-A notification the island holds back (People Only, a chat that floods, an app quieted for never being opened, a second message within 15 seconds in one conversation) still sounds, with nothing on screen, as with "Pop on screen" off for an app in Android's settings.
-
-Turn the switch off before uninstalling Uno. Otherwise the pop-ups stay off until you run `adb shell settings put global heads_up_notifications_enabled 1`. To take the permission back, run `adb shell pm revoke com.jake.duolauncher android.permission.WRITE_SECURE_SETTINGS`.
+While Android's pop-ups are off for every app, the Pop-ups group says so and shows that command.
 
 ## Optional shade gestures
 

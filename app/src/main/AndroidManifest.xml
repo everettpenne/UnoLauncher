@@ -16,10 +16,6 @@
          needed until they reach for brightness or the Silent ringer mode. -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
-    <!-- Island settings › Notifications › Replace Android's Pop-ups: switches Android's pop-up notifications (heads-up) off while the island
-         shows notifications in every app, and back on when it can't, so sounds and vibration stay. Granted only by the person, once, over adb
-         (pm grant); without it the option explains how and does nothing. -->
-    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
     <!-- Lets Uno appear in Android's "Usage access" list for the Screen time widget. The grant is the person's, in Settings, and revocable there. -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
     <!-- Opt-in contact search in All apps; asked for only when the user turns it on. Names only. -->

@@ -72,6 +72,28 @@ In **Appearance**, **Choose a photo** creates a private preview. It does not rep
 
 Appearance choices are **Light**, **Dark**, **Follow system**, and **Sunrise / sunset**. Sunrise/sunset accepts coordinates through **Use this place**, or requests approximate location only when you choose **Use device location**. If location is unavailable, Uno visibly falls back to the system theme. **Clear location** removes saved coordinates; Uno Launcher does not request location in the background.
 
+## The island in place of Android's pop-ups
+
+Do Not Disturb hides Android's pop-up notifications, but it silences them too. **Island settings → Notifications → Replace Android's Pop-ups** hides only the pop-ups: the island shows each notification instead, and the phone still rings, dings and vibrates as it would. The status-bar icon and the shade are unchanged, so leave Do Not Disturb off.
+
+It needs three things, and the Pop-ups group under the switch says which is missing:
+
+- **Show Notifications** on, and notification access.
+- **Island → Over Other Apps** on, so the island is there in every app (otherwise a notification in another app would only sound).
+- A one-time permission that Android has no switch for. With the phone connected to a computer over adb (USB, or wireless debugging), run the command the page shows (**Copy Command** copies it):
+
+```
+adb shell pm grant com.jake.duolauncher android.permission.WRITE_SECURE_SETTINGS
+```
+
+Uno turns the pop-ups off only while all of that holds, and back on as soon as it doesn't: the switch or the island's notifications turned off, notification access taken away, or the island no longer over apps. If you had pop-ups off before, Uno leaves them off.
+
+A ringing call drops the island down with the caller, **Decline** and **Answer** (the phone app's own buttons), and stays down while it rings. Answer opens the phone app's call screen. If the card is swiped or tapped away, tap the island: the call is at the top with the same buttons. If the island has stepped aside (search, a settings sheet), the phone app's full call screen opens instead.
+
+A notification the island holds back (People Only, a chat that floods, an app quieted for never being opened, a second message within 15 seconds in one conversation) still sounds, with nothing on screen, as with "Pop on screen" off for an app in Android's settings.
+
+Turn the switch off before uninstalling Uno. Otherwise the pop-ups stay off until you run `adb shell settings put global heads_up_notifications_enabled 1`. To take the permission back, run `adb shell pm revoke com.jake.duolauncher android.permission.WRITE_SECURE_SETTINGS`.
+
 ## Optional shade gestures
 
 On Home, swipe down from the left 70% to open Notifications or from the right 30% to open Android's Quick Settings (choose "Android mode" in Gestures & feel; otherwise the right side opens Uno's control panel). This is off until you turn it on: Android only lets a launcher open those panels through an accessibility service. The first swipe explains exactly what the service can and can't do and offers **Open settings** or **No thanks**. **No thanks** is remembered, and the swipe then does nothing; pressing outside the prompt only hides it for now. You can enable the gestures later from **Backup & about → Help & setup**, and turn them off any time in Android Settings → Accessibility. The service only requests the system panel actions; it can't read your screen or see other apps.

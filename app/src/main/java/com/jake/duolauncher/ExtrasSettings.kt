@@ -304,6 +304,7 @@ internal fun IslandSettingsGroups(actions: ExtrasActions, apps: List<AppEntry>, 
     }
     // Without notification access nothing below can happen, and the switches look like they work: say so here, with the way to fix it.
     val accessOff = !actions.hasNotificationAccess()
+    val popupContext = androidx.compose.ui.platform.LocalContext.current
     if (part == IslandPart.NOTIFICATIONS) SettingsGroup(header = "Notifications", footer = (if (accessOff) "Notification access is off, so nothing can drop down yet. Turning it on in Android's settings is the only step. " else "") + "How much a new notification shows when the island drops down for it. To show the text, Uno reads it and keeps nothing. People Only lets just messages from people drop it down. A chat that floods is quieted for a couple of minutes, and an app whose drop-downs you never open stops dropping down; it is listed below to bring back.") {
         if (accessOff) row { ActionRow("Turn On Notification Access", "island-notification-access", onClick = actions.openNotificationAccess) }
         row { SettingsSwitch("Show Notifications", s.notificationPeek, { store.setNotificationPeek(it); demo(PreviewScene.NOTIFICATION) }, "peek-switch") }
@@ -312,8 +313,11 @@ internal fun IslandSettingsGroups(actions: ExtrasActions, apps: List<AppEntry>, 
             row { DropdownRow("Shows", listOf(0, 1, 2), s.peekLevel, { listOf("App Name", "Name & Title", "Name, Title & Text")[it] }, "peek-level",
                 optionTag = { listOf("peek-level-name", "peek-level-title", "peek-level-text")[it] }) { store.setPeekLevel(it); demo(PreviewScene.NOTIFICATION) } }
             row { SettingsSwitch("Action Buttons", s.peekActions, { store.setPeekActions(it); demo(PreviewScene.NOTIFICATION) }, "peek-actions-switch") }
+            row { SettingsSwitch("Replace Android's Pop-ups", s.islandReplacesPopups, { store.setIslandReplacesPopups(it); com.jake.duolauncher.island.PopupHandoff.sync(popupContext) }, "popups-switch") }
         }
     }
+    // The island in place of Android's pop-ups (island.PopupHandoff): what it is waiting for, and the one-time grant.
+    if (s.notificationPeek && s.islandReplacesPopups && part == IslandPart.NOTIFICATIONS) PopupHandoffGroup(s.islandEverywhere)
     // Apps quieted for never being opened (PeekSmarts): each can be brought back, which forgets what was learned about it.
     if (s.notificationPeek && part == IslandPart.NOTIFICATIONS) {
         val context = androidx.compose.ui.platform.LocalContext.current

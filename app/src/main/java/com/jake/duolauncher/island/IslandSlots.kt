@@ -184,7 +184,7 @@ internal fun liveDetailText(kind: LiveKind, clockMs: Long, update: LiveUpdate?, 
     liveDetailFull(kind, clockMs, update, liveCompactLevel)?.let { if (compact) CompactText.shorten(it) else it }
 
 private fun liveDetailFull(kind: LiveKind, clockMs: Long, update: LiveUpdate?, liveCompactLevel: Int): String? = when (kind) {
-    LiveKind.CALL -> NotificationFeed.ongoingCall?.let { IslandClock.countdown((clockMs - it.startedAt).coerceAtLeast(0L)) }
+    LiveKind.CALL -> NotificationFeed.ongoingCall?.takeUnless { it.incoming }?.let { IslandClock.countdown((clockMs - it.startedAt).coerceAtLeast(0L)) }
         ?: if (LiveKind.CALL in IslandDebug.forced) "1:23" else ""
     LiveKind.TIMER -> if (IslandTools.timerActive || LiveKind.TIMER !in IslandDebug.forced)
         IslandClock.countdown(IslandClock.remainingMs(clockMs, IslandTools.timerEndAt)) else "9:59"

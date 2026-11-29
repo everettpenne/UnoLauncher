@@ -71,6 +71,7 @@ private fun ledgerInputs(context: Context, actions: ExtrasActions): LedgerInputs
         sensorsAllowed = GrapheneSensors.allowed(context),
         localAssistant = actions.store.state.localAssistant.takeIf { com.jake.duolauncher.search.LocalAssistant.isAvailable(context) },
         calendarAllowed = actions.hasPermission(android.Manifest.permission.READ_CALENDAR),
+        popupsGranted = com.jake.duolauncher.island.PopupHandoff.granted(context).takeIf { it || actions.store.state.islandReplacesPopups },
         hideOverApps = actions.store.state.let { it.islandEverywhere && ((it.islandHideOverOn && it.islandHideOver.isNotEmpty()) || it.islandHideInOwnApp) },
     )
 }

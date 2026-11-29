@@ -269,8 +269,15 @@ internal fun CallRow(call: OngoingCall, nowMs: Long, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(call.caller, color = themeInk, style = UnoType.footnote.tight, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("On call · ${IslandClock.countdown((nowMs - call.startedAt).coerceAtLeast(0L))}",
+            Text(if (call.incoming) stringResource(com.jake.duolauncher.R.string.call_incoming) else "On call · ${IslandClock.countdown((nowMs - call.startedAt).coerceAtLeast(0L))}",
                 color = IosGreen, fontSize = 11.sp, maxLines = 1)
+        }
+        if (call.incoming) {
+            call.decline?.let { no -> CallRowButton(stringResource(com.jake.duolauncher.R.string.call_decline), Color(0xFFFF453A), "island-call-decline") { runCatching { no.send() } } }
+            call.answer?.let { yes ->
+                val context = androidx.compose.ui.platform.LocalContext.current
+                CallRowButton(stringResource(com.jake.duolauncher.R.string.call_answer), IosGreen, "island-call-answer") { sendTapAction(context, yes) }
+            }
         }
         call.hangUp?.let { end ->
             // The call app's own hang-up action, sent as it would be from its notification.
@@ -280,6 +287,15 @@ internal fun CallRow(call: OngoingCall, nowMs: Long, onClick: () -> Unit) {
         }
         Icon(Icons.AutoMirrored.Rounded.OpenInNew, "Open call", tint = themeInk.copy(alpha = .7f),
             modifier = Modifier.size(14.dp).padding(end = 4.dp))
+    }
+}
+
+/** A small filled button on the call row (Answer, Decline). */
+@Composable
+private fun CallRowButton(label: String, fill: Color, tag: String, onClick: () -> Unit) {
+    Box(Modifier.padding(end = 6.dp).height(26.dp).clip(Corner.pill).background(fill).clickable(role = Role.Button, onClick = onClick)
+        .padding(horizontal = 12.dp).testTag(tag), contentAlignment = Alignment.Center) {
+        Text(label, color = Color.White, style = UnoType.caption1.tight, fontWeight = FontWeight.SemiBold)
     }
 }
 

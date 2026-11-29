@@ -103,6 +103,8 @@ internal data class ExtrasState(
     /** How much the collapsed pill writes beside a Live Update's glyph: 0 glyph only, 1 the short status, 2 the title (see LiveCompactText). */
     val liveCompactLevel: Int = 1,
     val islandEverywhere: Boolean = false,
+    /** Replace Android's Pop-ups: the island takes over heads-up notifications, sounds stay (island.PopupHandoff). */
+    val islandReplacesPopups: Boolean = false,
     val notificationPeek: Boolean = false,
     val contactSearch: Boolean = false,
     /** Spotlight's "Ask Qwen" row, answered by Uno Lab on the phone (see search.LocalAssistant). Off until switched on. */
@@ -213,6 +215,7 @@ internal class ExtrasStore(context: Context) {
         liveUpdates = prefs.getBoolean("liveUpdates", true),
         liveCompactLevel = prefs.getInt("liveCompactLevel", 1).coerceIn(0, 2),
         islandEverywhere = prefs.getBoolean("islandEverywhere", false),
+        islandReplacesPopups = prefs.getBoolean("islandReplacesPopups", false),
         notificationPeek = prefs.getBoolean("notificationPeek", false),
         contactSearch = prefs.getBoolean("contactSearch", false),
         localAssistant = prefs.getBoolean("localAssistant", false),
@@ -294,6 +297,7 @@ internal class ExtrasStore(context: Context) {
             .putBoolean("liveUpdates", next.liveUpdates)
             .putInt("liveCompactLevel", next.liveCompactLevel)
             .putBoolean("islandEverywhere", next.islandEverywhere)
+            .putBoolean("islandReplacesPopups", next.islandReplacesPopups)
             .putBoolean("notificationPeek", next.notificationPeek)
             .putBoolean("contactSearch", next.contactSearch)
             .putBoolean("localAssistant", next.localAssistant)
@@ -378,6 +382,7 @@ internal class ExtrasStore(context: Context) {
     fun setLiveUpdates(value: Boolean) = save(state.copy(liveUpdates = value))
     fun setLiveCompactLevel(value: Int) = save(state.copy(liveCompactLevel = value.coerceIn(0, 2)))
     fun setIslandEverywhere(value: Boolean) = save(state.copy(islandEverywhere = value))
+    fun setIslandReplacesPopups(value: Boolean) = save(state.copy(islandReplacesPopups = value))
     fun setNotificationPeek(value: Boolean) = save(state.copy(notificationPeek = value))
     fun setContactSearch(value: Boolean) = save(state.copy(contactSearch = value))
     fun setLocalAssistant(value: Boolean) = save(state.copy(localAssistant = value))

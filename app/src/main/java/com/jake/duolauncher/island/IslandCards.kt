@@ -282,12 +282,23 @@ private fun CallCard(peek: PeekNotification, nowMs: Long, state: IslandState, pl
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(caller, color = themeInk, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val started = call?.startedAt ?: nowMs
-                RollingText(IslandClock.countdown((nowMs - started).coerceAtLeast(0L)), UnoType.footnote.tight, IosGreen, playful)
+                if (call?.incoming == true) Text(androidx.compose.ui.res.stringResource(com.jake.duolauncher.R.string.call_incoming), color = IosGreen, style = UnoType.footnote.tight)
+                else {
+                    val started = call?.startedAt ?: nowMs
+                    RollingText(IslandClock.countdown((nowMs - started).coerceAtLeast(0L)), UnoType.footnote.tight, IosGreen, playful)
+                }
             }
         }
         Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Ringing: the call notification's own Decline and Answer, as Android's call pop-up offers them (Decline on the left, Answer on the right).
+        if (call?.incoming == true) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val ring = call
+            (ring.decline)?.let { no -> CardPill(androidx.compose.ui.res.stringResource(com.jake.duolauncher.R.string.call_decline), Modifier.weight(1f), Icons.Rounded.CallEnd,
+                fill = Color(0xFFFF453A), tag = "island-card-decline") { runCatching { no.send() }; state.collapse() } }
+            (ring.answer ?: ring.fullScreen ?: ring.openIntent)?.let { yes ->
+                CardPill(androidx.compose.ui.res.stringResource(if (ring.answer != null) com.jake.duolauncher.R.string.call_answer else com.jake.duolauncher.R.string.open),
+                    Modifier.weight(1f), Icons.Rounded.Call, fill = IosGreen, tag = "island-card-answer") { sendTapAction(context, yes); state.collapse() } }
+        } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             call?.openIntent?.let { open -> CardPill("Open", Modifier.weight(1f), Icons.AutoMirrored.Rounded.OpenInNew, tag = "island-card-open") {
                 sendTapAction(context, open); state.collapse() } }
             call?.hangUp?.let { end -> CardPill("End", Modifier.weight(1f), Icons.Rounded.CallEnd, fill = Color(0xFFFF453A), tag = "island-card-end") {

@@ -335,6 +335,21 @@ internal class IslandState(
         peekCard = peek; peekKey++; surface.on(SurfaceGesture.NotificationCard)
     }
 
+    /** A ringing call (IncomingCallSurface): it takes the island over whatever else is open, as Android's call pop-up takes the screen;
+     *  only a finger already on the island is left alone. */
+    fun showCallCard(peek: PeekNotification) {
+        if (pullFraction != null) return
+        dismissFlash()
+        peekEditing = false
+        peekCard = peek; peekKey++; surface.on(SurfaceGesture.NotificationCard)
+    }
+
+    /** The call stopped ringing (answered, declined or missed): its card goes, leaving the call's own row on the island. */
+    fun endCallCard() {
+        val card = peekCard ?: return
+        if (card.kind == LiveKind.CALL && card.seconds == IncomingCallSurface.CARD_SECONDS) collapse()
+    }
+
     fun toggle() { surface.on(SurfaceGesture.TapPill); peekCard = null; peekEditing = false; dismissFlash() }
     /** Shuts the island (open or held part-way). Leaves search alone: that is search's to close. */
     fun collapse() { surface.on(SurfaceGesture.Dismiss); peekCard = null; peekEditing = false }

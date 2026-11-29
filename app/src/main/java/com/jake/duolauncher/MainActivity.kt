@@ -321,6 +321,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         com.jake.duolauncher.island.IslandRuntime.launcherInFront = true
+        // Catches a grant made over adb while Uno was running, and anything that changed while Home was away.
+        com.jake.duolauncher.island.PopupHandoff.sync(this)
         // Back on Home before the second app opened: the user left the first app, so don't open anything now.
         if (splitLauncherStopped && pendingSplitSecond != null) {
             pendingSplitSecond = null; splitLauncherStopped = false
@@ -519,6 +521,7 @@ class MainActivity : ComponentActivity() {
             extrasStore.setIslandEverywhere(false)
             stopService(Intent(this, IslandOverlayService::class.java))
             IslandRuntime.updateOverlay(false)
+            com.jake.duolauncher.island.PopupHandoff.sync(this)
             return
         }
         if (SystemShadeAccessibilityService.hostsIsland()) {

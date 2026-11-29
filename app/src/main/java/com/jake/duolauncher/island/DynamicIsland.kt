@@ -479,6 +479,7 @@ internal fun DynamicIsland(
         stopwatchRunning = IslandTools.swRunning,
         mediaShown = mediaVisible,
         liveUpdate = updates.isNotEmpty(),
+        callRinging = NotificationFeed.ongoingCall?.incoming == true,
     )
     // The reply field is a little taller than the plain action buttons, so its send button keeps a full 44 dp touch target.
     // With a camera at the top the panel is laid out round it: the large clock, and the date opposite. Turned sideways, or with no camera, the date stays under the time.
@@ -1344,7 +1345,8 @@ internal fun DynamicIsland(
                 role = androidx.compose.ui.semantics.Role.Button
                 stateDescription = if (state.expanded) "Open" else "Closed"
                 contentDescription = IslandSpeech.describe(state.flashTitle, IslandTools.ringing, callActive, IslandTools.timerActive,
-                    IslandTools.swRunning, isPlaying, charging = deviceStatus.charging == true)
+                    IslandTools.swRunning, isPlaying, charging = deviceStatus.charging == true,
+                    callRinging = NotificationFeed.ongoingCall?.incoming == true)
             }
             .testTag("dynamic-island")) {
             val openHole = openFrame.hole

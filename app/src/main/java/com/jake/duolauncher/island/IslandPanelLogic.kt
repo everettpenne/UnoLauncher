@@ -89,11 +89,11 @@ internal object MediaTimes {
 /** What a screen reader says for the island at rest: its name, then what is live on it, most urgent first. */
 internal object IslandSpeech {
     fun describe(flash: String?, ringing: Boolean, onCall: Boolean, timer: Boolean, stopwatch: Boolean, playing: Boolean,
-        charging: Boolean = false): String = buildList {
+        charging: Boolean = false, callRinging: Boolean = false): String = buildList {
         add("Dynamic island")
         if (flash != null) add(flash)
         if (ringing) add("timer finished")
-        if (onCall) add("on a call")
+        if (onCall) add(if (callRinging) "incoming call" else "on a call")
         if (timer && !ringing) add("timer running")
         if (stopwatch) add("stopwatch running")
         if (charging) add("charging")
@@ -115,8 +115,10 @@ internal object IslandNarration {
         stopwatchRunning: Boolean,
         mediaShown: Boolean,
         liveUpdate: Boolean,
+        callRinging: Boolean = false,
     ): String? = when {
         cardShown -> "New notification"
+        callActive && callRinging -> "Incoming call"
         callActive -> "You're on a call"
         navigating -> "You're navigating"
         ringing -> "Timer finished"

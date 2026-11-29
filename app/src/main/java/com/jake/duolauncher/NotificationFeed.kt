@@ -32,7 +32,13 @@ internal data class OngoingCall(val caller: String, val packageName: String, val
     /** The call notification's own hang-up action, when it has one (an ongoing call); the island's End button sends it. */
     val hangUp: android.app.PendingIntent? = null,
     /** Null for a call in the personal profile, else its profile's serial. */
-    val userSerial: Long? = null)
+    val userSerial: Long? = null,
+    /** Ringing and not yet answered: the island offers [answer] and [decline] (the call notification's own buttons) instead of a timer. */
+    val incoming: Boolean = false,
+    val answer: android.app.PendingIntent? = null,
+    val decline: android.app.PendingIntent? = null,
+    /** The phone app's full call screen, which Android opens for a ringing call on the lock screen. */
+    val fullScreen: android.app.PendingIntent? = null)
 
 /** Pure rules for recognising a live call from a notification's public fields. */
 internal object CallLogic {
@@ -45,6 +51,26 @@ internal object CallLogic {
         val text = title?.toString()?.trim().orEmpty()
         if (text.isBlank() || text.length > 80) return null
         return text
+    }
+
+    /** [Notification.CallStyle.CALL_TYPE_INCOMING] and [Notification.CallStyle.CALL_TYPE_SCREENING]. */
+    const val CALL_TYPE_INCOMING = 1
+    const val CALL_TYPE_SCREENING = 3
+
+    /**
+     * Whether a call notification is for a call still ringing: its call style says incoming or screening, or (a phone app without the call
+     * style) it offers an answer button or a full call screen and does not say it is an ongoing call.
+     */
+    /** For a phone app without the call style: which button answers, by its title (English only; others fall back to the call screen). */
+    fun answerIndex(titles: List<String?>): Int? = titles.indexOfFirst { it?.trim()?.lowercase() in ANSWER }.takeIf { it >= 0 }
+    fun declineIndex(titles: List<String?>): Int? = titles.indexOfFirst { it?.trim()?.lowercase() in DECLINE }.takeIf { it >= 0 }
+    private val ANSWER = setOf("answer", "accept", "answer call")
+    private val DECLINE = setOf("decline", "reject", "dismiss", "hang up", "decline call")
+
+    fun ringing(callType: Int, hasAnswer: Boolean, hasFullScreen: Boolean): Boolean = when (callType) {
+        CALL_TYPE_INCOMING, CALL_TYPE_SCREENING -> true
+        CallActions.CALL_TYPE_ONGOING -> false
+        else -> hasAnswer || hasFullScreen
     }
 }
 
@@ -140,7 +166,7 @@ class UnoNotificationListener : NotificationListenerService() {
     }.getOrNull()
     private val prefs by lazy { getSharedPreferences("extras", Context.MODE_PRIVATE) }
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        handler?.post { recount(); syncMedia(); syncLiveUpdates(); syncReplies() }
+        handler?.post { recount(); syncMedia(); syncLiveUpdates(); syncReplies(); PopupHandoff.sync(this) }
     }
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { syncMedia(it) }
 
@@ -157,6 +183,7 @@ class UnoNotificationListener : NotificationListenerService() {
             runCatching { sessions?.addOnActiveSessionsChangedListener(sessionsListener, component, handler) }
             syncMedia()
             scheduleSweep()
+            PopupHandoff.sync(this)
         }
     }
 
@@ -175,6 +202,8 @@ class UnoNotificationListener : NotificationListenerService() {
         runCatching { sessions?.removeOnActiveSessionsChangedListener(sessionsListener) }
         unwatchAll()
         worker?.quitSafely(); worker = null; handler = null
+        // Without the listener the island cannot show anything, so Android's own pop-ups come back.
+        runCatching { PopupHandoff.sync(this) }
     }
 
     // A download posts a fresh notification every second and a busy phone posts bursts: each one used to recount badges and re-read every
@@ -370,21 +399,49 @@ class UnoNotificationListener : NotificationListenerService() {
     }.getOrNull()
 
     private fun trackCall(sbn: StatusBarNotification) {
-        if (!prefs.getBoolean("callDetails", true)) { NotificationFeed.ongoingCall = null; return }
+        // With the island in place of Android's pop-ups a ringing call has nowhere else to show, so it is followed even with Calls off.
+        val handedOff = PopupHandoff.active(this)
+        if (!prefs.getBoolean("callDetails", true) && !handedOff) { NotificationFeed.ongoingCall = null; return }
         val caller = CallLogic.callerFrom(sbn.notification.category, sbn.notification.extras.getCharSequence(Notification.EXTRA_TITLE),
             sbn.isOngoing, sbn.packageName, packageName)
         if (caller != null) {
-            val n = sbn.notification
-            val hangUpAt = CallActions.hangUpIndex(n.extras.getInt("android.callType", 0), n.actions?.size ?: 0)
-            NotificationFeed.ongoingCall = OngoingCall(caller, sbn.packageName, sbn.postTime, n.contentIntent,
-                hangUpAt?.let { n.actions[it].actionIntent }, userSerial = profileOf(sbn)?.first)
+            val n = sbn.notification; val e = n.extras
+            val callType = e.getInt(Notification.EXTRA_CALL_TYPE, 0)
+            fun intent(key: String) = runCatching { e.getParcelable(key, android.app.PendingIntent::class.java) }.getOrNull()
+            // A phone app without Android's call style still puts Answer and Decline on its notification as plain buttons.
+            val titles = n.actions.orEmpty().map { it.title?.toString() }
+            val answer = intent(Notification.EXTRA_ANSWER_INTENT) ?: CallLogic.answerIndex(titles)?.let { n.actions[it].actionIntent }
+            val decline = intent(Notification.EXTRA_DECLINE_INTENT) ?: CallLogic.declineIndex(titles)?.let { n.actions[it].actionIntent }
+            val hangUp = intent(Notification.EXTRA_HANG_UP_INTENT)
+            val incoming = CallLogic.ringing(callType, answer != null, n.fullScreenIntent != null)
+            val hangUpAt = CallActions.hangUpIndex(callType, n.actions?.size ?: 0)
+            val before = NotificationFeed.ongoingCall
+            val profile = profileOf(sbn)?.first
+            val sameCall = before != null && before.packageName == sbn.packageName && before.userSerial == profile
+            val wasRinging = sameCall && before?.incoming == true
+            // The time counts from the answer: kept across the call notification's updates, and started afresh when a ringing call is picked up.
+            val startedAt = when {
+                incoming -> sbn.postTime
+                wasRinging -> System.currentTimeMillis()
+                sameCall -> before?.startedAt ?: sbn.postTime
+                else -> sbn.postTime
+            }
+            val call = OngoingCall(caller, sbn.packageName, startedAt, n.contentIntent,
+                if (incoming) null else hangUp ?: hangUpAt?.let { n.actions[it].actionIntent }, userSerial = profile,
+                incoming = incoming, answer = answer, decline = decline ?: hangUp.takeIf { incoming }, fullScreen = n.fullScreenIntent)
+            NotificationFeed.ongoingCall = call
+            val main = Handler(android.os.Looper.getMainLooper())
+            if (incoming && !wasRinging && handedOff) main.post { IncomingCallSurface.ring(this, call) }
+            if (!incoming && wasRinging) main.post { IncomingCallSurface.stopped() }
         }
     }
 
     private fun untrackCall(sbn: StatusBarNotification) {
         // Only a removal from the profile the call is in ends it: the same dialer in the other profile is a different call.
         if (NotificationFeed.ongoingCall?.packageName == sbn.packageName && NotificationFeed.ongoingCall?.userSerial == profileOf(sbn)?.first) {
+            val wasRinging = NotificationFeed.ongoingCall?.incoming == true
             NotificationFeed.ongoingCall = null
+            if (wasRinging) Handler(android.os.Looper.getMainLooper()).post { IncomingCallSurface.stopped() }
         }
     }
 

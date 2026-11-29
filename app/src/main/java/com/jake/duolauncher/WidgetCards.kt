@@ -40,7 +40,8 @@ internal fun GlassCard(modifier: Modifier = Modifier, padding: androidx.compose.
     bleed: Boolean = false, onClick: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val glass = LocalPageGlass.current
     val previewing = LocalWidgetPreview.current
-    val cardStyle = LocalWidgetStyle.current == WidgetStyle.CARD
+    // Without glass (Reduce Transparency) every tile but No tile is drawn as the card (WidgetSlot), so it reads as one.
+    val cardStyle = LocalWidgetStyle.current == WidgetStyle.CARD || (glass == null && LocalWidgetStyle.current != WidgetStyle.NONE)
     val hyper = LocalWidgetStyle.current == WidgetStyle.HYPER
     val frosted = LocalWidgetStyle.current == WidgetStyle.FROSTED
     val bare = LocalWidgetStyle.current == WidgetStyle.NONE
@@ -82,13 +83,24 @@ internal fun GlassCard(modifier: Modifier = Modifier, padding: androidx.compose.
             // split of colour turned into a red and green outline.
             Column(modifier.fillMaxSize().then(ink.track).clip(Corner.widget).then(if (previewing) Modifier else Modifier.clickable(onClick = onClick))
                 .padding(padding), verticalArrangement = Arrangement.SpaceBetween, content = content)
+        } else if (unveiled && !bare && glass != null) {
+            // A preview outside a slot (the widgets sheet, Customize) in Frosted or Hyper Glass: the tile Home would draw for it, painted here,
+            // so a widget looks in the sheet as it will on Home. It was plain glass, which no look draws widgets with.
+            val tile = if (hyper) Modifier.hyperWidget(Corner.widget, glass.tint) {
+                    liquidGlass(glass.backdrop, Corner.widget, glass.tint, kind = GlassKind.CLEAR, settings = glass.settings, fixed = true) }
+                else Modifier.frostedGlass(Corner.widget, if (com.jake.duolauncher.appearance.DuoAppearanceRuntime.dark) Color.Black.copy(alpha = .22f) else Color.White.copy(alpha = .26f),
+                    elevated = false, card = false) {
+                    liquidGlass(glass.backdrop, Corner.widget, glass.tint, kind = GlassKind.REGULAR, settings = glass.settings, fixed = true) }
+            Column(modifier.fillMaxSize().then(ink.track).then(tile).clip(Corner.widget).then(if (previewing) Modifier else Modifier.clickable(onClick = onClick))
+                .padding(padding), verticalArrangement = Arrangement.SpaceBetween, content = content)
         } else if (glass != null) {
-            Column(modifier.fillMaxSize().then(ink.track).liquidGlass(glass.backdrop, Corner.widget, glass.tint, kind = GlassKind.CLEAR, settings = glass.settings).clip(Corner.widget)
+            Column(modifier.fillMaxSize().then(ink.track).liquidGlass(glass.backdrop, Corner.widget, glass.tint, kind = GlassKind.CLEAR, settings = glass.settings, fixed = true).clip(Corner.widget)
                 .background(GlassVeil.behind(ink.color)).then(if (previewing) Modifier else Modifier.clickable(onClick = onClick))
                 .padding(padding), verticalArrangement = Arrangement.SpaceBetween, content = content)
         } else {
-            Surface(modifier.fillMaxSize().then(ink.track).clip(Corner.widget).then(if (previewing) Modifier else Modifier.clickable(onClick = onClick)),
-                color = Glass.copy(alpha = .24f), shape = Corner.widget, border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .18f))) {
+            // No glass: the widget card, as every tile is without glass.
+            Surface(modifier.fillMaxSize().then(ink.track).widgetCard(Corner.widget).clip(Corner.widget).then(if (previewing) Modifier else Modifier.clickable(onClick = onClick)),
+                color = Color.Transparent, shape = Corner.widget) {
                 Column(Modifier.padding(padding), verticalArrangement = Arrangement.SpaceBetween, content = content)
             }
         }

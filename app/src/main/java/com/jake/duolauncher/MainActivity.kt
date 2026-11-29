@@ -270,7 +270,11 @@ class MainActivity : ComponentActivity() {
                     onStatusIconsDark = ::setStatusIconsDark,
                     onTiltHighlight = appearance::setTiltHighlight,
                     onEdgeHighlight = appearance::setEdgeHighlight,
-                    onHyperCards = appearance::setHyperCards,
+                    // A look sets the glass, cards and widget tiles (AppearanceStore.setAesthetic) and moves icons in or out of Hyper Glass.
+                    onAesthetic = { look ->
+                        appearance.setAesthetic(look)
+                        extrasStore.setIconStyle(com.jake.duolauncher.appearance.AestheticRules.iconStyle(look, extrasStore.state.iconStyle))
+                    },
                     island = island,
                     onIsland = appearance::setIsland,
                     onIslandHeight = appearance::setIslandHeight,

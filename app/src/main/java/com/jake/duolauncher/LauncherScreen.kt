@@ -158,7 +158,7 @@ internal fun LauncherScreen(
     onStatusIconsDark: (Boolean) -> Unit = {},
     onTiltHighlight: (Boolean) -> Unit = {},
     onEdgeHighlight: (Boolean) -> Unit = {},
-    onHyperCards: (Boolean) -> Unit = {},
+    onAesthetic: (com.jake.duolauncher.appearance.Aesthetic) -> Unit = {},
     island: IslandState = IslandState(),
     onIsland: (Boolean) -> Unit = {},
     onIslandHeight: (Float) -> Unit = {},
@@ -313,7 +313,9 @@ internal fun LauncherScreen(
     val railShown = state.verticalStatus && !iosLayout
     SideEffect { GlassFinish.clear = appearance.clearGlass; GlassRim.enabled = appearance.edgeHighlight; IconFinish.on = extras?.store?.state?.iconLighting ?: true }
     // Hyper glass cards (Appearance › Glass): the drift's clock, and the kick as Home changes page.
-    SideEffect { com.jake.duolauncher.appearance.HyperGlassCards.on = appearance.hyperCards && appearance.liquidGlass && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU }
+    // The look (Appearance › Look) every surface reads its material from, and Reduce Transparency.
+    SideEffect { com.jake.duolauncher.appearance.UnoAesthetic.current = appearance.aesthetic; com.jake.duolauncher.appearance.UnoAesthetic.glass = appearance.liquidGlass }
+    SideEffect { com.jake.duolauncher.appearance.HyperGlassCards.on = appearance.aesthetic == com.jake.duolauncher.appearance.Aesthetic.HYPER && appearance.liquidGlass && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU }
     com.jake.duolauncher.appearance.HyperGlassCardClock()
     LaunchedEffect(nativePager) { snapshotFlow { nativePager.isScrollInProgress }.collect { moving -> launch { com.jake.duolauncher.appearance.HyperGlassCards.kicked(moving) } } }
     // The status bar's icons follow the wallpaper under them: dark on a light top strip, light on a dark one (they were always light, and
@@ -734,8 +736,9 @@ internal fun LauncherScreen(
             if (glassEnabled) PageGlass(homeBackdrop.wallpaper, glassTint, glassSettings, appearance.widgetStyle) else null
         }
         // Controls stacked over the pager (search, back to Home) refract the whole Home view.
-        val controlGlass = remember(glassEnabled, homeBackdrop, glassTint, glassSettings) {
-            if (glassEnabled) PageGlass(homeBackdrop.combined, glassTint, glassSettings) else null
+        // It carries Home's widget tile too: the widgets sheet draws its previews with it, and they should look as they will on Home.
+        val controlGlass = remember(glassEnabled, homeBackdrop, glassTint, glassSettings, appearance.widgetStyle) {
+            if (glassEnabled) PageGlass(homeBackdrop.combined, glassTint, glassSettings, appearance.widgetStyle) else null
         }
         // Depth: the wallpaper is drawn a little larger than the screen and drifts the other way as the pages scroll, so it sits behind
         // them. It is recorded for the glass after the drift, so the glass bends what is really on screen.
@@ -987,7 +990,7 @@ internal fun LauncherScreen(
                             settings = glassSettings)
                     } else if (page == visibleHomePages) {
                         AppLibrary(state, libraryQuery, { libraryQuery = it }, onLaunch, model::setPinned,
-                            onActions = { selectedId = it.id }, modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = PAGE_TOP_DP.dp, bottom = surfaceBottomSpace).testTag("library-page"),
+                            onActions = { selectedId = it.id }, modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = PAGE_TOP_DP.dp, bottom = surfaceBottomSpace).libraryCardWithoutGlass().testTag("library-page"),
                             drag = drag, page = visibleHomePages, onLaunchFrom = onLaunchFrom, onTurnOnWork = { model.turnOnWork(it) },
                             contacts = contactResults, onContact = { ContactsSearch.open(launcherActivity, it) }, handoff = handoffResolver)
                     } else {
@@ -1270,7 +1273,7 @@ internal fun LauncherScreen(
                             onHomeStyle = onHomeStyle,
                             onTiltHighlight = onTiltHighlight,
                             onEdgeHighlight = onEdgeHighlight,
-                            onHyperCards = onHyperCards,
+                            onAesthetic = onAesthetic,
                             backgrounds = launcherActivity.backgrounds,
                             onWallpaperPreview = { sheet = ""; onWallpaperPreview() }, homePage = pager.currentPage.coerceIn(0, homePages - 1),
                             feed = feed, onFeedRefresh = onFeedRefresh,
@@ -1657,14 +1660,15 @@ internal fun LauncherScreen(
                     }
                 }
                 widgetPlacementMessage?.let { message ->
-                    Surface(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
-                        color = Glass, shape = Corner.medium) { Text(message, Modifier.padding(16.dp), color = Ink) }
+                    Surface(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp)
+                        .noticeSurface(Corner.medium, if (glassEnabled) homeBackdrop.wallpaper else null, glassTint, glassSettings),
+                        color = Color.Transparent, shape = Corner.medium) { Text(message, Modifier.padding(16.dp), color = Ink) }
                 }
             }
         }
         removedWidget?.let { (slot, revision) ->
             Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp)
-                .background(Glass.copy(alpha = .97f), Corner.pill).padding(start = 18.dp, end = 6.dp)
+                .noticeSurface(Corner.pill, if (glassEnabled) homeBackdrop.wallpaper else null, glassTint, glassSettings).padding(start = 18.dp, end = 6.dp)
                 .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }.testTag("widget-removed-snackbar"),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.widget_removed), color = Ink)
@@ -1679,7 +1683,7 @@ internal fun LauncherScreen(
         // Pixel's "Widget added" with Undo, for a few seconds after Add.
         undoShown?.let { slot ->
             Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp)
-                .background(Glass.copy(alpha = .97f), Corner.pill).padding(start = 18.dp, end = 6.dp)
+                .noticeSurface(Corner.pill, if (glassEnabled) homeBackdrop.wallpaper else null, glassTint, glassSettings).padding(start = 18.dp, end = 6.dp)
                 .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }.testTag("widget-added-snackbar"),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.widget_added), color = Ink)
@@ -1761,8 +1765,8 @@ internal fun LauncherScreen(
             drag.source?.appId?.let { state.layout.folder(it) }?.let { folder ->
                 Surface(Modifier.offset { IntOffset((drag.pointer.x - drag.rootOrigin.x - 42.dp.toPx()).roundToInt(),
                     (drag.pointer.y - drag.rootOrigin.y - 52.dp.toPx()).roundToInt()) }.size(84.dp)
-                    .testTag("folder-drag-ghost"),
-                    color = Glass.copy(alpha = .96f), shape = Corner.medium) {
+                    .testTag("folder-drag-ghost").noticeSurface(Corner.medium, if (glassEnabled) homeBackdrop.wallpaper else null, glassTint, glassSettings),
+                    color = Color.Transparent, shape = Corner.medium) {
                     Box(contentAlignment = Alignment.Center) { Text(folder.title, color = Ink, textAlign = TextAlign.Center) }
                 }
             }
@@ -1789,8 +1793,8 @@ internal fun LauncherScreen(
                 val x = with(LocalDensity.current) { width.toPx() }
                 val y = with(LocalDensity.current) { height.toPx() }
                 Surface(Modifier.offset { IntOffset((drag.pointer.x - x / 2).roundToInt(), (drag.pointer.y - y * .65f).roundToInt()) }
-                    .size(width, height).shadow(16.dp, Corner.large).testTag("drag-ghost"),
-                    color = Glass.copy(alpha = .95f), shape = Corner.large) {
+                    .size(width, height).testTag("drag-ghost").noticeSurface(Corner.large, if (glassEnabled) homeBackdrop.wallpaper else null, glassTint, glassSettings),
+                    color = Color.Transparent, shape = Corner.large) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Rounded.Widgets, null, tint = Ink)
                         Spacer(Modifier.height(8.dp))
@@ -1800,8 +1804,9 @@ internal fun LauncherScreen(
             }
             if (blockedDock) Surface(
                 Modifier.align(Alignment.TopCenter).statusBarsPadding()
-                    .padding(top = 12.dp, start = 16.dp, end = 100.dp),
-                color = Glass.copy(alpha = .96f), shape = Corner.medium
+                    .padding(top = 12.dp, start = 16.dp, end = 100.dp)
+                    .noticeSurface(Corner.medium, if (glassEnabled) homeBackdrop.wallpaper else null, glassTint, glassSettings),
+                color = Color.Transparent, shape = Corner.medium
             ) {
                 Text(stringResource(com.jake.duolauncher.R.string.dock_full_move_an_app_out),
                     Modifier.padding(horizontal = 16.dp, vertical = 12.dp), color = Ink, fontSize = 13.sp)
@@ -1906,7 +1911,7 @@ internal fun LauncherScreen(
                 // What the frame is for, said once it is the only thing up (the menu has gone): a new user would not guess the edges move.
                 if (holdMenu == null && feasible) Text(stringResource(R.string.resize_hint), color = Ink, textAlign = TextAlign.Center,
                     modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp, start = 24.dp, end = 24.dp)
-                        .background(Glass.copy(alpha = .97f), Corner.pill).padding(horizontal = 18.dp, vertical = 12.dp)
+                        .noticeSurface(Corner.pill, if (glassEnabled) homeBackdrop.wallpaper else null, glassTint, glassSettings).padding(horizontal = 18.dp, vertical = 12.dp)
                         .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }.testTag("widget-resize-hint"))
                 val wider = stringResource(R.string.resize_wider); val narrower = stringResource(R.string.resize_narrower)
                 val taller = stringResource(R.string.resize_taller); val shorter = stringResource(R.string.resize_shorter)
@@ -2188,3 +2193,23 @@ internal fun blurredPagesAmount(position: Float, pageCount: Int, leadingPages: I
     val feed = if (leadingPages > 0) (leadingPages - position).coerceIn(0f, 1f) else 0f
     return maxOf(library, feed)
 }
+
+/**
+ * A notice over Home (Undo, "No room here", the resize hint, a dragged folder or widget's card): the look's panel material, as every panel
+ * is (a card under Standard or with Reduce Transparency, frosted or hyper glass otherwise), instead of each drawing its own flat tint.
+ */
+@Composable
+internal fun Modifier.noticeSurface(shape: androidx.compose.ui.graphics.Shape, backdrop: com.kyant.backdrop.Backdrop?, tint: Color,
+    settings: com.jake.duolauncher.appearance.GlassSettings): Modifier =
+    if (backdrop != null) liquidGlass(backdrop, shape, tint, kind = GlassKind.REGULAR, settings = settings)
+    else cardSurface(shape, Glass)
+
+/**
+ * Under the App Library with Reduce Transparency on, the plain card every other panel is then (see Aesthetic): the library's own panel is
+ * only a light wash without glass, which let Home show through it. Nothing with glass on.
+ */
+@Composable
+internal fun Modifier.libraryCardWithoutGlass(): Modifier =
+    if (LocalPageGlass.current == null && UnoAesthetic.material(GlassKind.REGULAR) == com.jake.duolauncher.appearance.SurfaceMaterial.CARD)
+        cardSurface(Corner.xlarge, Glass, depth = false) else this
+

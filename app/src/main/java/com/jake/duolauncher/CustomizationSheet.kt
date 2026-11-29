@@ -83,7 +83,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
     onHomeStyle: (HomeStyle) -> Unit = {},
     onTiltHighlight: (Boolean) -> Unit = {},
     onEdgeHighlight: (Boolean) -> Unit = {},
-    onHyperCards: (Boolean) -> Unit = {},
+    onAesthetic: (com.jake.duolauncher.appearance.Aesthetic) -> Unit = {},
     onIsland: (Boolean) -> Unit = {},
     onIslandHeight: (Float) -> Unit = {},
     islandEverywhere: Boolean = false,
@@ -144,7 +144,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                 CustomizationPage.APPEARANCE -> {
                     WallpaperGroups(backgrounds, state, appearance.dark, onWallpaperPreview)
                     AppearanceSettings(appearance, onAppearanceMode, onAppearanceManual, onAppearanceDeviceLocation, onAppearanceClear, onAppearanceCancelLocation)
-                    GlassGroups(appearance, onGlass, onEdgeHighlight, onHyperCards, onTiltHighlight, onWallpaperColor, onWallpaperDepth, onWidgetStyle)
+                    GlassGroups(appearance, onGlass, onEdgeHighlight, onAesthetic, onTiltHighlight, onWallpaperColor, onWallpaperDepth, onWidgetStyle)
                     // App icons have a page of their own: a style, a shape, lighting and icon packs are a subject in themselves.
                     if (extras != null) SettingsGroup(footer = "Icon style and shape, lighting, and icon packs.") {
                         row { NavRow("App Icons", "customization-app-icons", value = iconStyleName(extras.store.state.iconStyle)) { onPage(CustomizationPage.APP_ICONS) } }
@@ -280,15 +280,24 @@ private fun OverviewPage(state: LauncherState, model: LauncherModel, isDefaultHo
 
 /** Glass, accent and depth: Appearance's groups below the wallpaper and light and dark. */
 @Composable
-private fun GlassGroups(appearance: AppearanceState, onGlass: (GlassChoice) -> Unit, onEdgeHighlight: (Boolean) -> Unit, onHyperCards: (Boolean) -> Unit, onTiltHighlight: (Boolean) -> Unit,
+private fun GlassGroups(appearance: AppearanceState, onGlass: (GlassChoice) -> Unit, onEdgeHighlight: (Boolean) -> Unit, onAesthetic: (com.jake.duolauncher.appearance.Aesthetic) -> Unit, onTiltHighlight: (Boolean) -> Unit,
     onWallpaperColor: (Boolean) -> Unit, onWallpaperDepth: (Boolean) -> Unit, onWidgetStyle: (WidgetStyle) -> Unit) {
     val samples = GlassRim.samples.intValue
     val context = androidx.compose.ui.platform.LocalContext.current
     // Read when the page opens and when the switch changes; reopening the page after allowing Sensors clears the note.
     val sensorsAllowed = remember(appearance.tiltHighlight) { GrapheneSensors.allowed(context) }
-    val hyperCardsOffered = appearance.liquidGlass && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
-    SettingsGroup(header = "Glass", footer = buildString {
-        append("Clear is iOS's Liquid Glass: see-through, with a bright edge. Frosted keeps a soft tint behind text. Sheets stay frosted either way.")
+    val look = appearance.aesthetic
+    val hyperOffered = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
+    SettingsGroup(header = "Look", footer = buildString {
+        append("One look for the whole launcher: panels, folders, menus, the dock, widgets and icons. ")
+        append(when (look) {
+            com.jake.duolauncher.appearance.Aesthetic.STANDARD -> "Standard is Android's: panels and menus are plain cards, Home's dock and search pill are clear glass over the wallpaper, widgets are cards and icons are the apps' own."
+            com.jake.duolauncher.appearance.Aesthetic.FROSTED -> "Frosted Glass is iOS's: every panel, the dock and the widgets are the wallpaper softly blurred under a light tint."
+            com.jake.duolauncher.appearance.Aesthetic.HYPER -> "Hyper Glass is Uno's own: nearly clear panes with grain and a little split colour toward their edges, hyper glass widgets, and icons inside crystal glass." +
+                if (hyperOffered) "" else " It needs Android 13, so here it is drawn as frosted glass."
+        })
+        append(" A widget or icon style you choose yourself is kept.")
+        append(" Reduce Transparency draws every panel as a plain card and the glass without blur, which is lighter work for the phone.")
         if (appearance.liquidGlass) append(" Edge Highlight is the light along the edge of every glass surface.")
         if (appearance.liquidGlass && appearance.edgeHighlight) append(" Tilt Highlight moves it as you tilt the phone.")
         if (appearance.liquidGlass && appearance.edgeHighlight && appearance.tiltHighlight) when {
@@ -296,15 +305,17 @@ private fun GlassGroups(appearance: AppearanceState, onGlass: (GlassChoice) -> U
             sensorsAllowed == false -> append(" Sensors is off for Uno Launcher, so the highlight stays still. Allow it in App info › Permissions.")
             samples == 0 -> append(" No motion readings yet.")
         }
-        if (hyperCardsOffered) append(" Hyper Glass Cards is an experiment: the feed, the App Library, menus and search results turn nearly clear, with film grain, and what is on them (words, icons) is split a little into colour, more toward a card's edge, as through a lens.")
     }) {
-        row { DropdownRow("Glass", GlassChoice.entries, appearance.glassKind, { when (it) { GlassChoice.CLEAR -> "Clear"; GlassChoice.FROSTED -> "Frosted"; GlassChoice.OFF -> "Off" } },
-            "glass-style", optionTag = { "glass-${it.name.lowercase()}" }, onSelect = onGlass) }
+        row { SegmentRow(com.jake.duolauncher.appearance.Aesthetic.entries.toList(), look,
+            { when (it) { com.jake.duolauncher.appearance.Aesthetic.STANDARD -> "Standard"; com.jake.duolauncher.appearance.Aesthetic.FROSTED -> "Frosted"; else -> "Hyper" } },
+            { "look-${it.name.lowercase()}" }, onAesthetic) }
+        row { SettingsSwitch("Reduce Transparency", !appearance.liquidGlass,
+            { reduce -> onGlass(if (reduce) GlassChoice.OFF else if (look == com.jake.duolauncher.appearance.Aesthetic.FROSTED) GlassChoice.FROSTED else GlassChoice.CLEAR) },
+            "reduce-transparency-switch") }
         if (appearance.liquidGlass) row { SettingsSwitch("Edge Highlight", appearance.edgeHighlight, onEdgeHighlight, "edge-highlight-switch") }
         if (appearance.liquidGlass && appearance.edgeHighlight) row { SettingsSwitch("Tilt Highlight", appearance.tiltHighlight, onTiltHighlight, "tilt-highlight-switch") }
-        if (hyperCardsOffered) row { SettingsSwitch("Hyper Glass Cards", appearance.hyperCards, onHyperCards, "hyper-cards-switch") }
     }
-    SettingsGroup(header = "Widgets", footer = "Card is a soft, plain widget like iOS's, and keeps swiping between pages smooth. Glass bends the wallpaper behind each widget, but pages swipe less smoothly with it. Hyper Glass is an experiment, the look of Hyper Glass Cards: nearly clear, with film grain, an edge that bends what is behind it, and a split of colour. Each widget can choose its own from its options.") {
+    SettingsGroup(header = "Widget Tiles", footer = "What Home's widgets sit on. Each look sets its own (Card for Standard, Frosted for Frosted Glass, Hyper for Hyper Glass); choose another here to mix. Card keeps swiping between pages smoothest; Glass bends the wallpaper behind each widget. Each widget can still choose its own in Customize.") {
         row { SegmentRow(WidgetStyleRules.defaults.filter { it != WidgetStyle.HYPER || android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU },
             // "Hyper Glass" does not fit a third of the row; the footer names it in full.
             appearance.widgetStyle, { if (it == WidgetStyle.HYPER) "Hyper" else WidgetStyleRules.label(it) },

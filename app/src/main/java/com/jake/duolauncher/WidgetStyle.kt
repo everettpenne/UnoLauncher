@@ -42,7 +42,7 @@ internal object WidgetStyleRules {
     }
 
     /** The styles Appearance › Widgets offers as every widget's default; Frosted and No tile are a widget's own choice. */
-    val defaults = listOf(WidgetStyle.CARD, WidgetStyle.GLASS, WidgetStyle.HYPER)
+    val defaults = listOf(WidgetStyle.CARD, WidgetStyle.FROSTED, WidgetStyle.GLASS, WidgetStyle.HYPER)
 
     /** A style's name as the settings show it. */
     fun label(style: WidgetStyle): String = when (style) {

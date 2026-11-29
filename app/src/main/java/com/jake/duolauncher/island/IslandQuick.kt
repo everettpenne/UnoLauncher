@@ -10,7 +10,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 
 /** An app in the island's quick-launch strip. */
-internal data class QuickApp(val component: ComponentName, val label: String, val icon: ImageBitmap)
+internal data class QuickApp(val component: ComponentName, val label: String, val icon: ImageBitmap) {
+    /** The icon as Home draws it (its icon style: Hyper Glass, themed, an icon pack), so the island's shortcuts match Home's; the app's
+     *  own icon until Home has loaded its apps. */
+    val shown: ImageBitmap get() = com.jake.duolauncher.folders.HomeAppsBridge.apps.values
+        .firstOrNull { it.component == component && !it.isWork }?.image ?: icon
+}
 
 /** The island's quick-launch strip: the apps picked for the control panel's shortcuts, one tap away from the open island (HyperOS's
  * island carries app shortcuts the same way). Pure picking rules here; the lookup uses only the package manager.

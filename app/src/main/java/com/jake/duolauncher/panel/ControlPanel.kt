@@ -79,7 +79,7 @@ internal fun ControlPanel(
     }.copy(alpha = .58f)
     val ink = MaterialTheme.colorScheme.onSurface
     val panelBackdrop = rememberLayerBackdrop()
-    val panelGlass = glass?.let { PageGlass(panelBackdrop, surface, it.settings) }
+    val panelGlass = panelGlassUnlessCard(glass?.let { PageGlass(panelBackdrop, surface, it.settings) })
     val noRipple = remember { MutableInteractionSource() }
 
     @Composable

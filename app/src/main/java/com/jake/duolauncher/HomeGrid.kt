@@ -220,7 +220,7 @@ internal fun ExpandedWorkspace(
                     AppLibrary(state, libraryQuery, onLibraryQuery, onLaunch, onPinned,
                         onActions = onActions,
                         modifier = Modifier.fillMaxSize().padding(start = 16.dp, top = 16.dp, bottom = bottomSpace)
-                            .testTag("library-page"),
+                            .libraryCardWithoutGlass().testTag("library-page"),
                         drag = drag, page = visibleHomePages, onLaunchFrom = onLaunchFrom, onTurnOnWork = onTurnOnWork,
                         contacts = contacts, onContact = onContact, handoff = handoff)
                 }

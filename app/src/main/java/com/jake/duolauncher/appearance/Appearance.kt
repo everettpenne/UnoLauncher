@@ -44,7 +44,10 @@ data class AppearanceState(val mode: AppearanceMode = AppearanceMode.LIGHT, val 
     val hyperCards: Boolean = false,
     /** The island's height at rest, 0..1: 0 is the camera's own height (as an iPhone's island is its cutout), 1 the most the screen
      * allows above and below it. The width stays the island's physical width (IslandGeometry.REST_WIDTH_MM) at every height. */
-    val islandHeight: Float = 0f) {
+    val islandHeight: Float = 0f,
+    /** The launcher's look (see [Aesthetic]): the material of every panel, Home's chrome, widgets' tiles and (Hyper Glass) icons. It sets
+     *  [clearGlass], [hyperCards] and the widget style to match whenever it is chosen. */
+    val aesthetic: Aesthetic = Aesthetic.STANDARD) {
     /** What the island's geometry calls its size (IslandGeometry.frame's scale): the height setting. */
     val islandScale: Float get() = islandHeight
     /** The retired knobs' fixed values (see AppearanceStore.load), kept as properties so their readers need not change. */
@@ -63,7 +66,7 @@ class AppearanceStore(private val context: Context) {
         android.content.res.Configuration.UI_MODE_NIGHT_YES
     var state by mutableStateOf(load(currentSystemDark())); private set
     init { WidgetStyles.load(context) }
-    init { DuoAppearanceRuntime.dark = state.dark }
+    init { DuoAppearanceRuntime.dark = state.dark; UnoAesthetic.current = state.aesthetic; UnoAesthetic.glass = state.liquidGlass }
     private fun load(systemDark: Boolean): AppearanceState {
         val mode = runCatching { AppearanceMode.valueOf(prefs.getString("mode", "LIGHT")!!) }.getOrDefault(AppearanceMode.LIGHT)
         val lat = runCatching { prefs.getString("lat", null)?.toDoubleOrNull() }.getOrNull()
@@ -82,6 +85,9 @@ class AppearanceStore(private val context: Context) {
             homeStyle = runCatching { HomeStyle.valueOf(prefs.getString("homeStyle", null) ?: "SIDE") }.getOrDefault(HomeStyle.SIDE),
             clearGlass = runCatching { prefs.getBoolean("clearGlass", true) }.getOrDefault(true),
             hyperCards = runCatching { prefs.getBoolean("hyperCards", false) }.getOrDefault(false),
+            // Before there was one look, it was these switches; someone updating gets the look closest to them (see AestheticRules.migrate).
+            aesthetic = AestheticRules.migrate(runCatching { prefs.getString("aesthetic", null) }.getOrNull(),
+                runCatching { prefs.getBoolean("hyperCards", false) }.getOrDefault(false), runCatching { prefs.getBoolean("clearGlass", true) }.getOrDefault(true)),
             islandHeight = prefs.lenientFloat("islandHeight", 0f).coerceIn(0f, 1f),
             tiltHighlight = runCatching { prefs.getBoolean("tiltHighlight", false) }.getOrDefault(false),
             edgeHighlight = runCatching { prefs.getBoolean("edgeHighlight", true) }.getOrDefault(true),
@@ -93,6 +99,11 @@ class AppearanceStore(private val context: Context) {
     fun setWallpaperDepth(value: Boolean) { save(state.copy(wallpaperDepth = value), currentSystemDark()) }
     fun setHomeStyle(value: HomeStyle) { save(state.copy(homeStyle = value), currentSystemDark()) }
     fun setHyperCards(value: Boolean) { save(state.copy(hyperCards = value), currentSystemDark()) }
+    /** Chooses the look, and with it the glass finish, hyper cards and the widget tile it implies (a widget that chose its own keeps it). */
+    fun setAesthetic(value: Aesthetic) {
+        save(state.copy(aesthetic = value, clearGlass = value != Aesthetic.FROSTED, hyperCards = value == Aesthetic.HYPER,
+            widgetStyle = AestheticRules.widgetStyle(value, UnoAesthetic.hyperAvailable)), currentSystemDark())
+    }
     fun setClearGlass(value: Boolean) { save(state.copy(clearGlass = value), currentSystemDark()) }
     fun setGlass(value: GlassChoice) { save(state.copy(liquidGlass = value != GlassChoice.OFF, clearGlass = value != GlassChoice.FROSTED), currentSystemDark()) }
     fun setWallpaperColor(value: Boolean) { save(state.copy(wallpaperColor = value), currentSystemDark()) }
@@ -130,11 +141,14 @@ class AppearanceStore(private val context: Context) {
             .putBoolean("edgeHighlight", value.edgeHighlight)
             .putBoolean("wallpaperDepth", value.wallpaperDepth)
             .putString("homeStyle", value.homeStyle.name).putBoolean("clearGlass", value.clearGlass).putBoolean("hyperCards", value.hyperCards).putFloat("islandHeight", value.islandHeight)
+            .putString("aesthetic", value.aesthetic.name)
             .remove("unoStatusBar")
             .remove("materialYou").remove("refraction").remove("refractionHeight").remove("refractionAmount").remove("refractionChroma")
             .remove("tiltStrength").remove("islandScale").apply()
         state = resolve(value, systemDark)
         DuoAppearanceRuntime.dark = state.dark
+        // Every surface reads the look from here, so the first frame (and the island's overlay, with no Home) is drawn in it too.
+        UnoAesthetic.current = state.aesthetic; UnoAesthetic.glass = state.liquidGlass
     }
     private fun resolve(value: AppearanceState, systemDark: Boolean): AppearanceState = when (value.mode) {
         AppearanceMode.LIGHT -> value.copy(dark = false, fallback = null)

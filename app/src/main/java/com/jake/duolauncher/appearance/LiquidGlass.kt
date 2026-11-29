@@ -33,6 +33,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
 import androidx.palette.graphics.Palette
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.LayerBackdrop
@@ -120,6 +123,13 @@ internal class PageGlass(val backdrop: Backdrop, val tint: Color, val settings: 
     val widgetStyle: WidgetStyle = WidgetStyle.CARD)
 
 internal val LocalPageGlass = compositionLocalOf<PageGlass?> { null }
+
+/**
+ * The glass a panel hands its controls, or none when the panel is a plain card (the Standard look, see [Aesthetic]): a card has nothing
+ * behind it to bend, so its buttons, chips and switches are Android's flat ones, as they are with glass off.
+ */
+internal fun panelGlassUnlessCard(glass: PageGlass?): PageGlass? =
+    if (UnoAesthetic.material(GlassKind.REGULAR) == SurfaceMaterial.CARD) null else glass
 
 /** The rim light every glass surface shares. A uniform rim ([Highlight.Plain]) reads as an outline; this one is a
  * directional specular highlight, brightest where the edge faces the light (upper left) and fading to a faint
@@ -302,6 +312,8 @@ internal enum class GlassKind(val blurDp: Float, val tintAlpha: Float,
      *  to read on any wallpaper, the way iOS 26's regular glass is: by blurring what is behind it more and painting over it less (14 dp and
      *  44 %; it was 8 dp and 56 %, a tinted pane more than glass). The wallpaper-adaptive tone (BackdropTone) holds the ink up. */
     REGULAR(14f, .44f, .5f),
+    /** Home's chrome under the Frosted Glass look (see [Aesthetic]): frosted as the panels are, a little lighter, since it holds no text. */
+    CHROME_FROSTED(10f, .30f, .5f),
 }
 
 /** Liquid-glass surface of [kind]: vibrancy, blur and lens refraction over the recorded backdrop, tuned by the [GlassSettings] knobs so every
@@ -318,16 +330,25 @@ internal fun Modifier.liquidGlass(
     depth: Boolean = true,
     /** A backdrop this surface records itself into, for controls on it to bend (a panel's switches and sliders). */
     exportedBackdrop: LayerBackdrop? = null,
-    /** A card that turns to hyper glass when that is chosen (see [HyperGlassCards]): menus and the search results. */
-    hyper: Boolean = false,
+    /** Kept for its callers: every surface now follows the look (see [Aesthetic]), so this no longer changes anything. */
+    @Suppress("UNUSED_PARAMETER") hyper: Boolean = false,
+    /** A material chosen for this one surface (a widget whose own tile is Glass or Frosted), not the look's. */
+    fixed: Boolean = false,
 ): Modifier {
-    if (hyper && HyperGlassCards.on && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU)
-        return hyperLiveCard(backdrop, shape, tint.copy(alpha = kind.tintAlpha * HyperGlassCards.LIVE_SHADE_SHARE), depth, exportedBackdrop)
+    // The look decides the material: a plain card, frosted glass, clear glass or hyper glass (see AestheticRules.material).
+    val material = if (fixed) (if (kind == GlassKind.CLEAR) SurfaceMaterial.CLEAR_GLASS else SurfaceMaterial.FROSTED_GLASS) else UnoAesthetic.material(kind)
+    if (material == SurfaceMaterial.HYPER && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU)
+        return hyperLiveCard(backdrop, shape, tint.copy(alpha = kind.tintAlpha * HyperGlassCards.LIVE_SHADE_SHARE), depth, exportedBackdrop,
+            // Home's chrome (icons on it) splits into colour; a panel of text keeps its words clean.
+            split = kind == GlassKind.CLEAR)
+    if (material == SurfaceMaterial.CARD) return cardSurface(shape, tint, depth)
+    @Suppress("NAME_SHADOWING") val kind = if (material == SurfaceMaterial.FROSTED_GLASS && kind == GlassKind.CLEAR) GlassKind.CHROME_FROSTED else kind
     val tone = rememberGlassTone()
     val surface = tint.copy(alpha = kind.tintAlpha)
     val clear = kind == GlassKind.CLEAR
-    // Clear glass on the plain wallpaper is one draw from the shared picture (see SharedWallpaper) once that is ready; the rest is live.
-    val shared = SharedWallpaperRuntime.current?.takeIf { clear && it.source === backdrop }
+    // Home's chrome on the plain wallpaper (clear glass, or the Frosted look's frosted chrome) is one draw from the shared picture (see
+    // SharedWallpaper, which is already blurred) once that is ready; the rest is live. Frosted chrome drawn live cost smooth page swipes.
+    val shared = SharedWallpaperRuntime.current?.takeIf { (clear || kind == GlassKind.CHROME_FROSTED) && it.source === backdrop }
     val sharedImage = shared?.image
     if (shared != null && sharedImage != null && exportedBackdrop == null) {
         var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
@@ -379,6 +400,18 @@ internal fun Modifier.liquidGlass(
     },
     renderScale = kind.renderScale,
     )
+}
+
+/**
+ * A panel as a plain card (the Standard look, or any look with Reduce Transparency on): opaque, in the widget card's colours, a hairline
+ * edge, and a soft shadow when it floats ([depth]). Nothing behind it is read, so it costs nothing while Home moves.
+ */
+@Composable
+internal fun Modifier.cardSurface(shape: Shape, tint: Color, depth: Boolean = true): Modifier {
+    val dark = DuoAppearanceRuntime.dark
+    return this.then(if (depth) Modifier.shadow(10.dp, shape, ambientColor = Color.Black.copy(alpha = .16f), spotColor = Color.Black.copy(alpha = .16f)) else Modifier)
+        .background(AestheticRules.cardFill(tint, dark), shape)
+        .border(.5.dp, AestheticRules.cardEdge(dark), shape)
 }
 
 /** A glass tint derived from the committed launcher background: the photo's muted
@@ -443,7 +476,7 @@ internal fun GlassModalSheet(
     val sheetSurface = MaterialTheme.colorScheme.surface.let { base ->
         if (accent != null) androidx.compose.ui.graphics.lerp(base, accent.glass, .5f) else base
     }.copy(alpha = .58f)
-    val sheetGlass = PageGlass(sheetBackdrop, sheetSurface, glass.settings)
+    val sheetGlass = panelGlassUnlessCard(PageGlass(sheetBackdrop, sheetSurface, glass.settings))
     ModalBottomSheet(onDismissRequest, modifier, sheetState, shape = shape,
         containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 0.dp, scrimColor = Color.Black.copy(alpha = .22f), dragHandle = null,

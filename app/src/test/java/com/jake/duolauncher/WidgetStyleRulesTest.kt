@@ -41,7 +41,8 @@ class WidgetStyleRulesTest {
         assertEquals("no tile needs no glass", WidgetStyle.NONE, WidgetStyleRules.resolve(WidgetStyle.NONE, WidgetStyle.CARD, false))
         assertEquals(WidgetStyle.NONE, WidgetStyleRules.parse("NONE"))
         assertEquals(WidgetStyle.FROSTED, WidgetStyleRules.parse("FROSTED"))
-        assertEquals("the default stays one of the first three", listOf(WidgetStyle.CARD, WidgetStyle.GLASS, WidgetStyle.HYPER), WidgetStyleRules.defaults)
+        // Each look's tile (Card, Frosted, Hyper) can be the default, and Glass too.
+        assertEquals(listOf(WidgetStyle.CARD, WidgetStyle.FROSTED, WidgetStyle.GLASS, WidgetStyle.HYPER), WidgetStyleRules.defaults)
         assertEquals("saved names keep their places", listOf("CARD", "GLASS", "HYPER"), WidgetStyle.entries.take(3).map { it.name })
     }
 }

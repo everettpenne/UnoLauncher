@@ -153,20 +153,24 @@ internal fun FolderPanel(
                 onClick = {},
             )
             .testTag("folder-panel-content")
-        // Everything on the panel is white, on a dark frosted glass: iOS's folder is that whatever the wallpaper.
-        val panelTint = Color(0xFF1F2024)
+        // Everything on the panel is white, on a dark frosted glass: iOS's folder is that whatever the wallpaper. Under the Standard look
+        // (or Reduce Transparency) it is Android's instead: a plain card in the theme's colour, with the theme's ink (see Aesthetic).
+        val asCard = com.jake.duolauncher.appearance.UnoAesthetic.material(GlassKind.REGULAR) == com.jake.duolauncher.appearance.SurfaceMaterial.CARD
+        val dark = com.jake.duolauncher.appearance.DuoAppearanceRuntime.dark
+        val panelTint = if (asCard) com.jake.duolauncher.appearance.AestheticRules.cardColor(dark) else Color(0xFF1F2024)
+        val panelInk = if (asCard && !dark) Color(0xFF1B1B1F) else Color.White
         val content: @Composable () -> Unit = {
             FolderPanelBody(folder, apps, drag, page, homeDestinations, dockVacancies, onLaunch, onMoveOut, rows, pageGlass)
         }
         Column(groupModifier, horizontalAlignment = Alignment.CenterHorizontally) {
             FolderTitle(fieldValue, { fieldValue = it }, folder, editTitle, commitAndClose)
             Spacer(Modifier.height(14.dp))
-            CompositionLocalProvider(LocalKitInk provides Color.White) {
+            CompositionLocalProvider(LocalKitInk provides panelInk) {
                 if (glassBackdrop != null) {
                     Box(Modifier.fillMaxWidth().aspectRatio(1f).liquidGlass(glassBackdrop, FolderShape, panelTint, kind = GlassKind.REGULAR, settings = settings)) { content() }
                 } else {
-                    Surface(Modifier.fillMaxWidth().aspectRatio(1f), color = panelTint.copy(alpha = .86f), shape = FolderShape,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .22f))) { content() }
+                    // No glass: the plain card, as every panel is without it.
+                    Box(Modifier.fillMaxWidth().aspectRatio(1f).cardSurface(FolderShape, panelTint)) { content() }
                 }
             }
         }
@@ -243,7 +247,7 @@ private fun FolderPanelBody(
         }
         if (pages > 1) Row(Modifier.padding(top = 8.dp).testTag("folder-dots"), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             repeat(pages) { i ->
-                Box(Modifier.size(7.dp).clip(CircleShape).background(Color.White.copy(alpha = if (i == pager.currentPage) .95f else .38f)))
+                Box(Modifier.size(7.dp).clip(CircleShape).background((LocalKitInk.current ?: Color.White).copy(alpha = if (i == pager.currentPage) .95f else .38f)))
             }
         }
     }
@@ -273,9 +277,11 @@ private fun FolderChild(
                 AppBadge(badgeCount(app), Modifier.align(Alignment.TopEnd))
             }
             Text(app.label, Modifier.padding(top = 5.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.labelMedium.copy(color = Color.White, shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .4f), androidx.compose.ui.geometry.Offset(0f, 1f), 4f)))
+                // White labels on the dark glass carry a soft shadow; dark ones on a light card need none.
+                style = MaterialTheme.typography.labelMedium.copy(color = LocalKitInk.current ?: Color.White,
+                    shadow = if ((LocalKitInk.current ?: Color.White) == Color.White) androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .4f), androidx.compose.ui.geometry.Offset(0f, 1f), 4f) else null))
             if (app.isWork || !app.available) Text(if (app.available) app.profileLabel else "${app.profileLabel} unavailable",
-                maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall.copy(color = Color.White.copy(alpha = .7f)))
+                maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall.copy(color = (LocalKitInk.current ?: Color.White).copy(alpha = .7f)))
         }
         // The move menu has no visible handle (iOS shows none): hold the app, or, for a screen reader or a test, activate this.
         Box(Modifier.align(Alignment.TopStart).size(1.dp).clickable { menu = true }

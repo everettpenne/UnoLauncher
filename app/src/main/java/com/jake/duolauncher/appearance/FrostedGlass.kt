@@ -107,6 +107,8 @@ internal object FrostedBlur {
  */
 @Composable
 internal fun Modifier.frostedGlass(shape: Shape, tint: Color, elevated: Boolean = true, card: Boolean = true, fallback: @Composable Modifier.() -> Modifier): Modifier {
+    // A panel that holds text follows the look: a plain card under Standard (or Reduce Transparency), as every other panel is.
+    if (card && UnoAesthetic.material(GlassKind.REGULAR) == SurfaceMaterial.CARD) return cardSurface(shape, tint, elevated)
     val frosted = LocalFrostedWallpaper.current
     val image = frosted?.image ?: return fallback()
     // Hyper glass cards (see HyperGlassCards): the same blurred picture, nearly bare, with grain. A third of the tint is kept to hold the ink up.

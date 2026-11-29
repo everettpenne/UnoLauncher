@@ -1605,7 +1605,7 @@ internal fun DynamicIsland(
                 if (quickApps.isNotEmpty()) Row(Modifier.fillMaxWidth().height(QUICK_ROW_DP.dp - 6.dp).padding(bottom = 6.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                     quickApps.forEach { app ->
-                        Image(app.icon, app.label, Modifier.size(38.dp).clip(Corner.icon).clickable {
+                        Image(app.shown, app.label, Modifier.size(38.dp).clip(Corner.icon).clickable {
                             launchIslandApp(context, app.component); state.collapse()
                         }.testTag("island-quick-app"))
                     }

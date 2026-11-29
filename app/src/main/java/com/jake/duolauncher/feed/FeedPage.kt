@@ -78,15 +78,21 @@ internal fun FeedPage(
             // other glass panels use; Material's default content color is dark in the light theme.
             CompositionLocalProvider(LocalContentColor provides Ink) {
                 // Clipped to the panel's corners: the sheen was a plain rectangle, so it showed as a pale square past each rounded top corner.
-                FeedPageBody(feed, onRefresh, onOpenEntry, onAddFeed, onToggleSave, Modifier.fillMaxSize().clip(Corner.xlarge).background(GlassFinish.PanelSheen))
+                // On a plain card (the Standard look) its buttons are Android's flat ones: there is nothing behind a card to bend.
+                CompositionLocalProvider(LocalPageGlass provides panelGlassUnlessCard(LocalPageGlass.current)) {
+                    FeedPageBody(feed, onRefresh, onOpenEntry, onAddFeed, onToggleSave, Modifier.fillMaxSize().clip(Corner.xlarge).background(GlassFinish.PanelSheen))
+                }
             }
         }
         return
     }
-    Surface(modifier.fillMaxSize().testTag("feed-page"),
-        shape = Corner.xlarge, color = Glass.copy(alpha = .92f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = .5f))) {
-        FeedPageBody(feed, onRefresh, onOpenEntry, onAddFeed, onToggleSave, Modifier.fillMaxSize())
+    // No glass: the plain card every panel is without it (see Aesthetic).
+    Surface(modifier.fillMaxSize().testTag("feed-page").cardSurface(Corner.xlarge, Glass, depth = false),
+        shape = Corner.xlarge, color = Color.Transparent) {
+        // A card has nothing behind it to bend, so its buttons are flat whatever glass the page around it has.
+        CompositionLocalProvider(LocalPageGlass provides null) {
+            FeedPageBody(feed, onRefresh, onOpenEntry, onAddFeed, onToggleSave, Modifier.fillMaxSize())
+        }
     }
 }
 

@@ -139,9 +139,11 @@ private fun WidgetSlotBody(id: Int, slot: Int, controller: WidgetController, mod
         else if (style == WidgetStyle.CARD) Modifier.widgetCard(Corner.widget)
         // Hyper glass, as the feed and the App Library are drawn with Hyper Glass Cards on; the live glass until the wallpaper's picture is ready.
         else if (style == WidgetStyle.HYPER && glass != null) Modifier.hyperWidget(Corner.widget, glass.tint) {
-            liquidGlass(glass.backdrop, Corner.widget, glass.tint, kind = GlassKind.CLEAR, settings = glass.settings) }
+            liquidGlass(glass.backdrop, Corner.widget, glass.tint, kind = GlassKind.CLEAR, settings = glass.settings, fixed = true) }
         else if (glass != null) Modifier.liquidGlass(glass.backdrop, Corner.widget,
-            glass.tint, kind = GlassKind.CLEAR, settings = glass.settings) else Modifier)
+            glass.tint, kind = GlassKind.CLEAR, settings = glass.settings, fixed = true)
+        // No glass (Reduce Transparency): every tile but No tile is the card, never bare.
+        else Modifier.widgetCard(lobed?.shape ?: Corner.widget))
         .clip(lobed?.shape ?: Corner.widget)
         .onGloballyPositioned {
             windowTopLeft = it.boundsInWindow().topLeft
@@ -486,7 +488,7 @@ private fun Modifier.frostedWidget(lobed: com.jake.duolauncher.appearance.LobedS
     val dark = com.jake.duolauncher.appearance.DuoAppearanceRuntime.dark
     return frostedGlass(shape, if (dark) Color.Black.copy(alpha = .22f) else Color.White.copy(alpha = .26f), elevated = false, card = false) {
         if (lobed != null) shapedGlass(glass, lobed.shape, lobed.takeIf { it.bends }, surface = GlassFinish.tint(glass.tint.copy(alpha = GlassKind.REGULAR.tintAlpha)))
-        else liquidGlass(glass.backdrop, Corner.widget, glass.tint, kind = GlassKind.REGULAR, settings = glass.settings)
+        else liquidGlass(glass.backdrop, Corner.widget, glass.tint, kind = GlassKind.REGULAR, settings = glass.settings, fixed = true)
     }
 }
 

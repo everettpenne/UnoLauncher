@@ -497,8 +497,14 @@ class UnoNotificationListener : NotificationListenerService() {
                 PeekContent.parseWords(prefs.getString("peekBlocked", null)))
         }
         val seconds = PeekTimeouts.seconds(PeekTimeouts.parse(prefs.getString("peekTimeouts", null)), sbn.packageName)
-        val icon = appIconOf(sbn, 96)
-        val tint = AppTints.of(sbn.packageName) { icon }
+        val own = appIconOf(sbn, 96)
+        // The colour that washes the card comes from the app's own icon; the icon shown is Home's (its icon style, so a Hyper Glass Home
+        // gets Hyper Glass icons on the island too), the app's own until Home has loaded its apps.
+        val tint = AppTints.of(sbn.packageName) { own }
+        val serial = profileOf(sbn)?.first
+        val icon = com.jake.duolauncher.folders.HomeAppsBridge.apps.values.firstOrNull {
+            it.component.packageName == sbn.packageName && (if (serial == null) !it.isWork else it.userSerial == serial)
+        }?.icon ?: own
         // The notification's own buttons go on the card only where its words do: a card that is just the app's name stays just that.
         val actions = if (shown != null && prefs.getBoolean("peekActions", true)) peekActions(sbn.notification) else emptyList()
         PeekLearning.shown(this, sbn.packageName)

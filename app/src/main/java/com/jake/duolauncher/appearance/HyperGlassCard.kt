@@ -482,7 +482,10 @@ private class FrostedCardShader {
  */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
-internal fun Modifier.hyperFrostedCard(shape: Shape, image: ImageBitmap, shade: Color, elevated: Boolean, drifts: Boolean = true): Modifier {
+internal fun Modifier.hyperFrostedCard(shape: Shape, image: ImageBitmap, shade: Color, elevated: Boolean, drifts: Boolean = true,
+    /** Whether what is on the card (its words and icons) is split into colour too. Off for a panel of text: a settings page's small print
+     *  fringed red and blue was hard to read, so a panel keeps the grain, the fill and the border, and only Home's chrome splits. */
+    split: Boolean = false): Modifier {
     val root = LocalWindowInfo.current.containerSize
     var origin by remember { mutableStateOf(Offset.Zero) }
     val presence = rememberCardPresence()
@@ -497,7 +500,7 @@ internal fun Modifier.hyperFrostedCard(shape: Shape, image: ImageBitmap, shade: 
         .then(if (!elevated) Modifier else Modifier.shadow(16.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = if (dark) .26f else .10f),
             spotColor = Color.Black.copy(alpha = if (dark) .34f else .16f)))
         .hyperBorder(shape)
-        .hyperSplit()
+        .then(if (split) Modifier.hyperSplit() else Modifier)
         .onGloballyPositioned {
             origin = it.positionInRoot()
             // A widget ([drifts] false) does not run the drift's clock: it is on Home at rest, where nothing should be redrawn.
@@ -522,7 +525,8 @@ internal fun Modifier.hyperFrostedCard(shape: Shape, image: ImageBitmap, shade: 
 internal fun Modifier.hyperWidget(shape: Shape, tint: Color, fallback: @Composable Modifier.() -> Modifier): Modifier {
     val image = LocalFrostedWallpaper.current?.image
     if (image == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return fallback()
-    return hyperFrostedCard(shape, image, tint.copy(alpha = GlassKind.CLEAR.tintAlpha * HyperGlassCards.SHADE_SHARE), elevated = false, drifts = false)
+    return hyperFrostedCard(shape, image, tint.copy(alpha = GlassKind.CLEAR.tintAlpha * HyperGlassCards.SHADE_SHARE), elevated = false, drifts = false,
+        split = true)
 }
 
 /**
@@ -531,7 +535,9 @@ internal fun Modifier.hyperWidget(shape: Shape, tint: Color, fallback: @Composab
  */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
-internal fun Modifier.hyperLiveCard(backdrop: Backdrop, shape: Shape, shade: Color, depth: Boolean, exportedBackdrop: LayerBackdrop?): Modifier {
+internal fun Modifier.hyperLiveCard(backdrop: Backdrop, shape: Shape, shade: Color, depth: Boolean, exportedBackdrop: LayerBackdrop?,
+    /** See [hyperFrostedCard]'s: only Home's chrome (the dock, pills) splits what is on it; panels of text do not. */
+    split: Boolean = false): Modifier {
     val tone = rememberGlassTone()
     val presence = rememberCardPresence()
     LaunchedEffect(presence) { presence.set(true) }
@@ -541,7 +547,7 @@ internal fun Modifier.hyperLiveCard(backdrop: Backdrop, shape: Shape, shade: Col
         .then(if (!depth) Modifier else Modifier.shadow(16.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = if (dark) .26f else .10f),
             spotColor = Color.Black.copy(alpha = if (dark) .34f else .16f)))
         .hyperBorder(shape)
-        .hyperSplit()
+        .then(if (split) Modifier.hyperSplit() else Modifier)
         .drawBackdrop(
         backdrop = backdrop,
         shape = { shape },

@@ -113,7 +113,8 @@ internal val SettingsAccentText: Color @Composable get() = AccentText.readable(S
 
 /** The plate behind a group of settings rows: a calm, mostly opaque card, so rows read the same whatever wallpaper shows through the sheet. */
 internal val SettingsPlate: Color @Composable get() =
-    if (DuoAppearanceRuntime.dark) AccentText.DARK_PLATE.copy(alpha = .62f) else Color.White.copy(alpha = .62f)
+    // A settings group's plate on its panel, by the panel's material (see Aesthetic): white on a card, a pale wash on glass, faint on hyper.
+    com.jake.duolauncher.appearance.AestheticRules.plateColor(com.jake.duolauncher.appearance.UnoAesthetic.material(com.jake.duolauncher.appearance.GlassKind.REGULAR), DuoAppearanceRuntime.dark)
 
 /** One of several choices, iOS's way: the name, and a check mark at the end of the chosen one. */
 @Composable

@@ -54,7 +54,7 @@ internal fun WidgetPlacementBar(
     Column(modifier.statusBarsPadding().padding(top = 8.dp, start = 12.dp, end = 12.dp).widthIn(max = 520.dp).fillMaxWidth()
         .testTag("widget-placement-toolbar"),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).background(Glass.copy(alpha = .97f), Corner.pill).padding(horizontal = 6.dp),
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).cardSurface(Corner.pill, Glass).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             // Cancel is plain accent text, as iOS's is, so Place is the only filled control.
             Box(Modifier.heightIn(min = 48.dp).clip(Corner.pill).clickable(onClick = onCancel).padding(horizontal = 14.dp)
@@ -89,7 +89,8 @@ internal fun WidgetPlacementBar(
  */
 @Composable
 internal fun PlacementBuiltinFace(builtinId: Int?, providerLabel: String?, span: WidgetSpan) {
-    androidx.compose.runtime.CompositionLocalProvider(LocalWidgetPreview provides true, LocalWidgetStyle provides WidgetStyle.CARD) {
+    // On the tile its caller gives (the widgets sheet gives Home's, so a preview looks as the widget will); a card where none is given.
+    androidx.compose.runtime.CompositionLocalProvider(LocalWidgetPreview provides true, LocalWidgetStyle provides (LocalWidgetStyle.current ?: WidgetStyle.CARD)) {
         val unoWidget = builtinId?.let { UnoWidgets.byId(it) }
         when {
             builtinId == CLOCK_WIDGET -> ClockCard {}
@@ -118,7 +119,7 @@ internal fun PlacementBuiltinFace(builtinId: Int?, providerLabel: String?, span:
 internal fun WidgetPlacementBack(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val accent = launcherAccent().first
     Row(modifier.navigationBarsPadding().padding(bottom = 116.dp).heightIn(min = 44.dp).clip(Corner.pill)
-        .background(Glass.copy(alpha = .94f), Corner.pill).clickable(onClick = onBack)
+        .cardSurface(Corner.pill, Glass).clickable(onClick = onBack)
         .padding(start = 8.dp, end = 16.dp).semantics { role = Role.Button }.testTag("widget-placement-back"),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.ChevronLeft, null, tint = accent, modifier = Modifier.size(22.dp))

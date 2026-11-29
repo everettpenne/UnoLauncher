@@ -366,9 +366,11 @@ internal fun VisualWidgetPicker(
     Surface(Modifier.fillMaxHeight().widthIn(max = 980.dp).fillMaxWidth().alpha(if (hiddenForDrag) 0f else 1f)
         .then(if (hiddenForDrag) Modifier.clearAndSetSemantics { }.focusProperties { canFocus = false } else Modifier)
         .then(if (glass != null) Modifier.statusBarsPadding().navigationBarsPadding().padding(8.dp)
-            .liquidGlass(glass.backdrop, Corner.xlarge, glass.tint, kind = GlassKind.REGULAR, settings = glass.settings) else Modifier)
+            .liquidGlass(glass.backdrop, Corner.xlarge, glass.tint, kind = GlassKind.REGULAR, settings = glass.settings)
+            // No glass: the plain card every panel is without it (see Aesthetic).
+            else Modifier.cardSurface(androidx.compose.ui.graphics.RectangleShape, Glass, depth = false))
         .testTag("visual-widget-picker"),
-        color = if (glass != null) Color.Transparent else Glass.copy(alpha = .96f)) {
+        color = Color.Transparent) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 640.dp
         Column(Modifier.fillMaxSize().then(if (glass != null) Modifier.padding(top = 8.dp) else Modifier.statusBarsPadding().navigationBarsPadding())

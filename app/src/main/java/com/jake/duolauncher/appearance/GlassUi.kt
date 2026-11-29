@@ -112,7 +112,7 @@ internal fun GlassDialog(
     val surface = MaterialTheme.colorScheme.surface.let { base ->
         if (accent != null) androidx.compose.ui.graphics.lerp(base, accent.glass, .5f) else base
     }.copy(alpha = .62f)
-    val panelGlass = PageGlass(panelBackdrop, surface, glass.settings)
+    val panelGlass = panelGlassUnlessCard(PageGlass(panelBackdrop, surface, glass.settings))
     Dialog(onDismissRequest, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .28f))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismissRequest)

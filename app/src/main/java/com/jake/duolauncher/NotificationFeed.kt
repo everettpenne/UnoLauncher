@@ -407,7 +407,7 @@ class UnoNotificationListener : NotificationListenerService() {
         if (caller != null) {
             val n = sbn.notification; val e = n.extras
             val callType = e.getInt(Notification.EXTRA_CALL_TYPE, 0)
-            fun intent(key: String) = runCatching { e.getParcelable(key, android.app.PendingIntent::class.java) }.getOrNull()
+            fun intent(key: String) = runCatching { androidx.core.os.BundleCompat.getParcelable(e, key, android.app.PendingIntent::class.java) }.getOrNull()
             // A phone app without Android's call style still puts Answer and Decline on its notification as plain buttons.
             val titles = n.actions.orEmpty().map { it.title?.toString() }
             val answer = intent(Notification.EXTRA_ANSWER_INTENT) ?: CallLogic.answerIndex(titles)?.let { n.actions[it].actionIntent }

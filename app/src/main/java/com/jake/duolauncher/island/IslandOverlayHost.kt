@@ -198,15 +198,22 @@ internal class IslandOverlayHost(
             val configuration = androidx.compose.ui.platform.LocalConfiguration.current
             androidx.compose.runtime.LaunchedEffect(configuration) {
                 environment = buildEnvironment()
-                // Full screen, as far as an overlay can tell without reading other apps' windows: a landscape display is video or
-                // a game. (An accessibility overlay is never given system-bar insets, so the status bar's state cannot be seen;
-                // measured on the emulator: no inset events at all, and a probe window reported the bar hidden even when it showed.)
-                IslandRuntime.statusBarVisible = configuration.orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                // The island is the camera's cover, so it stays on it however the phone is turned. It used to hide in landscape, which an
+                // overlay took for a video or a game (it cannot see the status bar: an accessibility overlay is given no system-bar insets),
+                // and the camera then showed bare beside a sideways Home.
+                IslandRuntime.statusBarVisible = true
             }
             // Whether the overlay may show at all (enabled, allowed, unlocked, awake), polled; and whether it shows everywhere or on Home alone.
             var allowed by androidx.compose.runtime.remember { mutableStateOf(true) }
             var everywhere by androidx.compose.runtime.remember { mutableStateOf(true) }
             val visible = allowed && (everywhere || IslandRuntime.launcherInFront)
+            // Turned sideways, a notification is a card at the top of the screen (LandscapeNotice): over another app it needs a window of its
+            // own, since this one is the island's size. Home draws its own while it is in front. Removed a moment after the card goes, so it
+            // can slide away first.
+            val wantNotice = IslandRuntime.landscapeCard != null && !IslandRuntime.launcherInFront && visible
+            androidx.compose.runtime.LaunchedEffect(wantNotice) {
+                if (wantNotice) showNoticeWindow(statusBarPx) else { kotlinx.coroutines.delay(320); hideNoticeWindow() }
+            }
             // While the island may show over apps, its events run, even while it is hidden for a full-screen app.
             HoldIslandEvents("overlay", visible)
             var islandWideMode by androidx.compose.runtime.remember { mutableStateOf(readIslandWideMode(context)) }
@@ -419,7 +426,34 @@ internal class IslandOverlayHost(
         copy.recycle()
     }
 
+    private var noticeView: ComposeView? = null
+
+    /** The window for the sideways notification card: as big as the card, at the top centre just under the status bar, touchable only there. */
+    private fun showNoticeWindow(statusBarPx: Int) {
+        if (noticeView != null) return
+        val manager = windowManager ?: return
+        val view = ComposeView(context)
+        view.setViewTreeLifecycleOwner(this)
+        view.setViewTreeSavedStateRegistryOwner(this)
+        view.setViewTreeViewModelStoreOwner(this)
+        view.setContent { LandscapeNoticeLayer(onOpen = { sendTapAction(context, it.open) }) }
+        val params = WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            windowType, OverlayPolicy.WINDOW_FLAGS, PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            x = 0; y = statusBarPx
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
+        if (runCatching { manager.addView(view, params) }.isSuccess) noticeView = view
+    }
+
+    private fun hideNoticeWindow() {
+        val view = noticeView ?: return
+        noticeView = null
+        runCatching { windowManager?.removeView(view) }
+    }
+
     fun stop() {
+        hideNoticeWindow()
         started = false
         hud?.stop(); hud = null
         val view = composeView

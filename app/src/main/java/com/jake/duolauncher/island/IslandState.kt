@@ -324,6 +324,8 @@ internal class IslandState(
         // Remembered even when the card itself cannot be shown now (the island is open for something else, or a timer is ringing), so it is
         // still there to look at afterwards.
         rememberRecent(peek)
+        // Turned sideways, the island stays the camera's cover: the notification drops from the top of the screen as a card instead.
+        if (LandscapeNoticeRules.toTopCard(IslandRuntime.cameraOnSide, peek)) { IslandRuntime.showLandscapeCard(peek); return }
         if (expanded && peekCard == null) return
         // A ringing timer has the island until it is dealt with.
         if (IslandTools.ringing) return

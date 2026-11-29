@@ -440,6 +440,7 @@ internal fun DynamicIsland(
     // A camera on a side edge has no room beside it unless the pill widens, so live content asks for some.
     val cameraOnSide = environment.cutout?.let {
         IslandGeometry.sideOf(it, environment.screenWidth, environment.screenHeight) != IslandSide.TOP } == true
+    SideEffect { IslandRuntime.cameraOnSide = cameraOnSide; if (!cameraOnSide && IslandRuntime.landscapeCard != null) IslandRuntime.dismissLandscapeCard() }
     val eventTargetDp = if (flashActive) IslandGeometry.eventExtraWidthDp((state.flashTitle ?: "").length, sizeScale, configuration.fontScale)
         else if (cameraOnSide && liveKinds.isNotEmpty()) 60f else 0f
     val eventWidthState = motion.eventWidthDp.asState()
@@ -538,7 +539,8 @@ internal fun DynamicIsland(
         openGlassSolid?.let { androidx.compose.ui.graphics.Brush.verticalGradient(*IslandGlow.glassStops(it, artTint), startY = 0f, endY = openFrame.height) }
     }
     val glassOpenness: () -> Float = remember(progressState) { { ((progressState.value - .06f) / .3f).coerceIn(0f, 1f) } }
-    val capsulesWanted = !(state.expanded || state.peeked || pulling || flashActive || IslandTools.ringing) && nearlyShut
+    // No capsules beside a pill turned on its side (a camera on a side edge): what is live pulls the pill out sideways instead.
+    val capsulesWanted = !(state.expanded || state.peeked || pulling || flashActive || IslandTools.ringing) && nearlyShut && !cameraOnSide
     val capsulePlan = if (capsulesWanted) IslandBubbles.layout(liveKinds) else emptyList()
     val capsuleMinDp = restTarget.height / d
     // The edges the island would have with its shipped width (and, showing an app, its wider one) and any hand adjustment.
@@ -810,7 +812,9 @@ internal fun DynamicIsland(
     val islandTouch = remember { MutableInteractionSource() }
     val islandPressed by islandTouch.collectIsPressedAsState()
     val windowTall = morphing || islandPressed || state.expanded || state.peeked || state.holdingOpen || peekShown != null
-    val windowRect: PxRect? = if (anchoredToWindow && openFrame.side == IslandSide.TOP) {
+    // Turned sideways too: a window sized to the island and moved with it lagged the morph, and cut the open panel's round corners off
+    // square. A fixed window from the screen's corner, as at the top, keeps the whole body inside it.
+    val windowRect: PxRect? = if (anchoredToWindow) {
         // The biggest the island gets, in both directions: worked out once for the environment, not on every animation frame.
         // Sized for the island at its most overshot (a bounce carries it past the panel), so a bounce is never clipped by the window.
         val open = remember(environment, d, sizeScale, actionsTrimDp) { IslandGeometry.frame(environment, d, IslandGeometry.MAX_OVERSHOOT, sizeScale,
@@ -1415,7 +1419,9 @@ internal fun DynamicIsland(
                     // battery glyph right of the camera left the resting pill lopsided. Plugging in still flashes "Charging N%". The battery
                     // level itself is the status bar's (or the rail's).
                 }
-                CollapsedFace(frameState, d, collapsedAlpha, animationsOn, leading, trailing)
+                // Turned on its side at a camera on a side edge, the resting pill is the camera's cover and nothing more: it has no room to read across.
+                // Once it pulls out sideways for something live, its face is drawn beside the camera as before.
+                if (!(cameraOnSide && eventTargetDp <= 0f)) CollapsedFace(frameState, d, collapsedAlpha, animationsOn, leading, trailing)
             }
             // A new notification as a card: icon, who or what, and the text if the level allows. Tap opens it; swipe up or wait to dismiss.
             peekShown?.let { peek ->

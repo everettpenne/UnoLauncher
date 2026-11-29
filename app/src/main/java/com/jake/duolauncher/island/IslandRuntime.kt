@@ -59,6 +59,16 @@ internal object IslandRuntime {
     /** The everywhere island is off screen over an app the person chose to hide it over (HideOverApps), as the overlay last decided. */
     @Volatile var hiddenOverApp = false
 
+    /** The camera is on a side edge (the phone turned sideways), as the island last measured: notifications then go to [landscapeCard]. */
+    var cameraOnSide by mutableStateOf(false)
+    /** The notification card at the top of a sideways screen (see LandscapeNotice), and a key bumped by each new one so its timer restarts. */
+    var landscapeCard by mutableStateOf<PeekNotification?>(null)
+        private set
+    var landscapeCardKey by mutableIntStateOf(0)
+        private set
+    fun showLandscapeCard(peek: PeekNotification) { landscapeCard = peek; landscapeCardKey++ }
+    fun dismissLandscapeCard() { landscapeCard = null }
+
     fun updateOverlay(active: Boolean) {
         overlayActive = active
         if (!active) { state.collapse(); state.dismissFlash(); overlayAboveStatusBar = false }

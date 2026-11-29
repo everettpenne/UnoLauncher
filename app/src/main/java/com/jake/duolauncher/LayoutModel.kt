@@ -148,9 +148,33 @@ fun upgradePreset(preset: LayoutPreset, schema: Int, expanded: Boolean): LayoutP
 }
 
 fun homeGeometry(width: Float, height: Float, preset: LayoutPreset, labels: Boolean, statusHeight: Float = 0f, labelHeight: Float = 20f, inLibrary: Boolean = false, homeBottomSpace: Float = 44f): HomeGeometry {
-    val p = preset.sanitized()
     val expanded = width >= 650f
-    val homeWidth = if (expanded) minOf(460f, width * 0.56f) else width
+    val wideWidth = minOf(460f, width * 0.56f)
+    val first = homeGeometryAt(if (expanded) wideWidth else width, expanded, height, preset, labels, statusHeight, labelHeight, inLibrary, homeBottomSpace)
+    // A phone turned sideways is wide but short: the grid sized for a foldable's inner screen ran its app rows off the bottom, so Home showed its
+    // widgets and none of its apps. The grid is narrowed until every row fits, keeping its proportions (a 2 x 2 widget square, icons and
+    // names in each row), so it shrinks as a whole rather than squashing; the dock stays on the right.
+    // Only sideways (wider than tall): a tall phone keeps its grid and scrolls in a window too short for it, as before.
+    if (width <= height || fits(first, height, homeBottomSpace)) return first
+    // The narrowest grid is the one the layout allows at all (192 dp of grid beside the dock); a window too short even for that scrolls.
+    val narrowest = 192f + preset.sanitized().dockWidth + 44f
+    var lo = narrowest; var hi = maxOf(narrowest, first.homeWidth)
+    if (!fits(homeGeometryAt(lo, expanded, height, preset, labels, statusHeight, labelHeight, inLibrary, homeBottomSpace), height, homeBottomSpace))
+        return homeGeometryAt(lo, expanded, height, preset, labels, statusHeight, labelHeight, inLibrary, homeBottomSpace)
+    repeat(24) {
+        val mid = (lo + hi) / 2f
+        if (fits(homeGeometryAt(mid, expanded, height, preset, labels, statusHeight, labelHeight, inLibrary, homeBottomSpace), height, homeBottomSpace)) lo = mid else hi = mid
+    }
+    return homeGeometryAt(lo, expanded, height, preset, labels, statusHeight, labelHeight, inLibrary, homeBottomSpace)
+}
+
+/** Whether every row of [g] (the widget band and the app rows) fits above Home's bottom controls on a screen [height] tall. */
+internal fun fits(g: HomeGeometry, height: Float, homeBottomSpace: Float): Boolean =
+    g.contentTop + 2f * g.rowHeight + (GRID_ROWS - 2) * g.rowHeight <= height - homeBottomSpace
+
+private fun homeGeometryAt(homeWidth: Float, expanded: Boolean, height: Float, preset: LayoutPreset, labels: Boolean, statusHeight: Float,
+    labelHeight: Float, inLibrary: Boolean, homeBottomSpace: Float): HomeGeometry {
+    val p = preset.sanitized()
     val gridWidth = (homeWidth - p.dockWidth - 44f).coerceAtLeast(192f)
     val cellWidth = gridWidth / 4f
     // A widget is its columns less the gap between widgets, and its height runs from the top of the icons in its first row to the bottom of the
@@ -179,7 +203,8 @@ fun homeGeometry(width: Float, height: Float, preset: LayoutPreset, labels: Bool
     val topLimit = maxOf(8f, statusHeight)
     val bottomReserve = if (inLibrary) 12f else 124f
     // Outer dock edges span the first through third icon images, excluding the last label.
-    val desiredHeight = if (p.dockAlignToGrid) 2f * row + box else 256f
+    // Never shorter than four whole touch targets: aligned to a grid shrunk for a sideways phone, it clipped its last app.
+    val desiredHeight = maxOf(if (p.dockAlignToGrid) 2f * row + box else 256f, 4f * 48f + 16f)
     val dockHeight = minOf(desiredHeight, (height - topLimit - bottomReserve).coerceAtLeast(76f))
     val dockRowHeight = ((dockHeight - 16f) / 4f).coerceAtLeast(48f)
     // Use the home position as the anchor, so removing library buttons does not

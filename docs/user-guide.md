@@ -91,6 +91,12 @@ adb shell settings put global heads_up_notifications_enabled 1
 
 While Android's pop-ups are off for every app, the Pop-ups group says so and shows that command.
 
+## Turned sideways
+
+- **Home** keeps the dock on the right, whichever Home layout you use, with the status column above it. The grid shrinks as a whole to fit the short screen, so every app and widget stays on it.
+- **The island** stays on the camera however the phone is turned: it is the camera's cover. On its side it is the same pill turned with the phone, and nothing is written in it. Something live pulls it out sideways from the edge, and a tap pulls it out into the open island beside the camera.
+- **Notifications** drop from the top of the screen as a card in the launcher's look (Appearance › Look), on Home and over other apps, instead of opening the island. Tap the card to open the notification, or swipe it up to put it away; it also goes by itself. The rules that decide which notifications drop down are the same as upright (People Only, quieted apps, apps that pop up themselves).
+
 ## Optional shade gestures
 
 On Home, swipe down from the left 70% to open Notifications or from the right 30% to open Android's Quick Settings (choose "Android mode" in Gestures & feel; otherwise the right side opens Uno's control panel). This is off until you turn it on: Android only lets a launcher open those panels through an accessibility service. The first swipe explains exactly what the service can and can't do and offers **Open settings** or **No thanks**. **No thanks** is remembered, and the swipe then does nothing; pressing outside the prompt only hides it for now. You can enable the gestures later from **Backup & about → Help & setup**, and turn them off any time in Android Settings → Accessibility. The service only requests the system panel actions; it can't read your screen or see other apps.

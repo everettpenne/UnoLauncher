@@ -203,6 +203,9 @@ internal object IslandGeometry {
      */
     fun holeFor(rects: List<PxRect>, pathBounds: PxRect?, screenWidth: Float, screenHeight: Float): PxRect? =
         pickCutout(rects, screenWidth, screenHeight)?.let { refine(it, pathBounds) }
+            // Turned sideways, a hole's bounding rectangle can be a square running from the corner (a hole near a corner), too big to pass for
+            // a camera, when the hole itself is small: then the hole's own outline is the camera.
+            ?: pathBounds?.let { pickCutout(listOf(it), screenWidth, screenHeight) }
 
     /** The visible hole inside the cutout's bounding [rect]. Android reports the bounding
      * rectangle, which on many phones is much taller than the hole (often starting at y = 0);
@@ -362,20 +365,34 @@ internal object IslandGeometry {
     private fun sideFrame(env: IslandEnvironment, cutout: PxRect, side: IslandSide, d: Float, p: Float, height: Float,
         extraBodyDp: Float, extraWidthDp: Float): IslandFrame {
         val size = LEGACY_SIZE
+        // At rest it is the portrait pill turned with the phone: the island is the camera's cover, so it keeps its place and its shape on the
+        // glass. Across, the camera and a fine ring (as the portrait pill's height); along the edge, the island's physical width (REST_WIDTH_MM,
+        // nominal dp: 160 to the inch). Nothing is written in it: there is no room to read across a pill turned on its side.
+        val restRing = mix(PUNCH_REST_RING_DP * d, MAX_REST_RING_DP * d, height)
+        val restThick = cutout.width + 2f * restRing
+        val restLength = max(cutout.height + 2f * restRing, REST_WIDTH_MM / 25.4f * 160f * d)
+        // With something to show (a live activity, an event) it pulls out sideways from the edge into a capsule with room beside the camera, as
+        // the open panel does. The pull is eased in with the extra, so it does not jump when the animation starts.
         val ring = mix(MIN_RING_DP * d, 10f * d, height)
-        val collapsedHeight = cutout.height + 2f * ring
-        // The pill reaches from the screen edge (or just past the hole's outer side) to just past its inner side.
         val outerEdge = if (side == IslandSide.LEFT) max(0f, cutout.left - ring) else min(env.screenWidth, cutout.right + ring)
         val innerEdge = if (side == IslandSide.LEFT) cutout.right + ring else cutout.left - ring
-        // An event widens it inward; the extra is eased in so it does not jump when the animation starts.
-        val inward = (extraWidthDp + mix(44f, 80f, size) * min(1f, extraWidthDp / 24f)) * d
-        val collapsedWidth = abs(innerEdge - outerEdge) + inward
+        val pull = min(1f, extraWidthDp / 24f).coerceAtLeast(0f)
+        val inward = (extraWidthDp + mix(44f, 80f, size) * pull) * d
+        val pullWidth = abs(innerEdge - outerEdge) + inward
+        val pullHeight = cutout.height + 2f * ring
+        val restLeft = cutout.centerX - restThick / 2f
+        val pullLeft = if (side == IslandSide.LEFT) outerEdge else outerEdge - pullWidth
+        val collapsedWidth = mix(restThick, pullWidth, pull)
+        val collapsedHeight = mix(restLength, pullHeight, pull)
+        val collapsedLeft = mix(restLeft, pullLeft, pull)
+        // Open, it is a panel pulled out from the edge, centred on the camera.
         val dockClearance = env.dockWidthPx + 16f * d
         val expandedWidth = min(expandedWidthDp(env.screenWidth / d) * d, max(collapsedWidth, env.screenWidth - 2f * dockClearance))
         val expandedHeight = max(collapsedHeight, (mix(96f, 128f, size) + extraBodyDp + 24f) * d)
+        val expandedLeft = if (side == IslandSide.LEFT) outerEdge else outerEdge - expandedWidth
         val width = collapsedWidth + (expandedWidth - collapsedWidth) * p
         val height = collapsedHeight + (expandedHeight - collapsedHeight) * p
-        val left = if (side == IslandSide.LEFT) outerEdge else outerEdge - width
+        val left = collapsedLeft + (expandedLeft - collapsedLeft) * p
         var top = cutout.centerY - height / 2f
         if (env.screenHeight > 0f) top = top.coerceIn(0f, max(0f, env.screenHeight - height))
         val clampedLeft = left.coerceIn(0f, max(0f, env.screenWidth - width))

@@ -1208,6 +1208,11 @@ internal fun LauncherScreen(
                     onCustomize = { island.collapse(); customizationPage = CustomizationPage.OVERVIEW; sheet = "settings" })
                 // Charging and low battery flash through the island from its system events (BatteryMoments), on Home and over apps alike.
             }
+            // Turned sideways, notifications drop from the top as a card in Home's look instead of opening the island (LandscapeNotice). Home
+            // draws it while it is in front, the island's overlay over other apps.
+            if (appearance.island) CompositionLocalProvider(LocalPageGlass provides controlGlass) {
+                com.jake.duolauncher.island.LandscapeNoticeLayer(onOpen = { com.jake.duolauncher.island.sendTapAction(launcherActivity, it.open) })
+            }
             if (sheet.isNotEmpty() && sheet != "widgets") {
                 val activeCustomizationPage = if (sheet == "settings:wallpaper") CustomizationPage.APPEARANCE else customizationPage
                 GlassModalSheet(controlGlass, onDismissRequest = {

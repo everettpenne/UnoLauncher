@@ -185,6 +185,19 @@ class MainActivity : ComponentActivity() {
             // pill flash — and neither while a card is already down or the shade just presented it.
             val app = model.state.value.apps.firstOrNull { it.packageName == peek.packageName }
             runOnUiThread {
+                val surface = IslandEventArbiter.notificationSurface(
+                    hasTitleOrText = peek.title != null || peek.text != null,
+                    cardAlreadyDown = island.peekCard != null,
+                    shadeOpenedAtMs = IslandRuntime.shadeOpenedAtMs,
+                    nowMs = System.currentTimeMillis(),
+                    homeCovered = IslandRuntime.homeCovered,
+                )
+                // Turned sideways, the island stays the camera's cover: a notification, whatever it shows (the app's name alone too), is the
+                // card that drops from the top of the screen (LandscapeNotice).
+                if (surface != IslandEventArbiter.NotificationSurface.NONE &&
+                    com.jake.duolauncher.island.LandscapeNoticeRules.toTopCard(IslandRuntime.cameraOnSide, peek)) {
+                    island.rememberRecent(peek); IslandRuntime.showLandscapeCard(peek); return@runOnUiThread
+                }
                 when (IslandEventArbiter.notificationSurface(
                     hasTitleOrText = peek.title != null || peek.text != null,
                     cardAlreadyDown = island.peekCard != null,

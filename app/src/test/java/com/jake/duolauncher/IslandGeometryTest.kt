@@ -407,4 +407,24 @@ class IslandGeometryTest {
         // Unless told otherwise the two move together, as before.
         assertEquals(IslandGeometry.frame(e, 2f, .6f), IslandGeometry.frame(e, 2f, .6f, heightProgress = .6f))
     }
+
+    @Test fun sidewaysAHoleWhoseBoundingSquareIsTooBigIsFoundFromItsOutline() {
+        // A hole near a corner, turned sideways: Android reports a 408 px square from the corner; the hole itself is 264 px across.
+        val square = PxRect(0f, landscapeH - 408f, 408f, landscapeH)
+        val hole = PxRect(117f, landscapeH - 381f, 381f, landscapeH - 117f)
+        assertEquals(hole, IslandGeometry.holeFor(listOf(square), hole, landscapeW, landscapeH))
+        assertEquals(IslandSide.LEFT, IslandGeometry.sideOf(hole, landscapeW, landscapeH))
+    }
+
+    @Test fun atRestOnASideEdgeTheIslandIsTheUprightPillTurnedWithThePhone() {
+        val cutout = PxRect(0f, 472f, 136f, 608f)
+        val rest = IslandGeometry.frame(sideEnv(cutout), 2.6f, 0f)
+        // As long along the edge as the portrait pill is wide (16 mm), and only the camera and a fine ring across.
+        assertEquals(16f / 25.4f * 160f * 2.6f, rest.height, 1f)
+        assertTrue(rest.width < cutout.width + 2f * 6f * 2.6f + 1f)
+        // Something live pulls it out sideways from the edge, wider than it is across at rest.
+        val live = IslandGeometry.frame(sideEnv(cutout), 2.6f, 0f, extraWidthDp = 60f)
+        assertTrue(live.width > rest.width * 1.5f); assertEquals(0f, live.left, .5f)
+    }
 }
+

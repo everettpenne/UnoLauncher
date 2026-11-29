@@ -213,14 +213,16 @@ internal fun iconStyleName(style: IconStyle): String = when (style) {
 /** A hyper glass look's name: the picture, then what it is on. */
 internal fun hyperLookName(style: IconStyle): String = when (style) {
     IconStyle.HYPER_LIGHT -> "Black on White"; IconStyle.HYPER_ACCENT -> "White on Accent"; IconStyle.HYPER_COLOR -> "App Colors on Black"
-    IconStyle.HYPER_CLEAR -> "White on Clear"; IconStyle.HYPER_CLEAR_COLOR -> "App Colors on Clear"; else -> "White on Black"
+    IconStyle.HYPER_CLEAR -> "White on Clear"; IconStyle.HYPER_CLEAR_COLOR -> "App Colors on Clear"; IconStyle.HYPER_LIGHT_COLOR -> "App Colors on White"
+    else -> "White on Black"
 }
 
 /** The two icon menus: styles (the hyper glass looks as one entry), and the looks. Pure, so it is unit-tested. */
 internal object IconStyleMenu {
     val styles = listOf(IconStyle.ORIGINAL, IconStyle.THEMED, IconStyle.TINTED, IconStyle.DARK, IconStyle.AUTOMATIC, IconStyle.HYPER)
     /** The app's own colours first: they are what is most often looked for. */
-    val looks = listOf(IconStyle.HYPER_COLOR, IconStyle.HYPER_CLEAR_COLOR, IconStyle.HYPER_CLEAR, IconStyle.HYPER, IconStyle.HYPER_LIGHT, IconStyle.HYPER_ACCENT)
+    val looks = listOf(IconStyle.HYPER_COLOR, IconStyle.HYPER_LIGHT_COLOR, IconStyle.HYPER_CLEAR_COLOR, IconStyle.HYPER_CLEAR, IconStyle.HYPER, IconStyle.HYPER_LIGHT,
+        IconStyle.HYPER_ACCENT)
     /** Which entry of [styles] stands for [style]. */
     fun styleOf(style: IconStyle): IconStyle = if (style.hyper) IconStyle.HYPER else style
     /** What choosing [picked] from the style menu sets: Hyper Glass keeps the look already [current], and otherwise starts in app colours. */

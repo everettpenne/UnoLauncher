@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -208,12 +210,16 @@ class LauncherModel(application: Application) : AndroidViewModel(application) {
                         val serial = userManager.getSerialNumberForUser(profile)
                         val descriptor = profiles.first { it.userSerial == serial }
                         val activityList = if (descriptor.available) runCatching { launcherApps.getActivityList(null, profile) }.getOrNull() else null
-                        if (activityList == null) emptyList() else activityList.also { authoritativeProfiles += serial }.mapNotNull { info ->
-                            if (info.componentName.packageName == application.packageName) return@mapNotNull null
-                            val component = info.componentName
-                            val id = profileAppId(component.flattenToString(), serial, personalSerial)
-                            val label = info.label.toString()
-                            iconCache[id]?.takeIf { it.label == label && it.available } ?: run {
+                        if (activityList == null) emptyList() else {
+                            authoritativeProfiles += serial
+                            // Gathered in order here (icon packs and the cache are not for several threads at once); new hyper glass icons
+                            // are then drawn side by side, one per core, since each takes a moment and there are dozens.
+                            val wanted = activityList.mapNotNull { info ->
+                                if (info.componentName.packageName == application.packageName) return@mapNotNull null
+                                val component = info.componentName
+                                val id = profileAppId(component.flattenToString(), serial, personalSerial)
+                                val label = info.label.toString()
+                                iconCache[id]?.takeIf { it.label == label && it.available }?.let { return@mapNotNull { it } }
                                 // A pack's icon is used as drawn (with the work badge added); the icon style applies to apps it does not cover.
                                 val packIcon = iconPack?.drawableFor(component)?.let { packed ->
                                     runCatching { application.packageManager.getUserBadgedIcon(packed, profile) }.getOrDefault(packed) }
@@ -221,11 +227,18 @@ class LauncherModel(application: Application) : AndroidViewModel(application) {
                                 val description = runCatching {
                                     info.applicationInfo.loadDescription(application.packageManager)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
                                 }.getOrNull()
-                                AppEntry(id, label, launcherIcon(icon, if (packIcon != null) IconStyle.ORIGINAL else iconStyle, themedDark, themedAccent, lit = iconLighting && packIcon == null,
-                                    // An icon pack's icons are drawn in their own outlines and are left in them.
-                                    shape = if (packIcon != null) null else iconShape.forApp(id)), component, profile, serial, descriptor.label,
-                                    descriptor.isWork, available = true, description = description).also { iconCache[id] = it }
+                                val make: () -> AppEntry = {
+                                    AppEntry(id, label, launcherIcon(icon, if (packIcon != null) IconStyle.ORIGINAL else iconStyle, themedDark, themedAccent, lit = iconLighting && packIcon == null,
+                                        // An icon pack's icons are drawn in their own outlines and are left in them.
+                                        shape = if (packIcon != null) null else iconShape.forApp(id)), component, profile, serial, descriptor.label,
+                                        descriptor.isWork, available = true, description = description)
+                                }
+                                make
                             }
+                            // Only hyper glass is drawn side by side; every other style is quick and keeps its one-at-a-time drawing.
+                            (if (iconStyle.hyper && iconPack == null) kotlinx.coroutines.coroutineScope {
+                                wanted.map { make -> async(kotlinx.coroutines.Dispatchers.Default) { make() } }.awaitAll()
+                            } else wanted.map { it() }).onEach { iconCache[it.id] = it }
                         }
                     }
                     val liveIds = live.mapTo(mutableSetOf(), AppEntry::id)
@@ -805,7 +818,7 @@ private fun launcherIcon(drawable: Drawable, style: IconStyle = IconStyle.ORIGIN
 private fun hyperGlassIcon(drawable: Drawable, style: IconStyle, accent: WallpaperAccent?, shape: AppIconShape?): Bitmap {
     val glass = com.jake.duolauncher.appearance.HyperGlass
     val card = when (style) {
-        IconStyle.HYPER_LIGHT -> 0xFFFFFFFF.toInt()
+        IconStyle.HYPER_LIGHT, IconStyle.HYPER_LIGHT_COLOR -> 0xFFFFFFFF.toInt()
         // The launcher's accent: the wallpaper's when "Color from wallpaper" is on, otherwise Uno's orange.
         IconStyle.HYPER_ACCENT -> (accent?.accent ?: com.jake.duolauncher.panel.IosOrange).toArgb()
         // No card: the glass's own faint tint, and see-through. On Home the wallpaper behind it is drawn live (HyperGlassHome).
@@ -813,20 +826,23 @@ private fun hyperGlassIcon(drawable: Drawable, style: IconStyle, accent: Wallpap
         else -> 0xFF000000.toInt()
     }
     val mono = when (style) {
-        IconStyle.HYPER_COLOR, IconStyle.HYPER_CLEAR_COLOR -> null
+        IconStyle.HYPER_COLOR, IconStyle.HYPER_CLEAR_COLOR, IconStyle.HYPER_LIGHT_COLOR -> null
         IconStyle.HYPER_LIGHT -> 0xFF111114.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
     val size = com.jake.duolauncher.appearance.HyperGlassHome.ICON_PX
+    // Made at twice the size and shrunk with filtering: the folded edge squeezes the picture, and one sample a pixel showed it as stair-steps.
+    val big = size * 2
     val textures = com.jake.duolauncher.appearance.HyperGlassTextures(
-        com.jake.duolauncher.appearance.HyperGlassTextures.unplated(drawable, size, mono, com.jake.duolauncher.appearance.HyperGlassShapes.fit(shape)))
-    val field = com.jake.duolauncher.appearance.HyperGlassShapes.of(shape, size, size * Corner.ICON_FRACTION).field
+        com.jake.duolauncher.appearance.HyperGlassTextures.unplated(drawable, big, mono, com.jake.duolauncher.appearance.HyperGlassShapes.fit(shape)))
+    val field = com.jake.duolauncher.appearance.HyperGlassShapes.of(shape, big, big * Corner.ICON_FRACTION).field
     val pixels = glass.render(textures.texture, textures.frost, field, glass.REST, card)
     // The sums give premultiplied colour, which is what a bitmap keeps.
     val buffer = java.nio.ByteBuffer.allocate(pixels.size * 4)
     for (c in pixels) { buffer.put((c shr 16).toByte()); buffer.put((c shr 8).toByte()); buffer.put(c.toByte()); buffer.put((c ushr 24).toByte()) }
     buffer.rewind()
-    return Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).also { it.copyPixelsFromBuffer(buffer) }
+    val made = Bitmap.createBitmap(big, big, Bitmap.Config.ARGB_8888).also { it.copyPixelsFromBuffer(buffer) }
+    return Bitmap.createScaledBitmap(made, size, size, true).also { if (it !== made) made.recycle() }
 }
 
 /** Themed icons, painted as liquid glass. The icon is a translucent tinted tile (lighter at the top, so the

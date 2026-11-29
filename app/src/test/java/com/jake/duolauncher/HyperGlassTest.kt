@@ -50,12 +50,12 @@ class HyperGlassTest {
         for ((x, y) in listOf(60 to 1, 1 to 60, n - 2 to 60, 60 to n - 2)) assertEquals("side $x,$y", 255, a(px[y * n + x]))
     }
 
-    @Test fun theTopEdgeCarriesAWhiteLineAtEightyPercentAndTheBottomDoesNot() {
-        // On black with nothing in the picture, so the line is all there is: 80 % white, plus the little the rim's blue adds under it.
+    @Test fun theTopEdgeCarriesANearlyWhiteLineAndTheBottomDoesNot() {
+        // On black with nothing in the picture, so the line is all there is: 95 % white, plus the little the rim's blue adds under it.
         val empty = HyperGlass.Texture(n, n, IntArray(n * n))
         val px = HyperGlass.render(empty, HyperGlass.frost(empty), radius, HyperGlass.REST, black)
         val top = px[0 * n + 60]
-        assertTrue("top line red ${r(top)}", r(top) in 195..235)
+        assertTrue("top line red ${r(top)}", r(top) in 230..255)
         assertTrue(g(top) >= 200 && b(top) >= 215)
         // Gone two pixels further in, and never on the bottom edge, which has the blue rim instead.
         assertTrue(r(px[3 * n + 60]) < 120)
@@ -77,14 +77,15 @@ class HyperGlassTest {
     }
 
     @Test fun theEdgeIsFrostedAndTheBackgroundShowsThroughThePicture() {
-        // The frosted copy: 8 px stripes under a 20 px blur are an even grey, with nothing left of the stripes.
+        // The frosted copy: 8 px stripes under the blur (about 8 px across at this size) are softened to a grey that only ripples.
         val row = (10 until frost.width - 10).map { frost.pixels[(frost.height / 2) * frost.width + it] ushr 24 }
-        assertTrue("the frost is even (${row.min()}..${row.max()})", row.max() - row.min() < 12 && row.min() in 100..155)
-        // On the icon: a white stripe is full white in the middle and well on its way to that grey 4 px from the edge. The rim's blue
-        // light alone would take it no lower than 240.
+        assertTrue("the frost is soft (${row.min()}..${row.max()})", row.max() - row.min() < 128 && row.average() in 100.0..155.0)
+        // On the icon: a white stripe is full white in the middle; 4 px from the edge it is the blurred copy cut sharp again, so it is
+        // crisp there too (all picture or none), not a grey smear.
         val px = icon(0f)
         assertEquals(255, g(px[60 * n + 66]))
-        assertTrue("pooled at the edge: ${g(px[60 * n + 4])}", g(px[60 * n + 4]) in 30..215)
+        val pooled = g(px[60 * n + 4])
+        assertTrue("pooled crisply at the edge: $pooled", pooled <= 60 || pooled >= 200)
         // The gaps between the stripes are the background: black, white, or any colour given.
         // (Faintly blue, not bare: stripes this fine are all edge, and the haze gathers at a picture's edges.)
         assertTrue(g(icon(0f, black)[60 * n + 59 - 59 % 16 + 12]) < 60)

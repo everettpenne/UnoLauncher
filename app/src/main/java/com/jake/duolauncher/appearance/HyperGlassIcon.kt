@@ -63,14 +63,17 @@ import kotlin.math.sqrt
  * the icon has (the launcher's squircle or any of Material's shapes):
  *
  *  1. the card, one flat colour (black, white, the accent), or none at all ([clear]), when the wallpaper shows through;
- *  2. the glass body: the icon's picture is a texture the shader reads, so it can be bent. The bend comes from the icon's own edge and
- *     nowhere else: the glass is thick at its rim, and within that rim each point looks inwards, straight across the edge, by an amount
- *     that falls away from the refraction strength at the edge to nothing where the rim ends. So the
- *     middle of the picture is untouched and the rim shows the picture from further in, pooled into soft round shapes (a blurred copy
- *     of the picture, drawn hard again). Where the edge turns, at a corner or between two lobes, the looks converge, which is what
- *     gathers the picture into the corners;
- *  3. light: a blue haze where those soft shapes spread past the picture, a narrow blue light inside the rim, and a 1.5 px white line
- *     on the edge, 80 % along the top and fainter all round.
+ *  2. the glass body, cut like a crystal: the icon's picture is a texture the shader reads, so it can be bent. The bend comes from the
+ *     icon's own edge and nowhere else: the glass is thick at its rim, and within that rim each point looks inwards across the edge, by an
+ *     amount that rises from nothing where the rim ends to the full strength at the edge, steeply enough that the outermost part folds
+ *     over and shows a squeezed mirror of the picture. The edge's direction comes from a softened outline, so the bend turns smoothly
+ *     round corners and gathers the picture there instead of creasing. Towards the edge the picture gives way to its blurred copy cut
+ *     sharp again, which rounds what is pulled out into pools with crisp edges. The middle of the picture is untouched;
+ *  3. light: the blue split off by the bevel (the picture bent a little more and less, tinted where it lands past the picture), a narrow
+ *     blue light inside the rim, and a 1.5 px white line on the edge, nearly full along the top and a little over half all round.
+ *
+ * White on black and black on white are the same glass with the picture and card swapped; the blue and the white line are light,
+ * so they stay as they are in both.
  *
  * The edge is known through a [Field]: for every pixel, how far inside the outline it is and which way the nearest edge faces. It is
  * worked out once for a shape and size (exactly for the squircle, measured from the outline for the others) and given to the shader as
@@ -79,24 +82,36 @@ import kotlin.math.sqrt
  */
 internal object HyperGlass {
     /** How far into the icon its very edge looks, at rest and at the height of a press, as a share of the icon's width. */
-    const val REST = .38f
-    const val PRESSED = .55f
+    const val REST = .32f
+    const val PRESSED = .45f
     const val PRESS_MS = 300
     /** The white line on the top edge: its width in pixels and its opacity. */
     const val HIGHLIGHT_PX = 1.5f
-    const val HIGHLIGHT_ALPHA = .8f
-    /** The blur of the picture's soft copy, in pixels of the icon. */
-    const val FROST_BLUR_PX = 20f
-    /** The blurred copy is made at a quarter of the size: a 20 px blur has no detail finer than that. */
-    const val FROST_SCALE = 4
+    const val HIGHLIGHT_ALPHA = .95f
+    /** The blur of the picture's soft copy, as a share of the icon's width (about twice its Gaussian's spread). */
+    const val FROST_BLUR = .07f
+    /** The blurred copy is made at half the size: a blur that wide has no detail finer than that. */
+    const val FROST_SCALE = 2
     /** The blue light inside the rim: how far in it reaches (a share of the half-width), its strength and its colour. */
-    const val RIM_REACH = .07f
-    const val RIM_ALPHA = .6f
+    const val RIM_REACH = .08f
+    const val RIM_ALPHA = .55f
     /** The white line's opacity round the rest of the edge (the top has [HIGHLIGHT_ALPHA]). */
-    const val LINE_ROUND = .35f
+    const val LINE_ROUND = .55f
     val rimBlue = floatArrayOf(.24f, .44f, 1f)
     /** The thick edge of the glass: how far in it reaches, as a share of the shape's depth (the furthest any point is from its edge). */
     const val EDGE_REACH = .42f
+    /** How the bend rises towards the edge: none where the thick edge ends, all of it at the edge, as t to this power. Strong enough that the
+     *  outermost part folds over, showing a squeezed mirror of the picture, as a crystal's bevel does. */
+    const val BEND_POWER = 1.5f
+    /** How smoothly the edge's direction turns, as a share of the icon's width: the bend follows a softened outline, so it rounds corners
+     *  and the places two edges meet instead of creasing there. */
+    const val DIRECTION_SMOOTHING = .07f
+    /** Towards the edge the picture gives way to its blurred copy cut sharp again, which rounds what the bend pulls out into pools: how fast
+     *  (a multiple of the bend's reach) and how sharp the cut is (half its width, in the blurred copy's opacity). */
+    const val POOL_RAMP = 1.6f
+    const val POOL_BAND = .06f
+    /** The light split by the bevel: the blue is bent this share more and less than the rest, and shows where it lands past the picture. */
+    const val DISPERSION = .20f
     /** How far outside the outline the field still knows its distance, in pixels (for the soft edge), and how it is packed in a texture. */
     const val FIELD_MARGIN = 4f
     /** How much of the icon a vector glyph fills. */
@@ -130,6 +145,14 @@ uniform float2 wallpaperOrigin;
 uniform float2 wallpaperScale;
 layout(color) uniform half4 background;
 
+// The picture at uv (0..1 across the icon): sharp, giving way by [pool] to its blurred copy cut sharp again.
+half4 look(float2 uv, float pool) {
+    half4 sharp = iconTexture.eval(uv * textureSize);
+    half4 soft = frostTexture.eval(uv * textureSize);
+    half4 pooled = soft * (smoothstep(0.44, 0.56, soft.a) / max(soft.a, 0.001));
+    return mix(sharp, pooled, pool);
+}
+
 half4 main(float2 coord) {
     // The shape's field: how far inside the outline this pixel is (d, in pixels as drawn) and which way the nearest edge faces
     // (n, outward). m is the shape's depth, the furthest any point is from the edge.
@@ -143,12 +166,13 @@ half4 main(float2 coord) {
     if (mask <= 0.0) { return half4(0.0); }
     float inside = max(d, 0.0);
 
-    // The glass body. The bend comes from the edge alone: inside the thick rim each point looks inwards, straight across the edge,
-    // by an amount that falls away as a square (all of the strength at the edge, none where the rim ends). The middle is untouched.
+    // The glass body. The bend comes from the edge alone: inside the thick rim each point looks inwards, across the (softened) edge, by an
+    // amount that rises as t^1.5 to all of the strength at the edge; strong enough that the outermost part folds over. The middle is untouched.
     float t = 1.0 - clamp(inside / (m * 0.42), 0.0, 1.0);
-    float edge = t * t;
+    float bent = refractionStrength * pow(t, 1.5);
+    float pool = min(t * 1.6, 1.0);
     float2 uv0 = coord / size;
-    float2 uv = uv0 - n * (refractionStrength * edge);
+    float2 uv = uv0 - n * bent;
 
     // What is behind the picture: the card's flat colour, or, for clear glass over a wallpaper, the wallpaper itself seen through the
     // same bend (softened towards the edge), with the card's colour as a tint over it.
@@ -163,28 +187,25 @@ half4 main(float2 coord) {
         behind = half4(mix(wall, background.rgb, background.a), 1.0);
     }
 
-    // The picture: sharp in the middle; towards the edge it gives way to its blurred copy drawn hard again, which is what pools it
-    // into soft round shapes. Everything from here is premultiplied colour with its own opacity, so clear glass stays see-through.
-    half4 sharp = iconTexture.eval(uv * textureSize);
-    half4 soft = frostTexture.eval(uv * textureSize);
-    half4 pooled = soft * (smoothstep(0.34, 0.66, soft.a) / max(soft.a, 0.001));
-    half4 picture = mix(sharp, pooled, min(t * 1.4, 1.0));
+    // The picture: sharp in the middle; towards the edge it gives way to its blurred copy cut sharp again, which rounds what the bend
+    // pulls out into pools. Everything from here is premultiplied colour with its own opacity, so clear glass stays see-through.
+    half4 picture = look(uv, pool);
     half3 colour = picture.rgb + behind.rgb * (1.0 - picture.a);
     float alpha = picture.a + behind.a * (1.0 - picture.a);
 
-    // The blue haze: where the blurred picture reaches past the picture itself, strongest in the thick edge.
-    float haze = clamp(soft.a - picture.a, 0.0, 1.0) * (0.35 + 0.65 * min(t * 2.0, 1.0)) * 1.5;
-    haze = min(haze, 0.9);
-    colour = mix(colour, half3(0.24, 0.44, 1.0), haze); alpha = mix(alpha, 1.0, haze);
+    // The split light: the blue, bent a little more and a little less, where it lands past the picture.
+    float spread = (look(uv0 - n * bent * 1.20, pool).a + look(uv0 - n * bent * 0.80, pool).a) / 2.0;
+    float fringe = clamp(spread - picture.a, 0.0, 1.0) * min(t * 2.0, 1.0);
+    colour = mix(colour, half3(0.24, 0.44, 1.0), fringe); alpha = mix(alpha, 1.0, fringe);
     // A soft light over the top half.
     float gloss = 0.05 * (1.0 - smoothstep(0.0, 0.55, uv0.y));
     colour = mix(colour, half3(1.0), gloss); alpha = mix(alpha, 1.0, gloss);
 
     // The rim: a narrow blue light just inside the edge, and on the edge itself a white line, full on the top and fainter all round.
-    float rim = 1.0 - clamp(inside / (m * 0.07), 0.0, 1.0);
-    rim = 0.6 * rim * rim;
+    float rim = 1.0 - clamp(inside / (m * 0.08), 0.0, 1.0);
+    rim = 0.55 * rim * rim;
     colour = mix(colour, half3(0.24, 0.44, 1.0), rim); alpha = mix(alpha, 1.0, rim);
-    float line = (1.0 - smoothstep(highlightWidth - 0.5, highlightWidth + 0.5, inside)) * (0.35 + 0.45 * smoothstep(0.35, 0.8, -n.y));
+    float line = (1.0 - smoothstep(highlightWidth - 0.5, highlightWidth + 0.5, inside)) * (0.55 + 0.40 * smoothstep(0.35, 0.8, -n.y));
     colour = mix(colour, half3(1.0), line); alpha = mix(alpha, 1.0, line);
     alpha = clamp(alpha, 0.0, 1.0);
     return half4(clamp(colour, half3(0.0), half3(alpha)) * mask, alpha * mask);
@@ -279,6 +300,46 @@ half4 main(float2 coord) {
     }
 
     /**
+     * [field] with its edge directions taken from a softened copy of its distance (a Gaussian [DIRECTION_SMOOTHING] of its width across), so
+     * they turn gently round corners and where two edges meet, and the bend has no creases. The distance itself is kept exact.
+     */
+    fun smoothed(field: Field): Field {
+        val w = field.width; val h = field.height
+        // Three box blurs one after another are close to a Gaussian, and each costs the same however wide it is (a running sum).
+        val sigma = max(DIRECTION_SMOOTHING * w, .5f)
+        val radius = max(1, (sqrt(4f * sigma * sigma + 1f) / 2f).toInt())
+        var soft = field.d.copyOf(); val pass = FloatArray(w * h)
+        repeat(3) {
+            boxBlur(soft, pass, w, h, radius, across = true)
+            boxBlur(pass, soft, w, h, radius, across = false)
+        }
+        val nxs = FloatArray(w * h); val nys = FloatArray(w * h)
+        for (y in 0 until h) for (x in 0 until w) {
+            val gx = soft[y * w + (x + 1).coerceAtMost(w - 1)] - soft[y * w + (x - 1).coerceAtLeast(0)]
+            val gy = soft[(y + 1).coerceAtMost(h - 1) * w + x] - soft[(y - 1).coerceAtLeast(0) * w + x]
+            val gl = sqrt(gx * gx + gy * gy)
+            if (gl > 1e-5f) { nxs[y * w + x] = -gx / gl; nys[y * w + x] = -gy / gl }
+            else { nxs[y * w + x] = field.nx[y * w + x]; nys[y * w + x] = field.ny[y * w + x] }
+        }
+        return Field(w, h, field.d, nxs, nys)
+    }
+
+    /** A running-sum box blur of [from] into [to], [radius] each way, across or down; past the edge the nearest pixel stands in. */
+    private fun boxBlur(from: FloatArray, to: FloatArray, w: Int, h: Int, radius: Int, across: Boolean) {
+        val lines = if (across) h else w; val length = if (across) w else h
+        val span = 2 * radius + 1
+        for (line in 0 until lines) {
+            fun at(i: Int): Float { val k = i.coerceIn(0, length - 1); return if (across) from[line * w + k] else from[k * w + line] }
+            var sum = 0f
+            for (i in -radius..radius) sum += at(i)
+            for (i in 0 until length) {
+                if (across) to[line * w + i] = sum / span else to[i * w + line] = sum / span
+                sum += at(i + radius + 1) - at(i - radius)
+            }
+        }
+    }
+
+    /**
      * Any outline as a field, measured from a picture of it: [inside] says which pixels of a ([w] * [fine]) by ([h] * [fine]) drawing
      * of the shape are in it. The distance of each fine pixel to the nearest pixel of the other kind is found exactly (two passes of a
      * one-dimensional distance transform), averaged down to [w] by [h], and the edge's direction is the way that distance falls.
@@ -340,7 +401,7 @@ half4 main(float2 coord) {
      * One pixel of the icon, as the shader makes it: premultiplied r, g, b, a into [out]. [field] is the icon's shape, at the
      * picture's own size. [background] is the card's r, g, b and opacity (not premultiplied); with no opacity the glass is clear and
      * the result is see-through where it has nothing in it. [frost] is [picture] blurred, at 1 / [FROST_SCALE] of its size. [scratch] is
-     * three arrays of four the caller keeps, so a whole icon allocates nothing.
+     * four arrays of four the caller keeps, so a whole icon allocates nothing.
      */
     fun shade(x: Float, y: Float, w: Float, h: Float, field: Field, strength: Float, background: FloatArray, picture: Texture,
         frost: Texture, out: FloatArray, scratch: Array<FloatArray>, highlightPx: Float = HIGHLIGHT_PX) {
@@ -356,22 +417,25 @@ half4 main(float2 coord) {
         val inside = max(d, 0f)
 
         val t = 1f - (inside / (m * EDGE_REACH)).coerceIn(0f, 1f)
-        val edge = t * t
+        val bent = strength * t.pow(BEND_POWER)
+        val pool = min(t * POOL_RAMP, 1f)
         val v0 = y / h
-        val u = x / w - nx * strength * edge; val v = v0 - ny * strength * edge
         // The card behind the picture, premultiplied: a flat colour with its own opacity (none at all for clear glass).
         val ca = background[3]; val c0 = background[0] * ca; val c1 = background[1] * ca; val c2 = background[2] * ca
-        val sharp = scratch[0]; val soft = scratch[1]
-        picture.read(u * w, v * h, sharp)
-        frost.read(u * w / FROST_SCALE, v * h / FROST_SCALE, soft)
-        val harden = smoothstep(.34f, .66f, soft[3]) / max(soft[3], .001f)
-        val pool = min(t * 1.4f, 1f)
-        val pr = sharp[0] + (soft[0] * harden - sharp[0]) * pool; val pg = sharp[1] + (soft[1] * harden - sharp[1]) * pool
-        val pb = sharp[2] + (soft[2] * harden - sharp[2]) * pool; val pa = sharp[3] + (soft[3] * harden - sharp[3]) * pool
+        // The picture seen through the bevel, then the blue split off it (bent a little more and a little less), where it lands past
+        // the picture.
+        val seen = scratch[3]
+        look(x / w, v0, nx, ny, bent, 1f, pool, w, h, picture, frost, scratch, seen)
+        val pr = seen[0]; val pg = seen[1]; val pb = seen[2]; val pa = seen[3]
         var r = pr + c0 * (1f - pa); var g = pg + c1 * (1f - pa); var b = pb + c2 * (1f - pa); var a = pa + ca * (1f - pa)
-
-        val haze = min((soft[3] - pa).coerceIn(0f, 1f) * (.35f + .65f * min(t * 2f, 1f)) * 1.5f, .9f)
-        r += (rimBlue[0] - r) * haze; g += (rimBlue[1] - g) * haze; b += (rimBlue[2] - b) * haze; a += (1f - a) * haze
+        // (Nothing to split where the glass doesn't bend: the middle is left as it is.)
+        if (t > 0f) {
+            var spread = 0f
+            look(x / w, v0, nx, ny, bent, 1f + DISPERSION, pool, w, h, picture, frost, scratch, seen); spread += seen[3]
+            look(x / w, v0, nx, ny, bent, 1f - DISPERSION, pool, w, h, picture, frost, scratch, seen); spread += seen[3]
+            val fringe = (spread / 2f - pa).coerceIn(0f, 1f) * min(t * 2f, 1f)
+            r += (rimBlue[0] - r) * fringe; g += (rimBlue[1] - g) * fringe; b += (rimBlue[2] - b) * fringe; a += (1f - a) * fringe
+        }
         val gloss = GLOSS * (1f - smoothstep(0f, .55f, v0))
         r += (1f - r) * gloss; g += (1f - g) * gloss; b += (1f - b) * gloss; a += (1f - a) * gloss
 
@@ -384,11 +448,27 @@ half4 main(float2 coord) {
         out[0] = r.coerceIn(0f, a) * mask; out[1] = g.coerceIn(0f, a) * mask; out[2] = b.coerceIn(0f, a) * mask; out[3] = a * mask
     }
 
+    /**
+     * The picture at ([u], [v]) (0..1 across the icon) seen through the bevel, bent [k] times [bent] against the edge's direction ([nx], [ny]):
+     * sharp, giving way by [pool] to its blurred copy cut sharp again (rounded pools). Premultiplied, into [into]; reads through
+     * [scratch]'s first two arrays.
+     */
+    private fun look(u0: Float, v0: Float, nx: Float, ny: Float, bent: Float, k: Float, pool: Float, w: Float, h: Float, picture: Texture,
+        frost: Texture, scratch: Array<FloatArray>, into: FloatArray) {
+        val sharp = scratch[0]; val soft = scratch[1]
+        val u = u0 - nx * bent * k; val v = v0 - ny * bent * k
+        picture.read(u * w, v * h, sharp)
+        if (pool <= 0f) { for (i in 0..3) into[i] = sharp[i]; return }
+        frost.read(u * w / FROST_SCALE, v * h / FROST_SCALE, soft)
+        val harden = smoothstep(.5f - POOL_BAND, .5f + POOL_BAND, soft[3]) / max(soft[3], .001f)
+        for (i in 0..3) into[i] = sharp[i] + (soft[i] * harden - sharp[i]) * pool
+    }
+
     /** The whole icon as pixels (premultiplied ARGB), for where there is no shader: the same picture the shader makes at [strength]. */
     fun render(picture: Texture, frost: Texture, field: Field, strength: Float, background: Int): IntArray {
         val w = picture.width; val h = picture.height
         val bg = floatArrayOf(((background shr 16) and 0xFF) / 255f, ((background shr 8) and 0xFF) / 255f, (background and 0xFF) / 255f, (background ushr 24) / 255f)
-        val out = FloatArray(4); val scratch = Array(3) { FloatArray(4) }
+        val out = FloatArray(4); val scratch = Array(4) { FloatArray(4) }
         val pixels = IntArray(w * h)
         for (y in 0 until h) for (x in 0 until w) {
             shade(x + .5f, y + .5f, w.toFloat(), h.toFloat(), field, strength, bg, picture, frost, out, scratch)
@@ -398,7 +478,7 @@ half4 main(float2 coord) {
         return pixels
     }
 
-    /** [picture] at 1 / [FROST_SCALE] of its size and blurred by [FROST_BLUR_PX] (a Gaussian, in the picture's own pixels). */
+    /** [picture] at 1 / [FROST_SCALE] of its size and blurred by [FROST_BLUR] of its width (a Gaussian). */
     fun frost(picture: Texture): Texture {
         val w = max(1, picture.width / FROST_SCALE); val h = max(1, picture.height / FROST_SCALE)
         // Each small pixel is the mean of the block it covers.
@@ -415,8 +495,8 @@ half4 main(float2 coord) {
             }
             if (n > 0) for (k in 0..3) small[k][y * w + x] /= n
         }
-        // A radius of 20 px is a Gaussian of about half that; at this size, a quarter of it again.
-        val sigma = FROST_BLUR_PX / 2f / FROST_SCALE
+        // The blur's width is about twice its Gaussian's spread; at this size, smaller again by the scale.
+        val sigma = FROST_BLUR * picture.width / 2f / FROST_SCALE
         val reach = max(1, (sigma * 3f).toInt())
         val weights = FloatArray(reach * 2 + 1) { exp(-((it - reach) * (it - reach)) / (2f * sigma * sigma)) }
         val total = weights.sum()
@@ -725,6 +805,8 @@ internal object HyperGlassShapes {
         else -> .86f
     }
 
+    // One at a time: every icon of a page asks for the same shape at once, and it is worked out once rather than by each of them.
+    @Synchronized
     fun of(shape: com.jake.duolauncher.AppIconShape?, px: Int, cornerRadiusPx: Float): HyperGlassShape {
         val outline = IconOutlines.of(shape, px.toFloat())
         val key = if (outline == null) "squircle:$px:$cornerRadiusPx" else "${shape!!.name}:$px"
@@ -738,7 +820,8 @@ internal object HyperGlassShapes {
             drawing.recycle()
             HyperGlass.maskField(BooleanArray(side * side) { (pixels[it] ushr 24) > 127 }, px, px, FINE)
         }
-        return HyperGlassShape(field).also { cache.put(key, it) }
+        // An icon's bend follows a softened outline (no creases at corners). Hyper cards measure their own shapes and keep the exact one.
+        return HyperGlassShape(HyperGlass.smoothed(field)).also { cache.put(key, it) }
     }
 }
 
@@ -964,7 +1047,7 @@ half4 main(float2 coord) {
     fun bendMap(field: HyperGlass.Field, strength: Float): IntArray = IntArray(field.width * field.height) {
         val d = field.d[it]
         val t = 1f - (kotlin.math.max(d, 0f) / (field.depth * HyperGlass.EDGE_REACH)).coerceIn(0f, 1f)
-        val pull = t * t
+        val pull = t.pow(HyperGlass.BEND_POWER)
         val nl = kotlin.math.max(kotlin.math.sqrt(field.nx[it] * field.nx[it] + field.ny[it] * field.ny[it]), .001f)
         val r = ((field.nx[it] / nl * pull * .5f + .5f) * 255f + .5f).toInt().coerceIn(0, 255)
         val g = ((field.ny[it] / nl * pull * .5f + .5f) * 255f + .5f).toInt().coerceIn(0, 255)

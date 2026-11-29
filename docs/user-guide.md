@@ -20,7 +20,7 @@ To make Uno Launcher the launcher, choose **Set as home app** in Launcher settin
 
 Swipe up anywhere on Home to open **Launcher settings** (not when the swipe starts on a widget that scrolls itself). You can also long press an empty Home cell to open **Add to Home**, then choose **Widgets**, **Wallpaper**, or **Launcher settings**. If every cell is occupied, long press the slim wallpaper margin at the left edge of the grid. The settings are grouped like iOS Settings:
 
-- **Appearance:** **wallpaper & glass** (launcher photos, Android wallpaper, liquid glass, color from wallpaper, light and dark) and **app icons** (original, themed or tinted by your wallpaper).
+- **Appearance:** **wallpaper & glass** (launcher photos, Android wallpaper, liquid glass, color from wallpaper, light and dark) and **app icons** (original, themed or tinted by your wallpaper, dark, or Hyper Glass). Hyper Glass puts each app's picture inside a crystal-like glass: sharp in the middle, bent and pooled towards a bevelled edge, with a thin blue fringe where the light splits. Its looks are White on Black and Black on White (the same glass with picture and card swapped), App Colors on Black, App Colors on White, App Colors on Clear, White on Clear and White on Accent.
 - **Home layout:** icon size, row spacing, dock geometry, Home apps, and the widgets on the visible page.
 - **The island:** the island's on/off, everywhere mode and size, its style and theme files, the timer, live activities, audio and Bluetooth alerts, navigation, and which apps may use it.
 - **Notifications & privacy:** notification access, badges, how much a new notification's card shows, hidden apps, Focus, and what every permission can see (the permission ledger).

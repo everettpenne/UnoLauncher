@@ -98,7 +98,8 @@ private fun IconGroups(store: ExtrasStore, s: ExtrasState) {
             onSelect = { store.setIconStyle(IconStyleMenu.chosen(it, s.iconStyle)) }) }
         if (s.iconStyle.hyper) row { DropdownRow("Hyper Glass Look", IconStyleMenu.looks, s.iconStyle, { hyperLookName(it) },
             "icons-hyper-look", optionTag = { when (it) { IconStyle.HYPER_LIGHT -> "icons-hyper-light"; IconStyle.HYPER_ACCENT -> "icons-hyper-accent"; IconStyle.HYPER_COLOR -> "icons-hyper-color"
-                IconStyle.HYPER_CLEAR -> "icons-hyper-clear"; IconStyle.HYPER_CLEAR_COLOR -> "icons-hyper-clear-color"; else -> "icons-hyper" } },
+                IconStyle.HYPER_CLEAR -> "icons-hyper-clear"; IconStyle.HYPER_CLEAR_COLOR -> "icons-hyper-clear-color"
+                IconStyle.HYPER_LIGHT_COLOR -> "icons-hyper-light-color"; else -> "icons-hyper" } },
             onSelect = store::setIconStyle) }
         row { DropdownRow("Icon Shape", AppIconShape.entries, s.iconShape, { it.label }, "icons-shape", optionTag = { "icons-shape-${it.name.lowercase()}" },
             onSelect = store::setIconShape) }

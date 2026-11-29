@@ -642,8 +642,10 @@ internal fun DynamicIsland(
     SideEffect {
         motionInputs.eventWidthDp = eventTargetDp
         motionInputs.compactness = compactTarget
-        motionInputs.edgeLeft = islandLayout.pillLeft * d - restTarget.left
-        motionInputs.edgeRight = islandLayout.pillRight * d - (restTarget.left + restTarget.width)
+        // The status bar grid places an upright pill's edges between the bar's icons; turned sideways (camera on a side edge) there is no bar
+        // beside it, and the shift made the turned pill as wide across as the upright one is long.
+        motionInputs.edgeLeft = if (cameraOnSide) 0f else islandLayout.pillLeft * d - restTarget.left
+        motionInputs.edgeRight = if (cameraOnSide) 0f else islandLayout.pillRight * d - (restTarget.left + restTarget.width)
         motionInputs.screen = environment to d
     }
     val frameState = remember(environment, d, sizeScale, extraBody, coupling, wideFactor, fullWidth) { derivedStateOf {
@@ -696,7 +698,8 @@ internal fun DynamicIsland(
     val headingCollapsed = if (state.expanded) 0f else if (state.peeked) 1f - peekState.floatValue else 1f
     val headingNarrow = if (state.expanded || state.peeked) 0f else 1f
     val headingAdjusted = withDebugAdjust(
-        withEdgeShift(headingFor, headingNarrow, islandLayout.pillLeft * d - restTarget.left, islandLayout.pillRight * d - (restTarget.left + restTarget.width)),
+        withEdgeShift(headingFor, headingNarrow, if (cameraOnSide) 0f else islandLayout.pillLeft * d - restTarget.left,
+            if (cameraOnSide) 0f else islandLayout.pillRight * d - (restTarget.left + restTarget.width)),
         headingCollapsed, 0f, 0f, mainDy, d, environment.screenWidth)
     // The settled pill, as drawn, for search to shrink back into (see IslandState.restPill). Only written when it changes.
     if (!state.expanded && !state.peeked) SideEffect { if (state.restPill != headingAdjusted) state.restPill = headingAdjusted }
@@ -1164,7 +1167,7 @@ internal fun DynamicIsland(
                         Offset.Zero, Offset(size.width * .6f, size.height)), style = androidx.compose.ui.graphics.drawscope.Stroke(w))
                 }
             }
-            .pointerInput(state.expanded, state.peeked, liveKinds, flashActive) {
+            .pointerInput(state.expanded, state.peeked, liveKinds, flashActive, openFrame.side) {
                 // Pulling the small island down (a drag that starts on it) opens it part-way, and letting go holds that peek; pulling on a peek takes
                 // it further, and swiping up closes it. A finger resting on the bottom of the open island holds it open until it lifts. A sideways flick
                 // turns the live activities so another is in front, or sends a flash away. Watched in the Initial pass and consumed once the finger has
@@ -1179,6 +1182,17 @@ internal fun DynamicIsland(
                 val slop = viewConfiguration.touchSlop
                 val threshold = 26.dp.toPx()
                 val pullSlop = IslandDrag.PULL_SLOP_DP.dp.toPx()
+                // Turned sideways (the camera on a side edge) the island pulls out inward from that edge, not down: movements are read in the
+                // island's own frame, where "down" is away from the edge the camera is on, so every pull, close and flick below is the same.
+                val turned = openFrame.side
+                fun along(o: Offset): Offset = when (turned) {
+                    IslandSide.LEFT -> Offset(o.y, o.x)
+                    IslandSide.RIGHT -> Offset(o.y, -o.x)
+                    IslandSide.TOP -> o
+                }
+                fun alongY(v: androidx.compose.ui.unit.Velocity): Float = when (turned) {
+                    IslandSide.LEFT -> v.x; IslandSide.RIGHT -> -v.x; IslandSide.TOP -> v.y
+                }
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val tracker = VelocityTracker().apply { addPointerInputChange(down) }
@@ -1187,7 +1201,7 @@ internal fun DynamicIsland(
                     // sits above the strip, so there the whole pill pulls.
                     val stripBottomLocalY = if (belowStatusBar) (environment.statusBarHeight - collapsedTopPx).coerceAtLeast(0f) else 0f
                     val canPull = !state.expanded && !flashActive && state.peekCard == null &&
-                        down.position.y >= stripBottomLocalY
+                        (turned != IslandSide.TOP || down.position.y >= stripBottomLocalY)
                     val canHold = (state.expanded || state.peeked) && IslandDrag.holdInZone(down.position.y, size.height.toFloat(), d)
                     // Set when the pull actually engages, below: where the island is right now, so a pull that lands
                     // mid-collapse (or mid-peek) continues from its current height instead of jumping to the start.
@@ -1223,7 +1237,7 @@ internal fun DynamicIsland(
                             last = change.position
                             val dt = ((change.uptimeMillis - lastEventTime).coerceAtLeast(0L)) / 1000f
                             lastEventTime = change.uptimeMillis
-                            val delta = last - down.position
+                            val delta = along(last - down.position)
                             if (holding) { change.consume(); if (!change.pressed) break; continue }
                             if (!moved && (abs(delta.x) > slop || abs(delta.y) > slop)) moved = true
                             if (canPull && moved && !pulling && delta.y > pullSlop && delta.y > abs(delta.x)) {
@@ -1278,7 +1292,7 @@ internal fun DynamicIsland(
                             state.pullFraction = null
                             // The filtered pull's speed seeds the spring that lands the island, so letting go mid-pull carries on
                             // smoothly instead of starting cold (or carrying the raw finger's jitter).
-                            state.settleVelocity = fingerFilter?.velocity() ?: tracker.calculateVelocity().y
+                            state.settleVelocity = fingerFilter?.velocity() ?: alongY(tracker.calculateVelocity())
                             // Pulled on past fully open: search, which grows out of the island where it is now.
                             if (searchArmed) { UnoFeedback.play(Cue.OPEN, haptic); onSearch() }
                             else when (IslandDrag.peekOutcome(fraction, peekState.floatValue)) {
@@ -1291,8 +1305,8 @@ internal fun DynamicIsland(
                         } else if (closing) {
                             // The upward travel since touch-down and the raw release speed (positive = up) decide the release: a slow
                             // drag past the distance closes, and so does a short flick with speed; anything short and slow springs back.
-                            val upPx = down.position.y - last.y
-                            val velocityY = tracker.calculateVelocity().y
+                            val upPx = -along(last - down.position).y
+                            val velocityY = alongY(tracker.calculateVelocity())
                             state.pullFraction = null
                             if (IslandDrag.closeDecide(upPx / d, -velocityY, slop / d) == IslandDrag.CloseOutcome.CLOSE) {
                                 state.settleVelocity = velocityY
@@ -1303,7 +1317,8 @@ internal fun DynamicIsland(
                         }
                     }
                     if (holding || pulling || closing || !moved) return@awaitEachGesture
-                    val dx = last.x - down.position.x; val dy = last.y - down.position.y
+                    val moveAlong = along(last - down.position)
+                    val dx = moveAlong.x; val dy = moveAlong.y
                     when {
                         // An upward flick that never engaged tracking: a flash on the collapsed pill (the open island's swipe-up is
                         // handled by the tracked close above, so it never reaches this release check).

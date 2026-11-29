@@ -107,6 +107,9 @@ internal fun Modifier.onePageGestures(
     onDownwardSwipeAt: ((ShadePanel, Float) -> Unit)? = null,
     /** A swipe up from anywhere on the pager (not starting on a widget that scrolls itself): opens the launcher settings. */
     onUpwardSwipe: (() -> Unit)? = null,
+    /** Whether a vertical drag from a point, the finger moving up (true) or down, belongs to something under it that scrolls (a Home page
+     *  too tall for a sideways phone): it is then left to that, and opens nothing. */
+    innerScrollTakes: (Offset, Boolean) -> Boolean = { _, _ -> false },
     onLeadingOverscroll: (() -> Unit)? = null,
     /** A press that starts where this returns true is left alone, so a control sitting over the
      * pager (the page-dots strip) can run its own horizontal drag instead of turning pages.
@@ -118,6 +121,7 @@ internal fun Modifier.onePageGestures(
     val currentDownwardSwipe by rememberUpdatedState(onDownwardSwipe)
     val currentDownwardSwipeAt by rememberUpdatedState(onDownwardSwipeAt)
     val currentUpwardSwipe by rememberUpdatedState(onUpwardSwipe)
+    val currentInnerScrollTakes by rememberUpdatedState(innerScrollTakes)
     val currentLeadingOverscroll by rememberUpdatedState(onLeadingOverscroll)
     val currentIgnorePress by rememberUpdatedState(ignorePress)
     return nestedScroll(limits).pointerInput(pager, limits, motion) {
@@ -171,11 +175,12 @@ internal fun Modifier.onePageGestures(
                                     // A terminal release can preserve meaningful travel after a
                                     // blocked frame dropped every MOVE. It can page horizontally,
                                     // but must not trigger a vertical system action on finger-up.
-                                    val openDownward = change.pressed && distance.y > 0f && (currentDownwardSwipe != null || currentDownwardSwipeAt != null) &&
+                                    val inner = currentInnerScrollTakes(down.position, distance.y < 0f)
+                                    val openDownward = !inner && change.pressed && distance.y > 0f && (currentDownwardSwipe != null || currentDownwardSwipeAt != null) &&
                                         currentCanStartDownwardSwipe(down.position)
-                                    val openUpward = !openDownward && change.pressed && distance.y < 0f && currentUpwardSwipe != null &&
+                                    val openUpward = !inner && !openDownward && change.pressed && distance.y < 0f && currentUpwardSwipe != null &&
                                         currentCanStartDownwardSwipe(down.position)
-                                    cancelReason = if (openDownward) "downward_action" else if (openUpward) "upward_action" else "vertical_axis"
+                                    cancelReason = if (openDownward) "downward_action" else if (openUpward) "upward_action" else if (inner) "inner_scroll" else "vertical_axis"
                                     if (openUpward) { change.consume(); currentUpwardSwipe?.invoke() }
                                     if (openDownward) {
                                         change.consume()

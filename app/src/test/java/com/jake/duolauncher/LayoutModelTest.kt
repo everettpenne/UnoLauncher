@@ -61,7 +61,9 @@ class LayoutModelTest {
             val p = LayoutPreset(dockPosition = position)
             val g = homeGeometry(width, height, p, true)
             assertTrue("$width x $height", g.dockTop >= 8f)
-            assertTrue("Dock overlaps bottom controls at $width x $height", g.dockTop + g.dockHeight <= height - 124f + .01f)
+            // Sideways only the search button is under the dock; upright the page strip is too.
+            val below = if (width > height) 72f else 124f
+            assertTrue("Dock overlaps bottom controls at $width x $height", g.dockTop + g.dockHeight <= height - below + .01f)
             assertTrue(g.gridWidth + p.dockWidth + 24f <= g.homeWidth)
             assertTrue(g.iconSize + 8f <= g.gridWidth / 4f)
             if (g.dockHeight == 256f) {
@@ -80,7 +82,7 @@ class LayoutModelTest {
             for (position in listOf(.25f, .56f, .75f)) {
                 val g = homeGeometry(475f, height, LayoutPreset(dockPosition = position), true, status)
                 assertTrue(g.dockTop >= status)
-                assertTrue(g.dockTop + g.dockHeight <= height - 124f + .01f)
+                assertTrue(g.dockTop + g.dockHeight <= height - (if (475f > height) 72f else 124f) + .01f)
                 assertTrue(g.dockHeight >= 68f)
             }
         }
@@ -115,5 +117,29 @@ class LayoutModelTest {
     }
     @Test fun `home always has a page independently of the library`() {
         assertEquals(1, homePageCount(0)); assertEquals(1, homePageCount(HOME_CELLS)); assertEquals(2, homePageCount(HOME_CELLS + 1))
+    }
+
+    @Test fun aSidewaysPhoneKeepsLegibleIconsAndScrollsRatherThanShrinkingPastThem() {
+        // A phone turned sideways (about 731 x 363 dp after the bars), as the default Home (48 dp below) and not (96 dp, with the Set as Home pill).
+        for (reserve in listOf(48f, 96f)) {
+            val g = homeGeometry(731f, 363f, LayoutPreset(), true, labelHeight = 20f, homeBottomSpace = reserve)
+            assertTrue("a 48 dp icon box at least (reserve $reserve): ${g.iconBox}", g.iconBox >= 48f - .01f)
+            assertTrue("the grid is no narrower than the floor", g.gridWidth >= SIDEWAYS_MIN_GRID_DP - .01f)
+            assertFalse("seven rows do not fit, so the page scrolls (reserve $reserve)", fits(g, 363f, reserve))
+        }
+    }
+
+    @Test fun aSidewaysWindowTallEnoughForEveryRowIsNarrowedOnlyAsFarAsItNeeds() {
+        val g = homeGeometry(1000f, 560f, LayoutPreset(), true, labelHeight = 20f, homeBottomSpace = 48f)
+        assertTrue(fits(g, 560f, 48f))
+        assertTrue(g.gridWidth >= SIDEWAYS_MIN_GRID_DP - .01f)
+    }
+
+    @Test fun sidewaysTheDockKeepsAllFourAppsWithOnlyTheSearchButtonUnderIt() {
+        for (status in listOf(0f, 46f)) {
+            val g = homeGeometry(731f, 363f, LayoutPreset(), true, statusHeight = status, labelHeight = 20f, homeBottomSpace = 96f)
+            assertTrue("four whole touch targets (status $status): ${g.dockHeight}", g.dockHeight >= 4f * 48f + 16f - .01f)
+            assertTrue("clear of the search button", g.dockTop + g.dockHeight <= 363f - 72f + .01f)
+        }
     }
 }

@@ -66,9 +66,10 @@ import kotlinx.coroutines.delay
  */
 internal object LandscapeNoticeRules {
     /** Whether [peek] goes to the top card rather than the island: with the camera on a side edge, a notification (not a long press's
-     *  quick-actions card, an activity's card or a call, which belong to the island and pull out from it). */
+     *  quick-actions card, an activity's card, a call, or a turn-by-turn direction, which belong to the island and pull out from it: a
+     *  phone in a car mount is the commonest sideways phone, and the next turn needs the island's large card, not a small one). */
     fun toTopCard(cameraOnSide: Boolean, peek: PeekNotification): Boolean =
-        cameraOnSide && !peek.quickActions && peek.kind == null && !peek.chargingCard
+        cameraOnSide && !peek.quickActions && peek.kind == null && !peek.chargingCard && !peek.navigation
 
     /** The card's width: most of a phone's short side, never a wide slab across a landscape screen. */
     fun widthDp(screenWidthDp: Float): Float = minOf(460f, screenWidthDp - 32f).coerceAtLeast(240f)

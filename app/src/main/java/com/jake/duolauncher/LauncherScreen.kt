@@ -331,6 +331,7 @@ internal fun LauncherScreen(
         val page = pager.currentPage.takeIf { it in 0 until homePages }
             ?: lastHomePage.coerceIn(0, homePages - 1)
         drag.clear(); widgetSession = null; resizeSlot = null; sheet = ""; widgetPackage = null
+        HomeScrollRegistry.toTop()
         widgetExactTarget = false; widgetPlacementMessage = null; selectedId = null; appMoveMenu = false
         openFolderId = null; createFolderFirstId = null; emptyCellIndex = null
         focus.clearFocus(); keyboard?.hide()
@@ -930,6 +931,8 @@ internal fun LauncherScreen(
                     }
                 },
                 onUpwardSwipe = { UnoFeedback.play(Cue.OPEN, haptic); island.collapse(); sheet = "settings" },
+                innerScrollTakes = { point, upward -> pager.currentPage in 0 until visibleHomePages &&
+                    HomeScrollRegistry.takes(point + gestureOriginInRoot, upward) },
                 ignorePress = { point -> pageStripBounds.contains(point + gestureOriginInRoot) ||
                     StackRailRegistry.bounds.values.any { it.contains(point + gestureOriginInRoot) } ||
                     HorizontalScrollerRegistry.bounds.values.any { it.contains(point + gestureOriginInRoot) } },

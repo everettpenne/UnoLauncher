@@ -93,9 +93,10 @@ While Android's pop-ups are off for every app, the Pop-ups group says so and sho
 
 ## Turned sideways
 
-- **Home** keeps the dock on the right, whichever Home layout you use, with the status column above it. The grid shrinks as a whole to fit the short screen, so every app and widget stays on it.
-- **The island** stays on the camera however the phone is turned: it is the camera's cover. On its side it is the same pill turned with the phone, and nothing is written in it. Something live pulls it out sideways from the edge, and a tap pulls it out into the open island beside the camera.
-- **Notifications** drop from the top of the screen as a card in the launcher's look (Appearance › Look), on Home and over other apps, instead of opening the island. Tap the card to open the notification, or swipe it up to put it away; it also goes by itself. The rules that decide which notifications drop down are the same as upright (People Only, quieted apps, apps that pop up themselves).
+- **Home** keeps the dock on the right, whichever Home layout you use, with the status column above it and all four dock apps showing. The grid shrinks as a whole, but not below icons that are easy to read and tap. A phone held sideways is too short for all seven rows at that size, so the page scrolls: drag up or down on the grid to reach the lower rows (the edge fades where there is more). Swiping up for Settings, or down for the shade, works once the page is at its end. Pressing Home takes the page back to the top.
+- **The island** stays on the camera however the phone is turned: it is the camera's cover. On its side it is the same pill turned with the phone, and nothing is written in it. Something live pulls it out sideways from the edge. To open the island, tap it or drag it inward from the edge; over the island that drag is the island's, not Android's Back gesture.
+- **Notifications** drop from the top of the screen as a card in the launcher's look (Appearance › Look), on Home and over other apps, instead of opening the island. Tap the card to open the notification, or swipe it up to put it away; it also goes by itself. The rules that decide which notifications drop down are the same as upright (People Only, quieted apps, apps that pop up themselves). Turn-by-turn directions keep the island's large card, so the next turn can be read from a car mount.
+- **Over full-screen apps** (video, games) the island and the notification cards now show sideways too, where they used to hide.
 
 ## Optional shade gestures
 

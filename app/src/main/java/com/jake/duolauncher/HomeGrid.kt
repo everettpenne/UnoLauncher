@@ -39,6 +39,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
@@ -257,6 +258,11 @@ internal fun HomePagePane(
 ) {
     val homeScroll = rememberScrollState()
     var paneBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    // A phone turned sideways is too short for all seven rows at a size that can still be read and tapped, so the page scrolls: Home's vertical
+    // swipes (Settings, the shade) give way to it while it has rows to show that way (see HomeScrollRegistry).
+    androidx.compose.runtime.DisposableEffect(page, homeScroll) {
+        onDispose { HomeScrollRegistry.panes.remove(page) }
+    }
     val pageStart = homeCellIndex(page, 0)
     val backgroundTarget = (pageStart until pageStart + HOME_CELLS).firstOrNull { index ->
         state.layout.slotAt(index) == null && state.widgetPlacements.none { index in it.coveredIndices() }
@@ -282,7 +288,7 @@ internal fun HomePagePane(
                 !drag.active
             }
         }
-        .onGloballyPositioned { paneBounds = it.boundsInRoot() }
+        .onGloballyPositioned { paneBounds = it.boundsInRoot(); HomeScrollRegistry.panes[page] = paneBounds to homeScroll }
         .width((geometry.gridWidth + geometry.gridStart).dp)
         .height((contentHeight - bottomSpace).coerceAtLeast(0.dp))) {
         // Empty wallpaper anywhere on the page answers a long press (and a double tap, when that locks the screen), not only an empty cell or the
@@ -299,6 +305,7 @@ internal fun HomePagePane(
                 })
             })
         Column(Modifier.offset(x = geometry.gridStart.dp).width(geometry.gridWidth.dp).fillMaxHeight()
+            .scrollEdgeFade(homeScroll)
             .verticalScroll(homeScroll).padding(top = geometry.contentTop.dp, bottom = 8.dp)) {
             SharedHomeGrid(page, state.homeSlots, state.leadingSlots, previewSlots, previewLeadingSlots, previewWidgetPlacements,
                 appsById, geometry, state.labels, widgets, drag, target,
@@ -706,3 +713,34 @@ internal fun HomeLabel(text: String, modifier: Modifier = Modifier) {
 
 /** Icon names are 12 sp (they were 11) and medium weight, which carries better over a busy wallpaper. */
 internal const val LABEL_SP = 12
+
+/**
+ * Home pages whose grid can scroll, by page, with where each sits (in root coordinates). Only a page taller than its window scrolls: a phone
+ * turned sideways. A vertical drag that starts on one goes to its grid while it can move that way, and only at the end (or on a page that fits)
+ * opens Settings or the shade; pressing Home takes every page back to its top.
+ */
+internal object HomeScrollRegistry {
+    val panes = mutableMapOf<Int, Pair<androidx.compose.ui.geometry.Rect, androidx.compose.foundation.ScrollState>>()
+
+    /** Whether a drag from [point] with the finger moving up ([upward]) or down scrolls a page's grid instead of opening anything. */
+    fun takes(point: Offset, upward: Boolean): Boolean = panes.values.any { (bounds, scroll) ->
+        bounds.contains(point) && if (upward) scroll.canScrollForward else scroll.canScrollBackward
+    }
+
+    suspend fun toTop() { panes.values.toList().forEach { (_, scroll) -> scroll.scrollTo(0) } }
+}
+
+/** A soft fade along the edge a scrolling page has more rows past, so it is plain there is more; nothing on a page that fits. */
+private fun Modifier.scrollEdgeFade(scroll: androidx.compose.foundation.ScrollState): Modifier = this
+    .graphicsLayer { compositingStrategy = if (scroll.maxValue > 0) androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+        else androidx.compose.ui.graphics.CompositingStrategy.Auto }
+    .drawWithContent {
+        drawContent()
+        if (scroll.maxValue <= 0) return@drawWithContent
+        val fade = 28.dp.toPx().coerceAtMost(size.height / 4f)
+        val top = if (scroll.canScrollBackward) 0f else 1f
+        val bottom = if (scroll.canScrollForward) 0f else 1f
+        drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = top), fade / size.height to Color.Black,
+            1f - fade / size.height to Color.Black, 1f to Color.Black.copy(alpha = bottom)),
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+    }

@@ -480,6 +480,13 @@ private class TouchProxy(context: Context, private val forward: (MotionEvent) ->
         return super.dispatchTouchEvent(event)
     }
     override fun onTouchEvent(event: MotionEvent): Boolean { forward(event); return true }
+
+    // Turned sideways the island sits on a side edge, where a swipe inward is the system's Back gesture; over the island the swipe pulls the
+    // island out instead (the island is at most the pill's 16 mm along the edge there, well inside the 200 dp Android allows per edge).
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        systemGestureExclusionRects = if (IslandRuntime.cameraOnSide) listOf(android.graphics.Rect(0, 0, right - left, bottom - top)) else emptyList()
+    }
 }
 
 /** Reads the island-wide choice the way [ExtrasStore] does: the new int pref, falling back to the old boolean. */

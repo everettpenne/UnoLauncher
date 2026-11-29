@@ -454,10 +454,10 @@
     <!-- What's new (WhatsNew.kt): rewrite these with each release -->
     <string name="whats_new_title">What\'s new in Uno %1$s</string>
     <string name="whats_new_done">Got it</string>
-    <string name="whats_new_1">Hyper Glass icons are cut like crystal: sharp in the middle, bent and pooled at a bevelled edge, with a thin blue fringe where the light splits.</string>
-    <string name="whats_new_2">White on Black and Black on White are now true mirror images, as are the new App Colors on White and App Colors on Black.</string>
-    <string name="whats_new_3">Hyper Glass icons are drawn at twice the size for crisper edges, several at a time.</string>
-    <string name="whats_new_4">Notifications still never stack on Android\'s own pop-up; Island settings › Notifications lists the apps you can hand to the island.</string>
+    <string name="whats_new_1">One Look for the whole launcher: Standard, Frosted Glass or Hyper Glass (Appearance › Look). Every sheet, menu, folder, the dock, widgets and icons follow it.</string>
+    <string name="whats_new_2">Standard now draws sheets, menus and folders as plain cards; choose Frosted Glass or Hyper Glass to keep glass panels. Reduce Transparency makes everything a card.</string>
+    <string name="whats_new_3">Turned sideways, the island stays on the camera, notifications drop from the top as a card, and the dock stays on the right with all four apps.</string>
+    <string name="whats_new_4">Sideways, Home\'s page scrolls to its lower rows; tap the island or drag it in from the edge to open it.</string>
     <!-- Island theme sharing as text -->
     <string name="island_theme_copy">Copy this theme as text</string>
     <string name="island_theme_paste">Paste a theme from text</string>

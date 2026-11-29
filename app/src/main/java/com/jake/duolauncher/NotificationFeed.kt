@@ -243,7 +243,21 @@ class UnoNotificationListener : NotificationListenerService() {
     private fun scheduleSweep() { handler?.let { it.removeCallbacks(sweep); it.postDelayed(sweep, LiveUpdateLogic.SAFETY_SWEEP_MS) } }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        handler?.post { peek(sbn); trackCall(sbn); rememberForAssistant(sbn); scheduleSync() }
+        handler?.post { peek(sbn); trackCall(sbn); openUrgent(sbn); rememberForAssistant(sbn); scheduleSync() }
+    }
+
+    /** The notifications with a full-screen alert already seen, so an update to a ringing alarm doesn't open its screen again. */
+    private val urgentSeen = HashSet<String>()
+
+    /** An alarm or timer going off while the island has Android's pop-ups: its own screen is opened, as Android would (PopupHandoff). */
+    private fun openUrgent(sbn: StatusBarNotification) {
+        val n = sbn.notification
+        val fullScreen = n.fullScreenIntent
+        val firstPost = fullScreen != null && urgentSeen.add(sbn.key)
+        val locked = getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true
+        if (PopupHandoff.opensFullScreen(fullScreen != null, n.category == Notification.CATEGORY_CALL, sbn.packageName == packageName,
+                firstPost, PopupHandoff.active(this), locked))
+            Handler(android.os.Looper.getMainLooper()).post { sendTapAction(this, fullScreen) }
     }
 
     /**
@@ -267,7 +281,7 @@ class UnoNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        handler?.post { untrackCall(sbn); scheduleSync() }
+        handler?.post { untrackCall(sbn); urgentSeen.remove(sbn.key); scheduleSync() }
     }
 
     // Opened from the shade (Android says the removal was a click): the app's notifications are wanted, so its drop-downs stay (PeekSmarts).

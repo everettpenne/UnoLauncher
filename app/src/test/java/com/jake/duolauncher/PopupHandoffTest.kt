@@ -21,6 +21,7 @@ class PopupHandoffTest {
         // Island on Home only: in another app a notification would sound with nothing on screen.
         assertFalse(PopupHandoff.wanted(option = true, peekOn = true, listenerConnected = true, islandEverywhere = false, overlayShowing = true))
         assertFalse(PopupHandoff.wanted(option = true, peekOn = true, listenerConnected = true, islandEverywhere = true, overlayShowing = false))
+        assertFalse(PopupHandoff.wanted(option = true, peekOn = true, listenerConnected = true, islandEverywhere = true, overlayShowing = true, homeReady = false))
     }
 
     @Test fun turnsOffWhenWantedAndOn() = assertEquals(Action.TURN_OFF, PopupHandoff.next(wanted = true, popupsOn = true, turnedOffByUno = false))
@@ -77,5 +78,16 @@ class PopupHandoffTest {
         assertEquals(1, CallLogic.answerIndex(listOf("Decline", "Answer")))
         assertEquals(0, CallLogic.declineIndex(listOf("Decline", "Answer")))
         assertEquals(null, CallLogic.answerIndex(listOf("Mute", "Speaker")))
+    }
+
+    @Test fun anAlarmOpensItsScreenOnlyWhenNothingElseWould() {
+        assertTrue(PopupHandoff.opensFullScreen(hasFullScreen = true, isCall = false, ownApp = false, firstPost = true, handedOff = true, locked = false))
+        // Android opens it itself over the lock screen, and with pop-ups on.
+        assertFalse(PopupHandoff.opensFullScreen(hasFullScreen = true, isCall = false, ownApp = false, firstPost = true, handedOff = true, locked = true))
+        assertFalse(PopupHandoff.opensFullScreen(hasFullScreen = true, isCall = false, ownApp = false, firstPost = true, handedOff = false, locked = false))
+        // A call has the island's card; an update doesn't reopen it.
+        assertFalse(PopupHandoff.opensFullScreen(hasFullScreen = true, isCall = true, ownApp = false, firstPost = true, handedOff = true, locked = false))
+        assertFalse(PopupHandoff.opensFullScreen(hasFullScreen = true, isCall = false, ownApp = false, firstPost = false, handedOff = true, locked = false))
+        assertFalse(PopupHandoff.opensFullScreen(hasFullScreen = false, isCall = false, ownApp = false, firstPost = true, handedOff = true, locked = false))
     }
 }

@@ -18,7 +18,9 @@ internal object IncomingCallSurface {
     const val CARD_SECONDS = 90
 
     fun ring(context: Context, call: OngoingCall) {
-        when (where(IslandRuntime.homeCovered, IslandRuntime.overlayActive || IslandRuntime.launcherInFront)) {
+        // Over an app the island is hidden over (Hide Over Chosen Apps), only Home's own island could show it, and Home is not in front.
+        val showing = IslandRuntime.launcherInFront || (IslandRuntime.overlayActive && !IslandRuntime.hiddenOverApp)
+        when (where(IslandRuntime.homeCovered, showing)) {
             Where.ISLAND -> IslandRuntime.state.showCallCard(card(context, call))
             Where.CALL_SCREEN -> if (!sendTapAction(context, call.fullScreen)) sendTapAction(context, call.openIntent)
         }

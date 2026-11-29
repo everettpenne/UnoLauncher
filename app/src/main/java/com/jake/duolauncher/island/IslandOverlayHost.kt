@@ -233,6 +233,7 @@ internal class IslandOverlayHost(
             LaunchedEffect(visible, fullScreenHidden, hiddenOverApp, yielded) {
                 val show = visible && !fullScreenHidden && !hiddenOverApp && !yielded
                 hiddenForFullScreen = fullScreenHidden
+                IslandRuntime.hiddenOverApp = hiddenOverApp
                 // Stepping aside, the window waits for the fade below before it shrinks away, so the island fades rather than vanishing.
                 if (!show && yielded && shown) delay(YIELD_FADE_MS + 20L)
                 steppedAside = !show && yielded && visible && !fullScreenHidden && !hiddenOverApp

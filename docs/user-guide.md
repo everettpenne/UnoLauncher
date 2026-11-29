@@ -90,6 +90,8 @@ Uno turns the pop-ups off only while all of that holds, and back on as soon as i
 
 A ringing call drops the island down with the caller, **Decline** and **Answer** (the phone app's own buttons), and stays down while it rings. Answer opens the phone app's call screen. If the card is swiped or tapped away, tap the island: the call is at the top with the same buttons. If the island has stepped aside (search, a settings sheet), the phone app's full call screen opens instead.
 
+An alarm or a timer going off opens its own screen while the phone is unlocked, as Android does with pop-ups on (with them off, Android itself opens it only over the lock screen). Over an app you chose to hide the island over, a ringing call opens the phone app's call screen instead of the island's card. Until Home has started (just after Uno is updated or restarted), Uno leaves Android's pop-ups on, since nothing would hand notifications to the island yet.
+
 A notification the island holds back (People Only, a chat that floods, an app quieted for never being opened, a second message within 15 seconds in one conversation) still sounds, with nothing on screen, as with "Pop on screen" off for an app in Android's settings.
 
 Turn the switch off before uninstalling Uno. Otherwise the pop-ups stay off until you run `adb shell settings put global heads_up_notifications_enabled 1`. To take the permission back, run `adb shell pm revoke com.jake.duolauncher android.permission.WRITE_SECURE_SETTINGS`.

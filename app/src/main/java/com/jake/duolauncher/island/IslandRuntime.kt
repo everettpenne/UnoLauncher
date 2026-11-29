@@ -56,6 +56,9 @@ internal object IslandRuntime {
      *  screen together, and a notification does not drop a card under it. */
     val homeCovered: Boolean get() = (launcherInFront && homeTakeover) || searchOverApp
 
+    /** The everywhere island is off screen over an app the person chose to hide it over (HideOverApps), as the overlay last decided. */
+    @Volatile var hiddenOverApp = false
+
     fun updateOverlay(active: Boolean) {
         overlayActive = active
         if (!active) { state.collapse(); state.dismissFlash(); overlayAboveStatusBar = false }

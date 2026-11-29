@@ -26,8 +26,9 @@ internal object PopupHandoff {
     enum class Action { TURN_OFF, TURN_ON, NONE }
 
     /** Whether the island should have the pop-ups now: the person asked, and it can show a notification (and a call) whatever is in front. */
-    fun wanted(option: Boolean, peekOn: Boolean, listenerConnected: Boolean, islandEverywhere: Boolean, overlayShowing: Boolean): Boolean =
-        option && peekOn && listenerConnected && islandEverywhere && overlayShowing
+    fun wanted(option: Boolean, peekOn: Boolean, listenerConnected: Boolean, islandEverywhere: Boolean, overlayShowing: Boolean,
+        homeReady: Boolean = true): Boolean =
+        option && peekOn && listenerConnected && islandEverywhere && overlayShowing && homeReady
 
     /** What to do to the system's pop-ups, given what is wanted, whether they are on, and whether Uno is the one that turned them off. */
     fun next(wanted: Boolean, popupsOn: Boolean, turnedOffByUno: Boolean): Action = when {
@@ -47,6 +48,14 @@ internal object PopupHandoff {
         else -> Status.ACTIVE
     }
 
+    /**
+     * Whether to open a notification's full-screen alert (an alarm or a timer going off) ourselves. With pop-ups off, Android opens it only
+     * over the lock screen, so while the phone is unlocked an alarm would ring with nothing on screen. A call has the island's own card
+     * (IncomingCallSurface); anything else with a full-screen alert gets its screen opened, once, when it is first posted.
+     */
+    fun opensFullScreen(hasFullScreen: Boolean, isCall: Boolean, ownApp: Boolean, firstPost: Boolean, handedOff: Boolean, locked: Boolean): Boolean =
+        hasFullScreen && !isCall && !ownApp && firstPost && handedOff && !locked
+
     fun granted(context: Context): Boolean =
         context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
 
@@ -64,7 +73,9 @@ internal object PopupHandoff {
         val app = context.applicationContext
         val prefs = prefs(app)
         val wanted = wanted(prefs.getBoolean(OPTION_KEY, false), prefs.getBoolean("notificationPeek", false),
-            com.jake.duolauncher.NotificationFeed.connected, prefs.getBoolean("islandEverywhere", false), IslandRuntime.overlayActive) && granted(app)
+            com.jake.duolauncher.NotificationFeed.connected, prefs.getBoolean("islandEverywhere", false), IslandRuntime.overlayActive,
+            // Home hands new notifications to the island (NotificationFeed.onPeek); until it has started, nothing would show them.
+            homeReady = com.jake.duolauncher.NotificationFeed.onPeek != null) && granted(app)
         val turnedOff = prefs.getBoolean(TURNED_OFF_KEY, false)
         val on = popupsOn(app)
         when (next(wanted, on, turnedOff)) {

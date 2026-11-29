@@ -62,6 +62,7 @@ internal object SettingsSearch {
         SettingEntry("App Shortcuts", CustomizationPage.ISLAND_SHOWS, "island quick apps"),
         SettingEntry("Show Notifications", CustomizationPage.ISLAND_NOTIFICATIONS, "island card peek"),
         SettingEntry("Action Buttons", CustomizationPage.ISLAND_NOTIFICATIONS, "island reply notification"),
+        SettingEntry("Replace Android's Pop-ups", CustomizationPage.ISLAND_NOTIFICATIONS, "heads up pop up popups do not disturb dnd double notifications sound vibration"),
         SettingEntry("What a Notification Card Shows", CustomizationPage.ISLAND_NOTIFICATIONS, "island app name title text privacy"),
         SettingEntry("Hide Words", CustomizationPage.ISLAND_NOTIFICATIONS, "island block filter peek notifications containing"),
         SettingEntry("Paused Media", CustomizationPage.ISLAND_SHOWS, "island resume minutes music podcasts"),

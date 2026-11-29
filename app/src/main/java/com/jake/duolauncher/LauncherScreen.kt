@@ -808,6 +808,8 @@ internal fun LauncherScreen(
         val homeInsets = (if (iosLayout || homeEditing) WindowInsets.systemBarsIgnoringVisibility else WindowInsets.systemBars).union(WindowInsets.displayCutout)
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(homeInsets)) {
             val wide = maxWidth.value >= 650f
+            val sidewaysHome = maxWidth > maxHeight
+            SideEffect { HomeScrollRegistry.sideways = sidewaysHome }
             val preset = if (wide) state.expanded else state.compact
             val density = LocalDensity.current
             val inLibrary = pager.currentPage == visibleHomePages

@@ -720,10 +720,13 @@ internal const val LABEL_SP = 12
  * opens Settings or the shade; pressing Home takes every page back to its top.
  */
 internal object HomeScrollRegistry {
+    /** Home is sideways (wider than tall): only then does a page scroll ahead of Home's swipes. Upright, the first swipe up is always
+     *  Settings and the first pull down always the shade, as before, however tall the page is. */
+    var sideways by androidx.compose.runtime.mutableStateOf(false)
     val panes = mutableMapOf<Int, Pair<androidx.compose.ui.geometry.Rect, androidx.compose.foundation.ScrollState>>()
 
     /** Whether a drag from [point] with the finger moving up ([upward]) or down scrolls a page's grid instead of opening anything. */
-    fun takes(point: Offset, upward: Boolean): Boolean = panes.values.any { (bounds, scroll) ->
+    fun takes(point: Offset, upward: Boolean): Boolean = sideways && panes.values.any { (bounds, scroll) ->
         bounds.contains(point) && if (upward) scroll.canScrollForward else scroll.canScrollBackward
     }
 
@@ -732,11 +735,11 @@ internal object HomeScrollRegistry {
 
 /** A soft fade along the edge a scrolling page has more rows past, so it is plain there is more; nothing on a page that fits. */
 private fun Modifier.scrollEdgeFade(scroll: androidx.compose.foundation.ScrollState): Modifier = this
-    .graphicsLayer { compositingStrategy = if (scroll.maxValue > 0) androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+    .graphicsLayer { compositingStrategy = if (HomeScrollRegistry.sideways && scroll.maxValue > 0) androidx.compose.ui.graphics.CompositingStrategy.Offscreen
         else androidx.compose.ui.graphics.CompositingStrategy.Auto }
     .drawWithContent {
         drawContent()
-        if (scroll.maxValue <= 0) return@drawWithContent
+        if (!HomeScrollRegistry.sideways || scroll.maxValue <= 0) return@drawWithContent
         val fade = 28.dp.toPx().coerceAtMost(size.height / 4f)
         val top = if (scroll.canScrollBackward) 0f else 1f
         val bottom = if (scroll.canScrollForward) 0f else 1f

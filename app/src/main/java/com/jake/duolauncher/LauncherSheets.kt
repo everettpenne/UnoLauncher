@@ -227,6 +227,17 @@ internal fun WidgetActions(
                             }
                         }
                     }
+                    // The assistant's blob: where its moods take their colours from.
+                    if (placement.id == com.jake.duolauncher.widgets.UnoWidgets.BLOB && stackMembers.isEmpty()) {
+                        val chosen = com.jake.duolauncher.widgets.BlobColourSource.of(com.jake.duolauncher.widgets.WidgetData.get(placement.slot, "colours"))
+                        CustomizeHeading("Colours", "Where its moods take their colours from: its own, the phone's Material You colours, or your wallpaper's. Something going wrong is always red.")
+                        SwatchGrid(Modifier.testTag("blob-colours-${placement.slot}")) {
+                            com.jake.duolauncher.widgets.BlobColourSource.entries.forEach { source ->
+                                SwatchTile(source.label, chosen == source, "blob-colours-${source.name.lowercase()}-${placement.slot}",
+                                    { com.jake.duolauncher.widgets.WidgetData.set(placement.slot, "colours", source.name) }, it) { BlobColourSample(source) }
+                            }
+                        }
+                    }
                     // A stack: a shape for each of its widgets that can have one. The stack takes the shape of the widget it shows, and
                     // morphs from one to the next as it turns.
                     if (stackMembers.isNotEmpty()) {
@@ -353,6 +364,19 @@ private fun CustomizeHeading(title: String, detail: String? = null) {
         Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
         detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
+}
+
+/** Three discs of the colours a blob colour choice draws on: its own teal, violet and orange, the phone's three accents, or the launcher's accent. */
+@Composable
+private fun BlobColourSample(source: com.jake.duolauncher.widgets.BlobColourSource) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val colours = when (source) {
+        com.jake.duolauncher.widgets.BlobColourSource.OWN -> listOf(Color(0xFF1AA3B8), Color(0xFF8A4DFF), Color(0xFFFF8A1F))
+        com.jake.duolauncher.widgets.BlobColourSource.MATERIAL -> if (android.os.Build.VERSION.SDK_INT >= 31) listOf(android.R.color.system_accent1_400,
+            android.R.color.system_accent2_400, android.R.color.system_accent3_400).map { Color(context.getColor(it)) } else listOf(Color.Gray, Color.Gray, Color.Gray)
+        com.jake.duolauncher.widgets.BlobColourSource.WALLPAPER -> launcherAccent().first.let { listOf(it, it.copy(alpha = .7f), it.copy(alpha = .45f)) }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { colours.forEach { Box(Modifier.size(14.dp).clip(CircleShape).background(it)) } }
 }
 
 /** Swatches three to a row, each given the [Modifier] that sizes it. */

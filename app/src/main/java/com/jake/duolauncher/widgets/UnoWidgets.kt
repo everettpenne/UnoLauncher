@@ -49,6 +49,7 @@ internal object UnoWidgets {
     const val DICE = -47
     const val STORAGE = -48
     const val TORCH = -49
+    const val BLOB = -50
 
     val all: List<UnoWidgetDef> = listOf(
         UnoWidgetDef(BATTERY, "Battery", "A ring for the charge level, and time to full while charging.", 2, 2) { s, o -> BatteryFace(s, o) },
@@ -80,6 +81,7 @@ internal object UnoWidgets {
         UnoWidgetDef(DICE, "Dice", "Two dice. Tap to roll.", 2, 2) { s, o -> DiceFace(s, o) },
         UnoWidgetDef(STORAGE, "Storage", "How full the phone is and what's free. Tap for storage settings.", 2, 2) { s, o -> StorageFace(s, o) },
         UnoWidgetDef(TORCH, "Torch", "The phone's light, on and off with a tap.", 2, 2) { s, o -> TorchFace(s, o) },
+        UnoWidgetDef(BLOB, "Assistant", "A small creature that shows what the assistant is doing: thinking, answering, done, or asleep. Tap to ask.", 2, 2) { s, o -> BlobFace(s, o) },
     )
 
     fun byId(id: Int): UnoWidgetDef? = all.firstOrNull { it.id == id }

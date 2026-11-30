@@ -259,6 +259,12 @@ class LauncherBackgroundController(
         if (systemSync) pushToSystem(null)
     }
 
+    /** As [chooseSystemSync] but sending nothing now: for the wallpaper editor, where Done sends the picture being made. */
+    fun stageSystemSync(on: Boolean) {
+        prefs.edit().putBoolean(SYSTEM_SYNC, on).apply()
+        systemSync = on
+    }
+
     /** Turns "also set Android's home and lock screen" on or off. Turning it on sends the current background at once. */
     fun chooseSystemSync(on: Boolean) {
         prefs.edit().putBoolean(SYSTEM_SYNC, on).apply()

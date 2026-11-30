@@ -26,6 +26,7 @@ internal object SettingsSearch {
         SettingEntry("Wallpaper Depth", CustomizationPage.APPEARANCE, "parallax 3d"),
         SettingEntry("App Icons", CustomizationPage.APP_ICONS, "icon style original themed tinted dark"),
         SettingEntry("Icon Lighting", CustomizationPage.APP_ICONS, "icons lit flat glass shine"),
+        SettingEntry("Wallpapers", CustomizationPage.WALLPAPERS, "wallpaper change background photo gallery featured graphical film glass collage glitch dunes folders collection"),
         SettingEntry("Icon Colour", CustomizationPage.APP_ICONS, "app icons accent color colour palette background card tint hue wallpaper custom picker themed tinted"),
         SettingEntry("Hyper Glass Look", CustomizationPage.APP_ICONS, "app icons hyper glass color colour app colors coloured logo clear transparent white black accent experimental"),
         SettingEntry("Icon Style: Hyper Glass (experimental)", CustomizationPage.APP_ICONS, "app icons hyper glass refraction distortion liquid experimental"),
@@ -157,6 +158,7 @@ internal object SettingsSearch {
         CustomizationPage.STATUS_GRID -> "Line Up with Status Bar"
         CustomizationPage.ISLAND_STYLE -> "Island Style"
         CustomizationPage.APP_ICONS -> "App Icons"
+        CustomizationPage.WALLPAPERS -> "Wallpapers"
         CustomizationPage.ASSISTANT -> "Assistant"
         CustomizationPage.PRIVACY_DATA -> "Privacy"
         CustomizationPage.ISLAND_SHOWS -> "What It Shows"

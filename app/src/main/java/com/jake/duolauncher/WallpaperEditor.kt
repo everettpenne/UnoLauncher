@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -106,6 +107,9 @@ internal fun WallpaperEditor(backgrounds: LauncherBackgroundController, state: L
                     }
                     if (photo != null) StyleName(adjust.style, backdrop, Modifier.align(Alignment.CenterHorizontally).padding(top = Space.M.dp))
                     if (builtin != null) EditorPill(builtin.label, backdrop, Modifier.align(Alignment.CenterHorizontally).padding(top = Space.M.dp))
+                    // Where Done will put it, as a Galaxy's preview says before you commit.
+                    EditorPill(if (backgrounds.systemSync) "Home and lock screen" else "Home screen", backdrop,
+                        Modifier.align(Alignment.CenterHorizontally).padding(top = Space.S.dp).testTag("wallpaper-target"))
                     backgrounds.errorMessage?.let { EditorPill(it, backdrop, Modifier.align(Alignment.CenterHorizontally).padding(top = Space.S.dp)) }
                     Spacer(Modifier.weight(1f))
                     AnimatedVisibility(adjusting && photo != null, enter = fadeIn() + slideInVertically { it / 3 }, exit = fadeOut() + slideOutVertically { it / 3 }) {
@@ -122,6 +126,9 @@ internal fun WallpaperEditor(backgrounds: LauncherBackgroundController, state: L
                         }
                         EditorCircle(Icons.Rounded.GridView, stringResource(R.string.wallpaper_show_home), showHome, backdrop, "wallpaper-home-toggle") {
                             showHome = !showHome
+                        }
+                        EditorCircle(Icons.Rounded.Lock, "Lock screen too", backgrounds.systemSync, backdrop, "wallpaper-lock-toggle") {
+                            backgrounds.stageSystemSync(!backgrounds.systemSync)
                         }
                     }
                 }

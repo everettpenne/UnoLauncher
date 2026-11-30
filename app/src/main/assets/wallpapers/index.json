@@ -1,0 +1,271 @@
+{
+ "version": 1,
+ "sections": [
+  {
+   "title": "Featured",
+   "ids": [
+    "opal",
+    "scene-blossom-lake",
+    "moonrise",
+    "collage-menagerie",
+    "film-magnolia",
+    "glitch-avenue",
+    "glass-hydrangea-ball",
+    "canyon",
+    "scene-earthrise",
+    "daisies"
+   ]
+  },
+  {
+   "title": "Graphical",
+   "ids": [
+    "opal",
+    "moonrise",
+    "canyon",
+    "pearl",
+    "reed",
+    "lens",
+    "glacier",
+    "daisies",
+    "panes",
+    "poppies"
+   ]
+  },
+  {
+   "title": "Film",
+   "ids": [
+    "film-magnolia",
+    "film-poppies",
+    "film-poppy-sky",
+    "film-blossom",
+    "film-buttercups",
+    "film-daisies",
+    "film-cosmos",
+    "film-fern"
+   ]
+  },
+  {
+   "title": "Glass",
+   "ids": [
+    "glass-hydrangea-ball",
+    "glass-fern-rings",
+    "glass-tulip-rings",
+    "glass-succulents-reeded",
+    "glass-leaves-reeded",
+    "collage-glasshouse"
+   ]
+  },
+  {
+   "title": "Scenes and collages",
+   "ids": [
+    "scene-blossom-lake",
+    "scene-earthrise",
+    "collage-menagerie",
+    "collage-prints"
+   ]
+  },
+  {
+   "title": "Glitch",
+   "ids": [
+    "glitch-avenue",
+    "glitch-torii",
+    "glitch-forest",
+    "glitch-lindens"
+   ]
+  }
+ ],
+ "wallpapers": [
+  {
+   "id": "opal",
+   "title": "Opal",
+   "file": "opal.webp",
+   "light": false
+  },
+  {
+   "id": "scene-blossom-lake",
+   "title": "Blossom lake",
+   "file": "scene-blossom-lake.webp",
+   "light": false
+  },
+  {
+   "id": "moonrise",
+   "title": "Moonrise",
+   "file": "moonrise.webp",
+   "light": false
+  },
+  {
+   "id": "collage-menagerie",
+   "title": "Menagerie",
+   "file": "collage-menagerie.webp",
+   "light": false
+  },
+  {
+   "id": "film-magnolia",
+   "title": "Magnolia",
+   "file": "film-magnolia.webp",
+   "light": true
+  },
+  {
+   "id": "glitch-avenue",
+   "title": "Avenue",
+   "file": "glitch-avenue.webp",
+   "light": false
+  },
+  {
+   "id": "glass-hydrangea-ball",
+   "title": "Hydrangea",
+   "file": "glass-hydrangea-ball.webp",
+   "light": false
+  },
+  {
+   "id": "canyon",
+   "title": "Canyon",
+   "file": "canyon.webp",
+   "light": true
+  },
+  {
+   "id": "scene-earthrise",
+   "title": "Earthrise",
+   "file": "scene-earthrise.webp",
+   "light": false
+  },
+  {
+   "id": "daisies",
+   "title": "Daisies",
+   "file": "daisies.webp",
+   "light": true
+  },
+  {
+   "id": "pearl",
+   "title": "Pearl",
+   "file": "pearl.webp",
+   "light": true
+  },
+  {
+   "id": "reed",
+   "title": "Reed",
+   "file": "reed.webp",
+   "light": true
+  },
+  {
+   "id": "lens",
+   "title": "Lens",
+   "file": "lens.webp",
+   "light": false
+  },
+  {
+   "id": "glacier",
+   "title": "Glacier",
+   "file": "glacier.png",
+   "light": true
+  },
+  {
+   "id": "panes",
+   "title": "Panes",
+   "file": "panes.webp",
+   "light": false
+  },
+  {
+   "id": "poppies",
+   "title": "Poppies",
+   "file": "poppies.webp",
+   "light": true
+  },
+  {
+   "id": "film-poppies",
+   "title": "Poppy field",
+   "file": "film-poppies.webp",
+   "light": false
+  },
+  {
+   "id": "film-poppy-sky",
+   "title": "Poppy",
+   "file": "film-poppy-sky.webp",
+   "light": false
+  },
+  {
+   "id": "film-blossom",
+   "title": "Blossom",
+   "file": "film-blossom.webp",
+   "light": false
+  },
+  {
+   "id": "film-buttercups",
+   "title": "Buttercups",
+   "file": "film-buttercups.webp",
+   "light": false
+  },
+  {
+   "id": "film-daisies",
+   "title": "Ox-eye daisies",
+   "file": "film-daisies.webp",
+   "light": false
+  },
+  {
+   "id": "film-cosmos",
+   "title": "Cosmos",
+   "file": "film-cosmos.webp",
+   "light": false
+  },
+  {
+   "id": "film-fern",
+   "title": "Fern",
+   "file": "film-fern.webp",
+   "light": false
+  },
+  {
+   "id": "glass-fern-rings",
+   "title": "Fiddlehead",
+   "file": "glass-fern-rings.webp",
+   "light": false
+  },
+  {
+   "id": "glass-tulip-rings",
+   "title": "Tulip",
+   "file": "glass-tulip-rings.webp",
+   "light": false
+  },
+  {
+   "id": "glass-succulents-reeded",
+   "title": "Succulents",
+   "file": "glass-succulents-reeded.webp",
+   "light": false
+  },
+  {
+   "id": "glass-leaves-reeded",
+   "title": "Bluebead lily",
+   "file": "glass-leaves-reeded.webp",
+   "light": false
+  },
+  {
+   "id": "collage-glasshouse",
+   "title": "Glasshouse",
+   "file": "collage-glasshouse.webp",
+   "light": false
+  },
+  {
+   "id": "collage-prints",
+   "title": "Prints",
+   "file": "collage-prints.webp",
+   "light": true
+  },
+  {
+   "id": "glitch-torii",
+   "title": "Torii",
+   "file": "glitch-torii.webp",
+   "light": false
+  },
+  {
+   "id": "glitch-forest",
+   "title": "Pines",
+   "file": "glitch-forest.webp",
+   "light": false
+  },
+  {
+   "id": "glitch-lindens",
+   "title": "Lindens",
+   "file": "glitch-lindens.webp",
+   "light": false
+  }
+ ]
+}

@@ -44,13 +44,13 @@ import androidx.compose.ui.unit.dp
  * and its widget and apps.
  */
 internal enum class CustomizationPage { OVERVIEW, APPEARANCE, HOME, GESTURES, SEARCH, ISLAND, KEYBOARD, PRIVACY, FEED, BACKUP, DEBUG, STATUS_GRID, ISLAND_STYLE,
-    APP_ICONS, ASSISTANT, PRIVACY_DATA, ISLAND_SHOWS, ISLAND_NOTIFICATIONS, ISLAND_EXTRAS }
+    APP_ICONS, ASSISTANT, PRIVACY_DATA, ISLAND_SHOWS, ISLAND_NOTIFICATIONS, ISLAND_EXTRAS, WALLPAPERS }
 
 /** Where the back arrow goes from a page: a sub-page goes back to its parent, every other page to the overview. */
 internal fun CustomizationPage.parent(): CustomizationPage = when (this) {
     CustomizationPage.STATUS_GRID, CustomizationPage.ISLAND_STYLE, CustomizationPage.ISLAND_SHOWS, CustomizationPage.ISLAND_NOTIFICATIONS,
     CustomizationPage.ISLAND_EXTRAS -> CustomizationPage.ISLAND
-    CustomizationPage.APP_ICONS -> CustomizationPage.APPEARANCE
+    CustomizationPage.APP_ICONS, CustomizationPage.WALLPAPERS -> CustomizationPage.APPEARANCE
     else -> CustomizationPage.OVERVIEW
 }
 
@@ -142,7 +142,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
             when (page) {
                 CustomizationPage.OVERVIEW -> OverviewPage(state, model, isDefaultHome, onMakeDefault, onPage, onClose)
                 CustomizationPage.APPEARANCE -> {
-                    WallpaperGroups(backgrounds, state, appearance.dark, onWallpaperPreview)
+                    WallpaperGroups(backgrounds, state, appearance.dark, onWallpaperPreview) { onPage(CustomizationPage.WALLPAPERS) }
                     AppearanceSettings(appearance, onAppearanceMode, onAppearanceManual, onAppearanceDeviceLocation, onAppearanceClear, onAppearanceCancelLocation)
                     GlassGroups(appearance, onGlass, onEdgeHighlight, onAesthetic, onTiltHighlight, onWallpaperColor, onWallpaperDepth, onWidgetStyle)
                     // App icons have a page of their own: a style, a shape, lighting and icon packs are a subject in themselves.
@@ -151,6 +151,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     }
                 }
                 CustomizationPage.APP_ICONS -> if (extras != null) ExtrasSettingsPage(extras, apps, ExtrasSection.ICONS)
+                CustomizationPage.WALLPAPERS -> WallpapersPage(backgrounds, appearance.dark)
                 CustomizationPage.ASSISTANT -> if (extras != null) ExtrasSettingsPage(extras, apps, ExtrasSection.ASSISTANT)
                 CustomizationPage.ISLAND_SHOWS -> if (extras != null) IslandSettingsGroups(extras, apps, IslandPart.SHOWS)
                 CustomizationPage.ISLAND_NOTIFICATIONS -> if (extras != null) IslandSettingsGroups(extras, apps, IslandPart.NOTIFICATIONS)
@@ -452,25 +453,25 @@ private fun HelpSection(icon: ImageVector, title: String, detail: String) {
  * Appearance's wallpaper groups: a phone-shaped preview of Home (tap it to edit the photo), then choosing a photo or a built-in scene, and
  * Android's own wallpaper. Choosing either opens the full-screen editor ([WallpaperEditor]); nothing changes until Done there.
  */
-@Composable private fun WallpaperGroups(backgrounds: LauncherBackgroundController, state: LauncherState, dark: Boolean, onWallpaperPreview: () -> Unit) {
-    MiniHomePreview(null, state, 228.dp, dark = dark, modifier = Modifier.clickable(enabled = backgrounds.photoSelected && !backgrounds.loading,
+@Composable private fun WallpaperGroups(backgrounds: LauncherBackgroundController, state: LauncherState, dark: Boolean, onWallpaperPreview: () -> Unit,
+    onChange: () -> Unit) {
+    MiniHomePreview(null, state, 264.dp, dark = dark, modifier = Modifier.clickable(enabled = backgrounds.photoSelected && !backgrounds.loading,
         role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Edit photo", onClick = backgrounds::adjustCurrent))
     if (backgrounds.loading && !backgrounds.previewPending) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("background-loading"), color = SettingsAccent)
     (backgrounds.errorMessage ?: backgrounds.successMessage)?.takeIf { !backgrounds.previewPending }?.let { message ->
         GlassButton(onClick = backgrounds::clearMessage, modifier = Modifier.fillMaxWidth().testTag("background-message")) { Text(message) }
     }
-    SettingsGroup(header = "Wallpaper", footer = "Swipe to try styles and pinch with two fingers to frame the photo before you tap Done.") {
-        row { ActionRow(if (backgrounds.photoSelected) stringResource(com.jake.duolauncher.R.string.wallpaper_choose_different) else stringResource(com.jake.duolauncher.R.string.wallpaper_choose_photo),
-            "background-choose", enabled = !backgrounds.loading, onClick = backgrounds::choosePhoto) }
-        if (backgrounds.photoSelected) row { ActionRow("Edit Photo", "background-adjust", enabled = !backgrounds.loading, onClick = backgrounds::adjustCurrent) }
-        if (backgrounds.photoSelected) row { ActionRow("Remove Photo", "background-reset", destructive = true, onClick = backgrounds::reset) }
+    // As on a Galaxy: what you have now, one button to change it, and the picking on a page of its own.
+    Text(when { !backgrounds.photoSelected -> backgrounds.builtin.label; backgrounds.systemSync -> "Home and lock screen"; else -> "Home screen" },
+        Modifier.fillMaxWidth().testTag("wallpaper-current"), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        style = UnoType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    GlassButton("Change Wallpaper", onChange, Modifier.fillMaxWidth(), prominent = true, tag = "wallpaper-change")
+    if (backgrounds.photoSelected) SettingsGroup(footer = "Edit reframes the picture and changes its style, blur and brightness. Remove goes back to ${backgrounds.builtin.label}.") {
+        row { ActionRow("Edit Wallpaper", "background-adjust", enabled = !backgrounds.loading, onClick = backgrounds::adjustCurrent) }
+        row { ActionRow("Remove Wallpaper", "background-reset", destructive = true, onClick = backgrounds::reset) }
     }
-    SettingsGroup(header = "Built-in", footer = "The scenes follow light and dark.") {
-        row { Box(Modifier.padding(vertical = Space.M.dp)) { BuiltInBackgroundPicker(backgrounds.builtin.takeIf { !backgrounds.photoSelected }, backgrounds::chooseBuiltin, dark) } }
-    }
-    WallpaperFolderGroups(backgrounds)
-    SettingsGroup(footer = "Android Wallpaper Too also sets the phone's own Home and lock screen to the picture you choose here, replacing what is there. Nothing leaves the phone.") {
-        row { SettingsSwitch("Android Wallpaper Too", backgrounds.systemSync, backgrounds::chooseSystemSync, "system-wallpaper-sync-switch") }
+    SettingsGroup(footer = "Lock Screen Too also sets the phone's own Home and lock screen to the picture you choose here, replacing what is there. Nothing leaves the phone.") {
+        row { SettingsSwitch("Lock Screen Too", backgrounds.systemSync, backgrounds::chooseSystemSync, "system-wallpaper-sync-switch") }
         row { ActionRow("Open Android Wallpaper", "wallpaper-preview", onClick = onWallpaperPreview) }
     }
 }
@@ -480,7 +481,7 @@ private fun HelpSection(icon: ImageVector, title: String, detail: String) {
  * built-in scenes, then Add Folder. Tapping a picture opens it in the wallpaper editor, as a photo from the picker does. Uno reads only these
  * folders, and gives a folder's access back when it is removed.
  */
-@Composable private fun WallpaperFolderGroups(backgrounds: LauncherBackgroundController) {
+@Composable internal fun WallpaperFolderGroups(backgrounds: LauncherBackgroundController) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var revision by remember { mutableIntStateOf(0) }
     val folders by produceState(emptyList<Pair<WallpaperFolder, List<WallpaperImage>>>(), revision) {
@@ -545,7 +546,7 @@ private fun HelpSection(icon: ImageVector, title: String, detail: String) {
 
 /** The built-in scenes, three to a row; [selected] (null while a photo is the background) is ringed in the accent. Tiles nest concentrically:
  *  a small-cornered tile, and the scene inside it inset 6 dp with its radius 6 dp less. */
-@Composable private fun BuiltInBackgroundPicker(selected: BuiltinBackground?, onSelect: (BuiltinBackground) -> Unit, dark: Boolean) {
+@Composable internal fun BuiltInBackgroundPicker(selected: BuiltinBackground?, onSelect: (BuiltinBackground) -> Unit, dark: Boolean) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // Three to a row, each tall enough to show the scene itself.
         BuiltinBackground.entries.chunked(3).forEach { row ->

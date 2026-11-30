@@ -60,6 +60,19 @@ class IconAccentRulesTest {
         assertTrue(IconAccentRules.fromWallpaper(emptyList()).isEmpty())
     }
 
+    @Test fun suggestionsAreAFewFromTheWallpaperThenTheSystemsOwn() {
+        val wheel = (0 until 360 step 30).map { AccentMath.fromHsl(it.toFloat(), .7f, .5f) }
+        val system = listOf(AccentMath.fromHsl(15f, .6f, .5f), AccentMath.fromHsl(200f, .6f, .5f), AccentMath.fromHsl(2f, .6f, .5f), 0xFF777777.toInt())
+        val picks = IconAccentRules.suggested(wheel, system)
+        // Five from the wallpaper (0, 30 .. 120 degrees), then the one system colour that is a new hue; a repeat and a grey are left out.
+        assertEquals(6, picks.size)
+        assertTrue(IconAccentRules.hueDistance(IconAccentRules.hueOf(picks[5]), 200f) < 3f)
+        assertTrue(IconAccentRules.suggested(wheel, (0 until 360 step 10).map { AccentMath.fromHsl(it + 5f, .7f, .45f) }, apart = 4f).size == IconAccentRules.MAX_SUGGESTED)
+        // A grey wallpaper still gets the system's colours.
+        assertEquals(2, IconAccentRules.suggested(listOf(0xFF808080.toInt()), system.take(2)).size)
+        picks.forEach { assertTrue(whiteOn(it) >= IconAccentRules.MIN_WHITE_CONTRAST - .01f) }
+    }
+
     @Test fun onlyStylesWithAColourOfferOne() {
         assertTrue(IconAccentRules.applies(IconStyle.HYPER_ACCENT))
         assertTrue(IconAccentRules.applies(IconStyle.THEMED))

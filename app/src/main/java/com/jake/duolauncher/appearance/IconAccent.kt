@@ -61,6 +61,25 @@ internal object IconAccentRules {
         return out
     }
 
+    /** How many colours are suggested at most, Automatic aside: a row to choose from at a glance, not a palette to study. */
+    const val MAX_SUGGESTED = 8
+    const val MAX_FROM_WALLPAPER = 5
+
+    /**
+     * The suggestions: up to [MAX_FROM_WALLPAPER] of the wallpaper's colours, then Android's own accent colours ([system], the phone's
+     * Material You palette) where they are not a hue already offered, [MAX_SUGGESTED] in all.
+     */
+    fun suggested(wallpaper: List<Int>, system: List<Int>, apart: Float = 28f): List<Int> {
+        val out = ArrayList(fromWallpaper(wallpaper, MAX_FROM_WALLPAPER, apart))
+        for (colour in system) {
+            if (out.size >= MAX_SUGGESTED) break
+            val hsl = AccentMath.toHsl(colour)
+            if (hsl[1] < .12f || out.any { hueDistance(hueOf(it), hsl[0]) < apart }) continue
+            out += card(colour or (0xFF shl 24))
+        }
+        return out
+    }
+
     fun hueDistance(a: Float, b: Float): Float = abs(a - b).let { min(it, 360f - it) }
 
     /** Whether an icon style has a colour to choose. */

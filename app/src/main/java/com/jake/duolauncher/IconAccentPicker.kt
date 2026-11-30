@@ -51,9 +51,18 @@ internal fun IconAccentGroup(selected: Int, style: IconStyle, onPick: (Int) -> U
     val dark = DuoAppearanceRuntime.dark
     val revision = LauncherBackgroundCache.revision.intValue
     val automatic = (LocalWallpaperAccent.current?.accent ?: IosOrange).toArgb()
-    val wallpaper by produceState(emptyList<Int>(), dark, revision) {
-        value = withContext(Dispatchers.Default) { runCatching { IconAccentRules.fromWallpaper(WallpaperAccents.swatches(context, dark)) }.getOrDefault(emptyList()) }
+    // Android's own accents (Material You, Android 12 and later), read fresh so a system palette change shows the next time the page opens.
+    val system = remember(dark, revision) {
+        if (android.os.Build.VERSION.SDK_INT < 31) emptyList() else runCatching {
+            listOf(android.R.color.system_accent1_500, android.R.color.system_accent3_500, android.R.color.system_accent2_500).map { context.getColor(it) }
+        }.getOrDefault(emptyList())
     }
+    val suggested by produceState(emptyList<Int>(), dark, revision, system) {
+        value = withContext(Dispatchers.Default) { runCatching { IconAccentRules.suggested(WallpaperAccents.swatches(context, dark), system) }.getOrDefault(emptyList()) }
+    }
+    // The presets and the mixer are for a colour the suggestions do not have: closed until asked for, open if such a colour is in use.
+    var more by remember { mutableStateOf(false) }
+    val custom = selected != IconAccentRules.AUTOMATIC && selected !in suggested && suggested.isNotEmpty()
     val shown = if (selected == IconAccentRules.AUTOMATIC) automatic else selected
     var hue by remember(selected) { mutableFloatStateOf(IconAccentRules.hueOf(shown)) }
     var tone by remember(selected) { mutableFloatStateOf(IconAccentRules.toneOf(shown)) }
@@ -62,8 +71,8 @@ internal fun IconAccentGroup(selected: Int, style: IconStyle, onPick: (Int) -> U
     val preview = if (mixing) IconAccentRules.custom(hue, tone) else shown
     val ink = MaterialTheme.colorScheme.onSurface
     SettingsGroup(header = "Icon Colour", footer = when {
-        style == IconStyle.HYPER_ACCENT -> "The card behind White on Accent icons. Automatic follows the launcher's accent. A very light colour is deepened a little so the white picture stays readable."
-        else -> "The tint of themed icons. Automatic follows the launcher's accent, or the wallpaper where Tinted says so."
+        style == IconStyle.HYPER_ACCENT -> "The card behind White on Accent icons. Automatic follows the launcher's accent; the others are taken from your wallpaper and from Android's own colours. A very light colour is deepened a little so the white picture stays readable."
+        else -> "The tint of themed icons. Automatic follows the launcher's accent, or the wallpaper where Tinted says so; the others are taken from your wallpaper and from Android's own colours."
     }, tag = "icon-accent") {
         row { Row(Modifier.fillMaxWidth().padding(vertical = Space.M.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             listOf(Icons.Rounded.Phone, Icons.Rounded.Email, Icons.Rounded.PhotoCamera, Icons.Rounded.MusicNote).forEach { glyph ->
@@ -76,15 +85,16 @@ internal fun IconAccentGroup(selected: Int, style: IconStyle, onPick: (Int) -> U
                 modifier = Modifier.testTag("icon-accent-hex"))
         } }
         row { Column(Modifier.fillMaxWidth().padding(vertical = Space.M.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(if (wallpaper.isEmpty()) "Automatic" else "Automatic and from your wallpaper", style = UnoType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Suggested", style = UnoType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 AccentSwatch(Color(automatic), selected == IconAccentRules.AUTOMATIC, "Automatic", "icon-accent-auto", auto = true) { onPick(IconAccentRules.AUTOMATIC) }
-                wallpaper.forEachIndexed { i, c ->
-                    AccentSwatch(Color(c), selected == c, "Wallpaper colour ${i + 1}", "icon-accent-wallpaper-$i") { onPick(c) }
+                suggested.forEachIndexed { i, c ->
+                    AccentSwatch(Color(c), selected == c, "Suggested colour ${i + 1}", "icon-accent-suggested-$i") { onPick(c) }
                 }
             }
         } }
-        row { Column(Modifier.fillMaxWidth().padding(vertical = Space.M.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        row { ActionRow(if (more || custom) "Fewer Colours" else "More Colours", "icon-accent-more") { more = !(more || custom) } }
+        if (more || custom) row { Column(Modifier.fillMaxWidth().padding(vertical = Space.M.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Colours", style = UnoType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 IconAccentRules.presets.forEach { c ->
@@ -92,7 +102,7 @@ internal fun IconAccentGroup(selected: Int, style: IconStyle, onPick: (Int) -> U
                 }
             }
         } }
-        row { Column(Modifier.fillMaxWidth().padding(vertical = Space.M.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (more || custom) row { Column(Modifier.fillMaxWidth().padding(vertical = Space.M.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Mix your own", style = UnoType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant)
             ColourStrip(hue / 360f, (0..12).map { Color(IconAccentRules.custom(it * 30f, tone)) }, "Hue", "icon-accent-hue",
                 onChange = { hue = it * 360f; mixing = true }, onDone = { onPick(IconAccentRules.custom(hue, tone)) })

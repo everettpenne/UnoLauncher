@@ -12,7 +12,7 @@ internal object SettingsSearch {
         // Appearance
         SettingEntry("Wallpaper", CustomizationPage.APPEARANCE, "background photo image choose edit styles duotone black white blur crop"),
         SettingEntry("Edit Photo", CustomizationPage.APPEARANCE, "wallpaper adjust crop zoom brightness warmth style"),
-        SettingEntry("Android Wallpaper Too", CustomizationPage.APPEARANCE, "wallpaper system lock screen home also set"),
+        SettingEntry("Lock Screen Too", CustomizationPage.APPEARANCE, "wallpaper system lock screen home also set"),
         SettingEntry("Wallpaper Folders", CustomizationPage.APPEARANCE, "add folder directory pictures images gallery memory card downloads"),
         SettingEntry("Light & Dark", CustomizationPage.APPEARANCE, "dark mode night theme sunset sunrise appearance automatic"),
         SettingEntry("Look: Standard, Frosted Glass or Hyper Glass", CustomizationPage.APPEARANCE, "aesthetic theme style material liquid glass blur frosted hyper cards grain ios android dock panels"),

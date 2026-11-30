@@ -80,6 +80,9 @@ internal object IconAccentRules {
         return out
     }
 
+    /** A colour as it is written: #RRGGBB. */
+    fun hex(argb: Int): String = "#%06X".format(argb and 0xFFFFFF)
+
     fun hueDistance(a: Float, b: Float): Float = abs(a - b).let { min(it, 360f - it) }
 
     /** Whether an icon style has a colour to choose. */

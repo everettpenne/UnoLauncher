@@ -10,7 +10,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
@@ -76,16 +75,16 @@ internal fun IconAccentGroup(selected: Int, style: IconStyle, onPick: (Int) -> U
     }, tag = "icon-accent") {
         row { Row(Modifier.fillMaxWidth().padding(vertical = Space.M.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             listOf(Icons.Rounded.Phone, Icons.Rounded.Email, Icons.Rounded.PhotoCamera, Icons.Rounded.MusicNote).forEach { glyph ->
-                Box(Modifier.size(46.dp).clip(RoundedCornerShape(13.dp)).background(Color(IconAccentRules.card(preview))), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(46.dp).clip(Corner.icon).background(Color(IconAccentRules.card(preview))), contentAlignment = Alignment.Center) {
                     Icon(glyph, null, Modifier.size(26.dp), tint = Color.White)
                 }
             }
             Spacer(Modifier.weight(1f))
-            Text("#%06X".format(IconAccentRules.card(preview) and 0xFFFFFF), style = UnoType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Text(IconAccentRules.hex(IconAccentRules.card(preview)), style = UnoType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("icon-accent-hex"))
         } }
         row { Column(Modifier.fillMaxWidth().padding(vertical = Space.M.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Suggested", style = UnoType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(androidx.compose.ui.res.stringResource(R.string.icon_accent_suggested), style = UnoType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 AccentSwatch(Color(automatic), selected == IconAccentRules.AUTOMATIC, "Automatic", "icon-accent-auto", auto = true) { onPick(IconAccentRules.AUTOMATIC) }
                 suggested.forEachIndexed { i, c ->
@@ -95,15 +94,15 @@ internal fun IconAccentGroup(selected: Int, style: IconStyle, onPick: (Int) -> U
         } }
         row { ActionRow(if (more || custom) "Fewer Colours" else "More Colours", "icon-accent-more") { more = !(more || custom) } }
         if (more || custom) row { Column(Modifier.fillMaxWidth().padding(vertical = Space.M.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Colours", style = UnoType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(androidx.compose.ui.res.stringResource(R.string.icon_accent_colours), style = UnoType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 IconAccentRules.presets.forEach { c ->
-                    AccentSwatch(Color(c), selected == c, "#%06X".format(c and 0xFFFFFF), "icon-accent-preset-%06X".format(c and 0xFFFFFF)) { onPick(c) }
+                    AccentSwatch(Color(c), selected == c, IconAccentRules.hex(c), "icon-accent-preset-" + IconAccentRules.hex(c).drop(1)) { onPick(c) }
                 }
             }
         } }
         if (more || custom) row { Column(Modifier.fillMaxWidth().padding(vertical = Space.M.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Mix your own", style = UnoType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(androidx.compose.ui.res.stringResource(R.string.icon_accent_mix), style = UnoType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant)
             ColourStrip(hue / 360f, (0..12).map { Color(IconAccentRules.custom(it * 30f, tone)) }, "Hue", "icon-accent-hue",
                 onChange = { hue = it * 360f; mixing = true }, onDone = { onPick(IconAccentRules.custom(hue, tone)) })
             ColourStrip(tone, (0..8).map { Color(IconAccentRules.custom(hue, it / 8f)) }, "Tone, from pale to deep", "icon-accent-tone",
@@ -123,7 +122,7 @@ private fun AccentSwatch(colour: Color, selected: Boolean, label: String, tag: S
         .testTag(tag), contentAlignment = Alignment.Center) {
         Box(Modifier.size(if (selected) 32.dp else 38.dp).clip(CircleShape).background(colour).border(.5.dp, ink.copy(alpha = .18f), CircleShape),
             contentAlignment = Alignment.Center) {
-            if (auto) Text("A", color = Color.White, style = UnoType.footnote)
+            if (auto) Text(androidx.compose.ui.res.stringResource(R.string.icon_accent_auto_letter), color = Color.White, style = UnoType.footnote)
             else if (selected) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = Color.White)
         }
     }

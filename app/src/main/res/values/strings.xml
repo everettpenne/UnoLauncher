@@ -526,6 +526,10 @@
     <string name="wallpaper_choose_different">Choose a different photo</string>
     <string name="wallpaper_choose_photo">Choose a photo</string>
     <string name="wallpaper_done">Done</string>
+    <string name="icon_accent_suggested">Suggested</string>
+    <string name="icon_accent_colours">Colours</string>
+    <string name="icon_accent_mix">Mix your own</string>
+    <string name="icon_accent_auto_letter">A</string>
     <string name="wallpaper_show_home">Show Home</string>
     <string name="island_hide_words">Hide notifications containing…</string>
     <string name="library_a_to_z">A–Z</string>

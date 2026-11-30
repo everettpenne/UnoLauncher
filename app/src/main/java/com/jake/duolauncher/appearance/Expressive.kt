@@ -38,7 +38,9 @@ internal enum class DisplayFace(val label: String) {
     /** A marker hand. */
     MARKER("Marker"),
     /** Bagel Fat One: soft, puffy, very heavy. Bundled with Uno (the only face that is), so every phone has it. */
-    BAGEL("Bagel");
+    BAGEL("Bagel"),
+    /** Uno Pixel: Uno's own heavy pixel face (scripts/make-uno-pixel-font.py), capitals and figures. Bundled, so every phone has it. */
+    PIXEL("Pixel");
 }
 
 /** What a display face needs to be drawn: its family, weight, tracking, and how much bigger or smaller it is set than Inter at the same size. */
@@ -66,7 +68,7 @@ internal object DisplayFonts {
     fun resolve(face: DisplayFace): DisplayFace = if (face in bundled || fileFor(face) != null) face else DisplayFace.CLASSIC
 
     /** The faces that ship inside Uno rather than being read from the phone. */
-    private val bundled = setOf(DisplayFace.CLASSIC, DisplayFace.SYSTEM, DisplayFace.BAGEL)
+    private val bundled = setOf(DisplayFace.CLASSIC, DisplayFace.SYSTEM, DisplayFace.BAGEL, DisplayFace.PIXEL)
 
     private val cache = HashMap<DisplayFace, DisplayStyle>()
 
@@ -101,6 +103,8 @@ internal object DisplayFonts {
                 DisplayFace.EDITORIAL -> DisplayStyle(fromFile(FontWeight.Bold), FontWeight.Bold, -.02f, 1f)
                 DisplayFace.MARKER -> DisplayStyle(fromFile(FontWeight.Normal), FontWeight.Normal, 0f, 1.02f)
                 DisplayFace.BAGEL -> DisplayStyle(FontFamily(Font(com.jake.duolauncher.R.font.bagel_fat_one, FontWeight.Normal)), FontWeight.Normal, 0f, 1f)
+                // Wide and all capitals, so it is set a little smaller to take the room the others do.
+                DisplayFace.PIXEL -> DisplayStyle(FontFamily(Font(com.jake.duolauncher.R.font.uno_pixel, FontWeight.Normal)), FontWeight.Normal, 0f, .8f)
             }
         } }
     }

@@ -19,4 +19,25 @@ class LockClockTest {
         assertEquals(LockClock.Style.SERIF, LockClock.style("SERIF"))
         assertEquals(LockClock.Tint.WHITE, LockClock.tint("PURPLE"))
     }
+
+    @Test fun thePlayfulStylesAreKeptAndKnown() {
+        assertEquals(LockClock.Style.STACKED, LockClock.style("STACKED"))
+        assertEquals(LockClock.Style.PIXEL, LockClock.style("PIXEL"))
+        assertEquals(listOf(LockClock.Style.BUBBLE, LockClock.Style.PIXEL, LockClock.Style.STACKED), LockClock.Style.entries.filter(LockClock::playful))
+        // The earlier styles keep their places, so a saved choice still means what it did.
+        assertEquals(listOf("CLASSIC", "HEAVY", "THIN", "SERIF", "MONO"), LockClock.Style.entries.take(5).map { it.name })
+    }
+
+    @Test fun stackedSetsTheHourOverTheMinutesTwoFiguresEach() {
+        assertEquals("09" to "41", LockClock.stacked("9:41"))
+        assertEquals("19" to "47", LockClock.stacked("19:47"))
+        assertEquals("12" to "05", LockClock.stacked("12:05"))
+        assertEquals("00" to "00", LockClock.stacked(""))
+    }
+
+    @Test fun stackedsTonesAreACheckerboardAndItsFiguresLeanBothWays() {
+        assertEquals(listOf(false, true, true, false), listOf(0 to 0, 0 to 1, 1 to 0, 1 to 1).map { (r, c) -> LockClock.secondTone(r, c) })
+        org.junit.Assert.assertTrue(LockClock.lean(0) < 0f && LockClock.lean(1) > 0f)
+        org.junit.Assert.assertTrue((0..3).all { kotlin.math.abs(LockClock.lean(it)) <= 5f })
+    }
 }

@@ -78,11 +78,11 @@ class ExpressiveTest {
     @Test fun aFaceThePhoneDoesNotHaveIsClassic() {
         DisplayFonts.exists = { false }
         // Classic, System (the phone's default font, always there) and Bagel need no file; the rest are the phone's.
-        assertEquals(listOf(DisplayFace.CLASSIC, DisplayFace.SYSTEM, DisplayFace.BAGEL), DisplayFonts.available())
+        assertEquals(listOf(DisplayFace.CLASSIC, DisplayFace.SYSTEM, DisplayFace.BAGEL, DisplayFace.PIXEL), DisplayFonts.available())
         assertEquals(DisplayFace.BAGEL, DisplayFonts.resolve(DisplayFace.BAGEL))
         assertEquals(DisplayFace.CLASSIC, DisplayFonts.resolve(DisplayFace.SCRIPT))
         DisplayFonts.exists = { it.endsWith("DancingScript-Regular.ttf") }
-        assertEquals(listOf(DisplayFace.CLASSIC, DisplayFace.SYSTEM, DisplayFace.SCRIPT, DisplayFace.BAGEL), DisplayFonts.available())
+        assertEquals(listOf(DisplayFace.CLASSIC, DisplayFace.SYSTEM, DisplayFace.SCRIPT, DisplayFace.BAGEL, DisplayFace.PIXEL), DisplayFonts.available())
     }
 
     @Test fun theHeadlineRoundTripsThroughAThemeFile() {

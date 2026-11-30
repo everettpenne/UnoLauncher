@@ -359,4 +359,29 @@ class BlobRulesTest {
         repeat(60) { t += .05f; m.step(.05f, t, BlobPose(BlobMood.ALARMED, true)) }
         assertEquals(BlobEyes.SURPRISED, m.face); assertTrue(m.eye > .9f)
     }
+
+    @Test fun theOrbIsRoundWhenCalmAndRipplesWhenWorkedUp() {
+        val r = com.jake.duolauncher.widgets.BlobOrbRules
+        // Asleep (no ridges to speak of) its rim is a circle; worked up it is lobed, and the lobes travel as the creature's ridges do.
+        for (i in 0 until 12) assertEquals(1f, r.rim(i * .5f, .02f, 1f), 0f)
+        val lobed = (0 until 72).map { r.rim(it * 6.2831855f / 72, .28f, 0f) }
+        assertTrue(lobed.max() - lobed.min() > .15f); assertTrue(lobed.min() > .75f)
+        assertTrue(abs(r.rim(1f, .28f, 0f) - r.rim(1f, .28f, .6f)) > .02f)
+        // Its fluid: every pixel filled, not one flat colour, flowing while it works and still while it sleeps.
+        val f = com.jake.duolauncher.widgets.BlobOrbField(); val m = BlobMotion(); var t = 0f
+        fun shown(pose: BlobPose, seconds: Float): IntArray { var left = seconds; while (left > 0f) { t += .1f; left -= .1f; m.step(.1f, t, pose) }; f.render(m); return f.pixels.copyOf() }
+        val thinking = BlobPose(BlobMood.THINKING, false)
+        val one = shown(thinking, 3f); val flowed = m.flow; val two = shown(thinking, .3f)
+        // The clock its fluid flows by runs while it works.
+        assertTrue(m.flow > flowed + .3f)
+        assertTrue(one.all { it ushr 24 == 0xFF }); assertTrue(one.toSet().size > 50); assertFalse(one.contentEquals(two))
+        val asleep = BlobPose(BlobMood.SLEEPY, false, asleep = true)
+        shown(asleep, 12f); val still = shown(asleep, 2f); val stopped = m.flow
+        var most = 0
+        shown(asleep, 2f).forEachIndexed { i, p -> for (s in 0..16 step 8) most = maxOf(most, abs((p shr s and 0xFF) - (still[i] shr s and 0xFF))) }
+        assertTrue("a sleeping orb should be still, moved by $most", most <= 2)
+        assertEquals(stopped, m.flow, .01f)
+        assertEquals(com.jake.duolauncher.widgets.BlobLook.CREATURE, com.jake.duolauncher.widgets.BlobLook.of(""))
+        assertEquals(com.jake.duolauncher.widgets.BlobLook.ORB, com.jake.duolauncher.widgets.BlobLook.of("ORB"))
+    }
 }

@@ -34,6 +34,12 @@ internal enum class BlobMood(val label: String, val palette: IntArray, val spin:
 
 private fun pal(vararg rgb: Int) = IntArray(rgb.size) { rgb[it] or (0xFF shl 24) }
 
+/** What the assistant's widget looks like: the dithered creature, or a smooth orb of drifting colour that costs the processor less. Both are driven by the same [BlobMotion]. */
+internal enum class BlobLook(val label: String) {
+    CREATURE("Creature"), ORB("Orb");
+    companion object { fun of(raw: String): BlobLook = entries.firstOrNull { it.name == raw } ?: CREATURE }
+}
+
 /** Where the blob's moods take their colours from. */
 internal enum class BlobColourSource(val label: String) {
     OWN("Its own"), MATERIAL("Material You"), WALLPAPER("Wallpaper");
@@ -233,6 +239,8 @@ internal class BlobMotion {
      * comes to rest as what it is next. Not between two sleeping poses (a clip, a peek), which stay still.
      */
     var twirl = 0f; private set
+    /** How far it has turned in all, not wrapped at a full turn as [phase] is: the clock the orb's fluid flows by, which stops when it sleeps. */
+    var flow = 0f; private set
     private var was: BlobPose? = null
 
     /** Moves [dt] seconds toward [pose] at time [t] (seconds, any origin). [shake] is a number in -1..1 for the alarmed jitter. */
@@ -276,7 +284,9 @@ internal class BlobMotion {
         setColours(palette, min(1f, dt * 2.0f))
         val direction = if (mood.wobble && sin(t * .9f) < 0f) -1f else 1f
         val racing = if (mood.jitter && calm > .5f) 1f + .5f * sin(t * 29f) else 1f
-        phase = (phase + direction * dt * ((.12f * calm + spin * 4.2f) * racing + TWIRL_SPEED * turn)) % TAU
+        val turned = direction * dt * ((.12f * calm + spin * 4.2f) * racing + TWIRL_SPEED * turn)
+        phase = (phase + turned) % TAU
+        flow = (flow + turned) % FLOW_WRAP
         var height = ridges
         if (mood.pulse && calm > .5f) height *= .45f + .8f * abs(sin(t * 8.5f) * sin(t * 3.3f))
         // The turn raises its ridges whatever it was and whatever it will be, a sleeping ball's too.
@@ -318,6 +328,7 @@ internal class BlobMotion {
     private companion object {
         const val TAU = 6.2831855f
         const val TWIRL_SECONDS = 1.1f
+        const val FLOW_WRAP = 4096f
         /** Enough that the ridges go about once round in a turn. */
         const val TWIRL_SPEED = 11f
     }

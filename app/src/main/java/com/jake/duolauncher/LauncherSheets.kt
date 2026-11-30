@@ -229,6 +229,14 @@ internal fun WidgetActions(
                     }
                     // The assistant's blob: where its moods take their colours from.
                     if (placement.id == com.jake.duolauncher.widgets.UnoWidgets.BLOB && stackMembers.isEmpty()) {
+                        val look = com.jake.duolauncher.widgets.BlobLook.of(com.jake.duolauncher.widgets.WidgetData.get(placement.slot, "look"))
+                        CustomizeHeading("Form", "The dithered creature, or a smooth orb of drifting colour. Both show the same moods, eyes, sleep and reactions; the orb asks less of the processor.")
+                        SwatchGrid(Modifier.testTag("blob-look-${placement.slot}")) {
+                            com.jake.duolauncher.widgets.BlobLook.entries.forEach { kind ->
+                                SwatchTile(kind.label, look == kind, "blob-look-${kind.name.lowercase()}-${placement.slot}",
+                                    { com.jake.duolauncher.widgets.WidgetData.set(placement.slot, "look", kind.name) }, it) { BlobLookSample(kind) }
+                            }
+                        }
                         val chosen = com.jake.duolauncher.widgets.BlobColourSource.of(com.jake.duolauncher.widgets.WidgetData.get(placement.slot, "colours"))
                         CustomizeHeading("Colours", "Where its moods take their colours from: its own, the phone's Material You colours, or your wallpaper's. Something going wrong is always red.")
                         SwatchGrid(Modifier.testTag("blob-colours-${placement.slot}")) {
@@ -363,6 +371,24 @@ private fun CustomizeHeading(title: String, detail: String? = null) {
     Column(Modifier.padding(top = 6.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
         detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+/** A small picture of a look: the creature's lumpy, square-pixelled body, or the orb's smooth one. */
+@Composable
+private fun BlobLookSample(look: com.jake.duolauncher.widgets.BlobLook) {
+    androidx.compose.foundation.Canvas(Modifier.size(30.dp)) {
+        val teal = Color(0xFF1AA3B8); val pale = Color(0xFF7FE3DC); val deep = Color(0xFF12507A)
+        if (look == com.jake.duolauncher.widgets.BlobLook.ORB) {
+            drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(pale, teal, deep), center = androidx.compose.ui.geometry.Offset(size.width * .36f, size.height * .32f), radius = size.width * .8f), size.width * .46f)
+        } else {
+            val cell = size.width / 8f
+            for (y in 0 until 8) for (x in 0 until 8) {
+                val dx = x - 3.5f; val dy = y - 3.5f
+                if (dx * dx + dy * dy > 14.5f) continue
+                drawRect(if ((x + y) % 2 == 0 && x + y < 7) pale else if (x + y > 9) deep else teal, androidx.compose.ui.geometry.Offset(x * cell, y * cell), androidx.compose.ui.geometry.Size(cell, cell))
+            }
+        }
     }
 }
 

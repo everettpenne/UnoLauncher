@@ -454,10 +454,10 @@
     <!-- What's new (WhatsNew.kt): rewrite these with each release -->
     <string name="whats_new_title">What\'s new in Uno %1$s</string>
     <string name="whats_new_done">Got it</string>
-    <string name="whats_new_1">The Assistant widget now turns from one pose to the next: its eyes shut, its ridges rise and whirl once round it as its colours change, and it settles as what it is next.</string>
-    <string name="whats_new_2">Its reactions last longer: tickled, peeking, startled, relieved or staring at a new wallpaper, it stays that way three or four seconds before it sleeps again.</string>
-    <string name="whats_new_3">From 0.152.2: it sleeps when the assistant is not in use, and reacts to what you do on Home. Tap it twice to tickle it.</string>
-    <string name="whats_new_4">From 0.152: the Assistant widget itself, with colours from Material You or your wallpaper, and the fix for its battery drain.</string>
+    <string name="whats_new_1">The Assistant widget has a second form: a smooth Orb, a flat disc of flowing fluid in two tones of the mood\'s colour. Choose it in the widget\'s Customize sheet, under Form.</string>
+    <string name="whats_new_2">The orb is the same animal as the creature: the same moods and colours, eyes, sleep, reactions and turns. Its fluid flows faster and is stirred harder the harder the assistant works.</string>
+    <string name="whats_new_3">From 0.152.3: the widget turns from one pose to the next, and its reactions last longer. Tap it twice to tickle it.</string>
+    <string name="whats_new_4">From 0.152.2: it sleeps when the assistant is not in use, and is not redrawn while it does.</string>
     <!-- Island theme sharing as text -->
     <string name="island_theme_copy">Copy this theme as text</string>
     <string name="island_theme_paste">Paste a theme from text</string>

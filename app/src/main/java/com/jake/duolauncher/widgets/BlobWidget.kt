@@ -33,6 +33,9 @@ import androidx.lifecycle.repeatOnLifecycle
  * Whenever the assistant is not in use it is asleep: a smooth, still ball with its eyes shut, which now and then breathes, lets off a
  * few Z's, or stirs and blinks, and is otherwise not redrawn at all.
  *
+ * It has two looks (Customize › Form): this creature, and a smooth orb of flowing fluid ([drawOrb]) with the same moods, eyes, sleep and
+ * reactions, whose fluid is a small picture ([BlobOrbField]) drawn stretched and smoothed.
+ *
  * Its picture is [BlobRaster]'s 56 by 56 pixels, worked out off the main thread and drawn scaled up with the pixels left square. It is
  * redrawn only as often as its pose needs ([BlobRules.framesPerSecond]: one to fifteen times a second), only while Home is in front and
  * only while the widget is on the screen;
@@ -53,6 +56,17 @@ internal fun BlobFace(slot: Int, onOptions: () -> Unit) {
     val seen by rememberUpdatedState(onScreen)
     // Its moods' colours: its own, or made from the phone's Material You accents or the wallpaper's colours (Customize › Colours).
     val source = BlobColourSource.of(WidgetData.get(slot, "colours"))
+    // The creature, or the orb (Customize › Form): the orb's fluid is a smaller, simpler picture than the creature's.
+    val orb = BlobLook.of(WidgetData.get(slot, "look")) == BlobLook.ORB
+    val drawnAsOrb by rememberUpdatedState(orb)
+    val outline = remember { androidx.compose.ui.graphics.Path() }
+    val field = remember { BlobOrbField() }
+    val fluidBitmap = remember { android.graphics.Bitmap.createBitmap(BlobOrbField.SIZE, BlobOrbField.SIZE, android.graphics.Bitmap.Config.ARGB_8888) }
+    val fluid = remember(fluidBitmap) { fluidBitmap.asImageBitmap() }
+    // Android 13 and later draw the orb's fluid on the graphics chip, as fine as the screen; before that it is the small picture, smoothed.
+    val sharp: ((BlobMotion, androidx.compose.ui.geometry.Offset, Float) -> androidx.compose.ui.graphics.Brush)? = remember {
+        if (android.os.Build.VERSION.SDK_INT >= 33) runCatching { BlobOrbShader() }.getOrNull()?.let { made -> { m, c, reach -> made.brush(m, c, reach) } } else null
+    }
     val wallpaperRevision = LauncherBackgroundCache.revision.intValue
     val dark = DuoAppearanceRuntime.dark
     val palettes by produceState<Map<BlobMood, IntArray>?>(null, source, wallpaperRevision, dark) {
@@ -89,6 +103,7 @@ internal fun BlobFace(slot: Int, onOptions: () -> Unit) {
             var stateKey: Any? = null; var stateSince = last; var lastActive = -1L
             var asleepDrawn: BlobPose? = null
             var away = true
+            var asleepAsOrb = drawnAsOrb
             while (true) {
                 // Off the screen (another Home page is showing) it does nothing at all.
                 if (!seen) { kotlinx.coroutines.delay(400L); last = android.os.SystemClock.uptimeMillis(); asleepDrawn = null; away = true; continue }
@@ -107,7 +122,7 @@ internal fun BlobFace(slot: Int, onOptions: () -> Unit) {
                 if (p.nudge != null) lastActive = -1L else if (!BlobRules.resting(p)) lastActive = now
                 val fps = BlobRules.framesPerSecond(p, motion.settling, motion.twirl > 0f)
                 // Asleep and already drawn so: nothing to do but look again in a moment for the assistant waking or a clip starting.
-                if (animated && fps == 0 && asleepDrawn == p) { last = now; kotlinx.coroutines.delay(250L); continue }
+                if (animated && fps == 0 && asleepDrawn == p && asleepAsOrb == drawnAsOrb) { last = now; kotlinx.coroutines.delay(250L); continue }
                 // With animations off it takes each pose at once and holds still.
                 val dt = if (animated) ((now - last) / 1000f).coerceAtMost(BlobRules.LONGEST_STEP) else 10f
                 val t = if (animated) now % 3_600_000L / 1000f else 0f
@@ -115,9 +130,11 @@ internal fun BlobFace(slot: Int, onOptions: () -> Unit) {
                 // The sums are done off the main thread; only handing the finished picture over is done on it.
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     motion.step(dt, t, if (animated) p else p.copy(clip = null, clipT = 0f), (Math.random() * 2 - 1).toFloat(), paletteOf?.get(p.mood) ?: p.mood.palette)
-                    raster.render(motion, t)
+                    if (!drawnAsOrb) raster.render(motion, t) else if (sharp == null) field.render(motion)
                 }
-                bitmap.setPixels(raster.pixels, 0, BlobRaster.SIZE, 0, 0, BlobRaster.SIZE, BlobRaster.SIZE)
+                asleepAsOrb = drawnAsOrb
+                if (asleepAsOrb) { if (sharp == null) fluidBitmap.setPixels(field.pixels, 0, BlobOrbField.SIZE, 0, 0, BlobOrbField.SIZE, BlobOrbField.SIZE) }
+                else bitmap.setPixels(raster.pixels, 0, BlobRaster.SIZE, 0, 0, BlobRaster.SIZE, BlobRaster.SIZE)
                 said = BlobRules.describe(p)
                 frame++
                 asleepDrawn = if (fps == 0) p else null
@@ -143,6 +160,8 @@ internal fun BlobFace(slot: Int, onOptions: () -> Unit) {
             // A layer of its own: a new picture redraws this layer alone, not the widget, the page and the glass that samples them.
             Canvas(Modifier.fillMaxSize().graphicsLayer { }) {
                 frame   // read, so each new picture is drawn
+                // Nothing before its first pose is worked out: it has no colours yet.
+                if (orb) { if (frame > 0) drawOrb(motion, outline, fluid, sharp); return@Canvas }
                 // As many whole screen pixels to a picture pixel as fit, so every one is the same size and none is blurred.
                 val cell = kotlin.math.floor(size.minDimension / BlobRaster.SIZE).coerceAtLeast(1f)
                 val side = (cell * BlobRaster.SIZE).toInt()

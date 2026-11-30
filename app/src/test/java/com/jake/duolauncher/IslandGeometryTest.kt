@@ -277,12 +277,18 @@ class IslandGeometryTest {
         assertTrue(open.top <= cutout.top && open.top + open.height >= cutout.bottom)
     }
 
-    @Test fun anEventWidensTheSidePillInwardOnly() {
+    @Test fun somethingLiveLengthensTheSidePillAlongTheEdgeAndNeverPullsItOutSideways() {
         val cutout = PxRect(0f, 472f, 136f, 608f)
         val idle = IslandGeometry.frame(sideEnv(cutout), 2.6f, 0f)
-        val event = IslandGeometry.frame(sideEnv(cutout), 2.6f, 0f, extraWidthDp = 60f)
-        assertEquals(0f, event.left, 0.5f); assertTrue(event.width > idle.width + 100f)
-        assertEquals(idle.top + idle.height / 2f, event.top + event.height / 2f, 1f)
+        val live = IslandGeometry.frame(sideEnv(cutout), 2.6f, 0f, extraWidthDp = IslandGeometry.SIDE_LIVE_DP)
+        // No wider across and in the same place: the island keeps its shape on the glass, as the upright content pill turned with the phone.
+        assertEquals(idle.width, live.width, .5f); assertEquals(idle.left, live.left, .5f)
+        assertTrue("taller than wide", live.height > live.width)
+        assertTrue("at least as long as at rest", live.height >= idle.height - .5f)
+        assertEquals(idle.top + idle.height / 2f, live.top + live.height / 2f, 1f)
+        // A flash's own words make it longer still, along the edge.
+        val flash = IslandGeometry.frame(sideEnv(cutout), 2.6f, 0f, extraWidthDp = IslandGeometry.SIDE_LIVE_DP + 40f)
+        assertEquals(idle.width, flash.width, .5f); assertEquals(live.height + 40f * 2.6f, flash.height, 1f)
     }
 
     @Test fun withoutAScreenHeightTheOldPortraitBehaviourIsUsed() {
@@ -422,9 +428,9 @@ class IslandGeometryTest {
         // As long along the edge as the portrait pill is wide (16 mm), and only the camera and a fine ring across.
         assertEquals(16f / 25.4f * 160f * 2.6f, rest.height, 1f)
         assertTrue(rest.width < cutout.width + 2f * 6f * 2.6f + 1f)
-        // Something live pulls it out sideways from the edge, wider than it is across at rest.
-        val live = IslandGeometry.frame(sideEnv(cutout), 2.6f, 0f, extraWidthDp = 60f)
-        assertTrue(live.width > rest.width * 1.5f); assertEquals(0f, live.left, .5f)
+        // Something live keeps it on its side: as narrow across as at rest.
+        val live = IslandGeometry.frame(sideEnv(cutout), 2.6f, 0f, extraWidthDp = IslandGeometry.SIDE_LIVE_DP)
+        assertEquals(rest.width, live.width, .5f)
     }
 }
 

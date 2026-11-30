@@ -136,29 +136,17 @@ internal fun CollapsedFace(frameState: State<IslandFrame>, d: Float, alphaOf: ()
     val sideways = frame.side != IslandSide.TOP
     Row(Modifier.fillMaxSize().morphFace(alphaOf, blurOk), verticalAlignment = Alignment.CenterVertically) {
                 if (hole != null && sideways) {
-                    // Camera on a side edge: everything sits on the inward side of the hole, and only when there is room
-                    // (an event has widened the pill). The idle pill is just the black capsule and its ring.
-                    val inwardDp = (if (frame.side == IslandSide.LEFT) frame.width - hole.right else hole.left) / d
-                    if (frame.side == IslandSide.LEFT) Spacer(Modifier.width((hole.right / d).dp + gap))
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        if (inwardDp >= 56f) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            leading(); trailing()
+                    // Camera on a side edge: the upright face, turned with the phone (a quarter turn back for a camera on the left,
+                    // forward for one on the right), so the island looks on the glass just as it does held upright: the glyph and the
+                    // detail either side of the camera, along the edge. It is drawn upright at the turned size, then turned into place.
+                    val left = frame.side == IslandSide.LEFT
+                    Box(Modifier.fillMaxHeight().weight(1f), contentAlignment = Alignment.Center) {
+                        Box(Modifier.requiredSize((frame.height / d).dp, (frame.width / d).dp).graphicsLayer { rotationZ = TurnedFace.degrees(left) }) {
+                            UprightFace(frame.height, frame.width, TurnedFace.hole(hole, frame.width, frame.height, left), d, gap, leading, trailing)
                         }
                     }
-                    if (frame.side == IslandSide.RIGHT) Spacer(Modifier.width(((frame.width - hole.left) / d).dp + gap))
                 } else if (hole != null) {
-                    // In the wide pill the leading glyph sits concentrically in the pill's left end (its centre half the pill's height
-                    // from the edge) and the trailing detail ends the same distance from the right end, so the two sides mirror each
-                    // other about the camera, as iOS's compact activities do. The compact pill's slots are already tight enough.
-                    val wide = frame.width > frame.height * 1.05f
-                    val endInset = ((frame.height * (1f - GLYPH_FRACTION) / 2f) / d).dp
-                    Box(Modifier.width(((hole.left / d).dp - gap).coerceAtLeast(0.dp)),
-                        contentAlignment = if (wide) Alignment.CenterStart else Alignment.Center) {
-                        if (wide) Box(Modifier.padding(start = endInset)) { leading() } else leading()
-                    }
-                    Spacer(Modifier.width((hole.width / d).dp + gap * 2))
-                    Box(Modifier.weight(1f).padding(end = if (wide) endInset else 0.dp),
-                        contentAlignment = if (wide) Alignment.CenterEnd else Alignment.Center) { trailing() }
+                    UprightFace(frame.width, frame.height, hole, d, gap, leading, trailing)
                 } else {
                     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
@@ -166,6 +154,43 @@ internal fun CollapsedFace(frameState: State<IslandFrame>, d: Float, alphaOf: ()
                     }
                 }
     }
+}
+
+/**
+ * The pill's face held upright, [width] by [height] pixels with the camera at [hole]: the glyph left of the camera, the detail right of it.
+ */
+@Composable
+private fun UprightFace(width: Float, height: Float, hole: PxRect, d: Float, gap: androidx.compose.ui.unit.Dp,
+    leading: @Composable () -> Unit, trailing: @Composable () -> Unit) {
+    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    // In the wide pill the leading glyph sits concentrically in the pill's left end (its centre half the pill's height
+                    // from the edge) and the trailing detail ends the same distance from the right end, so the two sides mirror each
+                    // other about the camera, as iOS's compact activities do. The compact pill's slots are already tight enough.
+                    val wide = width > height * 1.05f
+                    val endInset = ((height * (1f - GLYPH_FRACTION) / 2f) / d).dp
+                    Box(Modifier.width(((hole.left / d).dp - gap).coerceAtLeast(0.dp)),
+                        contentAlignment = if (wide) Alignment.CenterStart else Alignment.Center) {
+                        if (wide) Box(Modifier.padding(start = endInset)) { leading() } else leading()
+                    }
+                    Spacer(Modifier.width((hole.width / d).dp + gap * 2))
+                    Box(Modifier.weight(1f).padding(end = if (wide) endInset else 0.dp),
+                        contentAlignment = if (wide) Alignment.CenterEnd else Alignment.Center) { trailing() }
+    }
+}
+
+/** The sums for turning the upright face onto a side camera. Pure, so they are unit-tested. */
+internal object TurnedFace {
+    /** How far the face is turned: a quarter turn back (anticlockwise) for a camera on the left, forward for one on the right. */
+    fun degrees(cameraOnLeft: Boolean): Float = if (cameraOnLeft) -90f else 90f
+
+    /**
+     * Where the camera is in the upright face, which is [height] wide and [width] tall (the turned frame's sides swapped), given where it is
+     * in the turned frame, [width] by [height]. Turned anticlockwise, the upright face's left side is the frame's bottom and its top the
+     * frame's left; turned clockwise, its left is the top and its top the right.
+     */
+    fun hole(hole: PxRect, width: Float, height: Float, cameraOnLeft: Boolean): PxRect =
+        if (cameraOnLeft) PxRect(height - hole.bottom, hole.left, height - hole.top, hole.right)
+        else PxRect(hole.top, width - hole.right, hole.bottom, width - hole.left)
 }
 
 /** A turn-by-turn instruction on the arrival card: the arrow, the distance and the street, set large enough to read while driving. */

@@ -359,8 +359,13 @@ internal object IslandGeometry {
             cutout?.let { PxRect(it.left - left, it.top - top, it.right - left, it.bottom - top) })
     }
 
-    /** The island when the camera is on the left or right edge (phone turned sideways). It stays where the camera is: a vertical
-     * pill hugging the hole, growing inward from the edge for an event or the full panel, centred on the camera.
+    /** The extra width the island is asked for beside a camera on a side edge while something is live: the sign that it has content.
+     *  A flash's own extra width comes on top of it. */
+    const val SIDE_LIVE_DP = 60f
+
+    /** The island when the camera is on the left or right edge (phone turned sideways). It stays where the camera is and as it is held
+     * upright, turned with the phone: a vertical pill hugging the hole, longer along the edge when something is live. Only the full panel
+     * grows inward from the edge, centred on the camera.
      */
     private fun sideFrame(env: IslandEnvironment, cutout: PxRect, side: IslandSide, d: Float, p: Float, height: Float,
         extraBodyDp: Float, extraWidthDp: Float): IslandFrame {
@@ -371,20 +376,18 @@ internal object IslandGeometry {
         val restRing = mix(PUNCH_REST_RING_DP * d, MAX_REST_RING_DP * d, height)
         val restThick = cutout.width + 2f * restRing
         val restLength = max(cutout.height + 2f * restRing, REST_WIDTH_MM / 25.4f * 160f * d)
-        // With something to show (a live activity, an event) it pulls out sideways from the edge into a capsule with room beside the camera, as
-        // the open panel does. The pull is eased in with the extra, so it does not jump when the animation starts.
+        // With something to show (a live activity, an event) it is the upright content pill turned with the phone: longer along the edge, with
+        // room either side of the camera for a glyph and a detail (drawn turned too: see CollapsedFace), and no wider across. It used to pull
+        // out sideways from the edge with its glyphs upright, which looked like the island had turned with the screen. Eased in with the
+        // extra, so it does not jump when the animation starts.
         val ring = mix(MIN_RING_DP * d, 10f * d, height)
         val outerEdge = if (side == IslandSide.LEFT) max(0f, cutout.left - ring) else min(env.screenWidth, cutout.right + ring)
-        val innerEdge = if (side == IslandSide.LEFT) cutout.right + ring else cutout.left - ring
-        val pull = min(1f, extraWidthDp / 24f).coerceAtLeast(0f)
-        val inward = (extraWidthDp + mix(44f, 80f, size) * pull) * d
-        val pullWidth = abs(innerEdge - outerEdge) + inward
-        val pullHeight = cutout.height + 2f * ring
+        val pull = (extraWidthDp / SIDE_LIVE_DP).coerceIn(0f, 1f)
+        val contentLength = cutout.height + 2f * mix(44f, 80f, CONTENT_SIZE) * d + max(0f, extraWidthDp - SIDE_LIVE_DP) * d
         val restLeft = cutout.centerX - restThick / 2f
-        val pullLeft = if (side == IslandSide.LEFT) outerEdge else outerEdge - pullWidth
-        val collapsedWidth = mix(restThick, pullWidth, pull)
-        val collapsedHeight = mix(restLength, pullHeight, pull)
-        val collapsedLeft = mix(restLeft, pullLeft, pull)
+        val collapsedWidth = restThick
+        val collapsedHeight = mix(restLength, max(restLength, contentLength), pull)
+        val collapsedLeft = restLeft
         // Open, it is a panel pulled out from the edge, centred on the camera.
         val dockClearance = env.dockWidthPx + 16f * d
         val expandedWidth = min(expandedWidthDp(env.screenWidth / d) * d, max(collapsedWidth, env.screenWidth - 2f * dockClearance))

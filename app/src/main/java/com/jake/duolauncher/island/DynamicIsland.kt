@@ -441,8 +441,9 @@ internal fun DynamicIsland(
     val cameraOnSide = environment.cutout?.let {
         IslandGeometry.sideOf(it, environment.screenWidth, environment.screenHeight) != IslandSide.TOP } == true
     SideEffect { IslandRuntime.cameraOnSide = cameraOnSide; if (!cameraOnSide && IslandRuntime.landscapeCard != null) IslandRuntime.dismissLandscapeCard() }
-    val eventTargetDp = if (flashActive) IslandGeometry.eventExtraWidthDp((state.flashTitle ?: "").length, sizeScale, configuration.fontScale)
-        else if (cameraOnSide && liveKinds.isNotEmpty()) 60f else 0f
+    val eventTargetDp = if (flashActive) IslandGeometry.eventExtraWidthDp((state.flashTitle ?: "").length, sizeScale, configuration.fontScale) +
+            (if (cameraOnSide) IslandGeometry.SIDE_LIVE_DP else 0f)
+        else if (cameraOnSide && liveKinds.isNotEmpty()) IslandGeometry.SIDE_LIVE_DP else 0f
     val eventWidthState = motion.eventWidthDp.asState()
     // Over other apps the system status bar already shows the time and battery right beside the camera, so while the island has
     // nothing to say it shrinks to a ring around the camera instead of covering those icons. Anything live (an event, a timer,
@@ -664,7 +665,8 @@ internal fun DynamicIsland(
     val collapsedTopPx = remember(environment, d, sizeScale) { IslandGeometry.frame(environment, d, 0f, sizeScale).top }
     // The collapsed pill's height in px. App icons and thumbnails are circles sized from this (diameter = height - ~8 px), so they stay
     // concentric inside the pill and scale with the island size setting. The detached capsules share this height, so their glyphs match.
-    val collapsedHeightPx = remember(environment, d, sizeScale) { IslandGeometry.frame(environment, d, 0f, sizeScale).height }
+    // Beside a side camera the pill is turned, so its height as held upright is its width across.
+    val collapsedHeightPx = remember(environment, d, sizeScale) { IslandGeometry.frame(environment, d, 0f, sizeScale).let { if (it.side == IslandSide.TOP) it.height else it.width } }
     val glyphDiameterDp = ((collapsedHeightPx * GLYPH_FRACTION).coerceAtLeast(MIN_GLYPH_PX) / d).dp
     val capsuleHeightDp = (collapsedHeightPx / d).dp
     // How far open the peek rests: enough of the open panel to read its top (the time, then its first row, if it has one). The animation above
@@ -1434,8 +1436,8 @@ internal fun DynamicIsland(
                     // battery glyph right of the camera left the resting pill lopsided. Plugging in still flashes "Charging N%". The battery
                     // level itself is the status bar's (or the rail's).
                 }
-                // Turned on its side at a camera on a side edge, the resting pill is the camera's cover and nothing more: it has no room to read across.
-                // Once it pulls out sideways for something live, its face is drawn beside the camera as before.
+                // Turned on its side at a camera on a side edge, the resting pill is the camera's cover and nothing more. With something live it is
+                // the upright content pill turned with the phone, and its face is drawn turned with it (CollapsedFace).
                 if (!(cameraOnSide && eventTargetDp <= 0f)) CollapsedFace(frameState, d, collapsedAlpha, animationsOn, leading, trailing)
             }
             // A new notification as a card: icon, who or what, and the text if the level allows. Tap opens it; swipe up or wait to dismiss.

@@ -5,17 +5,21 @@ import com.jake.duolauncher.search.agent.AgentState
 import com.jake.duolauncher.widgets.BlobEyes
 import com.jake.duolauncher.widgets.BlobMood
 import com.jake.duolauncher.widgets.BlobMotion
+import com.jake.duolauncher.widgets.BlobNudge
 import com.jake.duolauncher.widgets.BlobPose
 import com.jake.duolauncher.widgets.BlobRules
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import kotlin.math.abs
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BlobRulesTest {
     private val idle = AssistantSession.State.Idle
     private fun pose(agent: AgentState? = null, session: AssistantSession.State = idle, streaming: Boolean = false, searching: Boolean = false,
-        hour: Int = 14, restMs: Long = 0L, greetedAgoMs: Long? = null) = BlobRules.pose(agent, session, streaming, searching, hour, restMs, greetedAgoMs)
+        restMs: Long = 10_000L, greetedAgoMs: Long? = null, stateAgeMs: Long = 0L, sinceActiveMs: Long = 3_600_000L) =
+        BlobRules.pose(agent, session, streaming, searching, restMs, greetedAgoMs, stateAgeMs, sinceActiveMs)
 
     @Test fun workingItSpinsWithItsEyesShut() {
         assertEquals(BlobPose(BlobMood.THINKING, false), pose(agent = AgentState.Planning("set a timer")))
@@ -39,19 +43,104 @@ class BlobRulesTest {
 
     @Test fun aTapIsGreetedForAMomentAndAnOpenSearchIsListenedTo() {
         assertEquals(BlobPose(BlobMood.HAPPY, true), pose(greetedAgoMs = 100))
-        assertEquals(BlobMood.IDLE, pose(greetedAgoMs = BlobRules.GREETING_MS).mood)
+        assertTrue("then back to sleep", pose(greetedAgoMs = BlobRules.GREETING_MS).asleep)
         assertEquals(BlobPose(BlobMood.LISTENING, false), pose(searching = true))
         assertEquals("the greeting first", BlobMood.HAPPY, pose(searching = true, greetedAgoMs = 100).mood)
     }
 
-    @Test fun atRestItLooksAboutNowAndThenAndSleepsAtNight() {
-        assertEquals(BlobPose(BlobMood.IDLE, false), pose(restMs = 0))
-        assertEquals(BlobPose(BlobMood.IDLE, true), pose(restMs = BlobRules.PEEK_EVERY_MS - 1))
-        assertEquals(BlobPose(BlobMood.IDLE, false), pose(restMs = BlobRules.PEEK_EVERY_MS))
-        val open = (0 until BlobRules.PEEK_EVERY_MS step 100).count { pose(restMs = it).eyes } * 100L
-        assertEquals(BlobRules.PEEK_MS, open)
-        assertEquals(BlobMood.SLEEPY, pose(hour = 23).mood); assertEquals(BlobMood.SLEEPY, pose(hour = 3).mood)
-        assertEquals(BlobMood.IDLE, pose(hour = 6).mood); assertEquals(BlobMood.IDLE, pose(hour = 22).mood)
+    @Test fun unlessTheAssistantIsInUseItIsAsleep() {
+        val p = pose()
+        assertTrue(p.asleep); assertFalse(p.eyes); assertEquals(null, p.clip)
+        assertEquals("nothing is redrawn while it sleeps", 0, BlobRules.framesPerSecond(p, settling = false))
+        assertTrue(BlobRules.describe(p).contains("asleep"))
+        // Whatever the hour: sleep is its rest, not a time of day.
+        assertTrue(pose(restMs = 5_000L).asleep)
+    }
+
+    @Test fun whatItFinishedIsShownForAWhileAndThenItSleeps() {
+        val done = AgentState.Done("Timer set", canUndo = true)
+        assertEquals(BlobPose(BlobMood.HAPPY, true), pose(agent = done, stateAgeMs = BlobRules.SEEN_MS - 1))
+        assertTrue(pose(agent = done, stateAgeMs = BlobRules.SEEN_MS).asleep)
+        assertTrue(pose(session = AssistantSession.State.Ready("q", "a", null, 1L), stateAgeMs = BlobRules.SEEN_MS).asleep)
+        assertTrue(pose(agent = AgentState.Failed("why"), stateAgeMs = BlobRules.SEEN_MS).asleep)
+        // A question it is waiting on keeps it up for as long as it waits; so does work in hand.
+        assertEquals(BlobMood.UNSURE, pose(agent = AgentState.Asking("Which?"), stateAgeMs = 3_600_000L).mood)
+        assertEquals(BlobMood.THINKING, pose(agent = AgentState.Planning("x"), stateAgeMs = 3_600_000L).mood)
+    }
+
+    @Test fun itStaysUpALittleAfterItWasLastInUse() {
+        assertEquals(BlobPose(BlobMood.IDLE, false), pose(sinceActiveMs = 0))
+        assertEquals(BlobPose(BlobMood.IDLE, false), pose(sinceActiveMs = BlobRules.LINGER_MS - 1))
+        assertTrue(pose(sinceActiveMs = BlobRules.LINGER_MS).asleep)
+        assertTrue(BlobRules.resting(pose())); assertTrue(BlobRules.resting(pose(sinceActiveMs = 0)))
+        assertFalse(BlobRules.resting(pose(searching = true))); assertFalse(BlobRules.resting(pose(greetedAgoMs = 10)))
+    }
+
+    @Test fun asleepItBreathesLetsOffZsAndNowAndThenStirs() {
+        val cycle = BlobRules.SLEEP_CYCLE_MS
+        assertEquals(com.jake.duolauncher.widgets.BlobClip.BREATH, BlobRules.asleep(100).clip)
+        assertEquals(.1f, BlobRules.asleep(100).clipT, .001f)
+        assertEquals(null, BlobRules.asleep(10_000).clip)
+        assertEquals(com.jake.duolauncher.widgets.BlobClip.ZS, BlobRules.asleep(49_000).clip)
+        assertEquals(com.jake.duolauncher.widgets.BlobClip.BREATH, BlobRules.asleep(25_000).clip)
+        // Every third time round, the second breath is a stir.
+        assertEquals(com.jake.duolauncher.widgets.BlobClip.STIR, BlobRules.asleep(2 * cycle + 25_000).clip)
+        assertEquals(com.jake.duolauncher.widgets.BlobClip.BREATH, BlobRules.asleep(3 * cycle + 25_000).clip)
+        // Mostly it is still: a clip is playing for under a sixth of the time.
+        val moving = (0 until 3 * cycle step 200).count { BlobRules.asleep(it).clip != null } * 200L
+        assertTrue("moving $moving ms of ${3 * cycle}", moving < 3 * cycle / 6)
+        assertTrue(BlobRules.asleep(0).asleep && BlobRules.asleep(-5).asleep)
+    }
+
+    @Test fun asleepItIsASmoothStillBallAndWakingBringsItsRidgesBack() {
+        val m = BlobMotion()
+        fun run(pose: BlobPose, seconds: Int) { repeat(seconds * 15) { m.step(1f / 15f, it / 15f, pose) } }
+        run(BlobPose(BlobMood.THINKING, false), 3)
+        val tall = m.amp
+        run(BlobRules.asleep(10_000), 4)
+        assertEquals(1f, m.doze, .02f); assertEquals(0f, m.spin, .01f); assertTrue(m.amp < .01f); assertFalse(m.settling)
+        val still = m.phase
+        run(BlobRules.asleep(10_000), 2)
+        assertEquals(still, m.phase, .001f)
+        run(BlobPose(BlobMood.THINKING, false), 3)
+        assertEquals(0f, m.doze, .02f); assertEquals(tall, m.amp, .03f)
+    }
+
+    @Test fun aBreathSwellsItAStirOpensItsEyesAndBothLeaveItAsItWas() {
+        val m = BlobMotion()
+        repeat(60) { m.step(1f / 15f, it / 15f, BlobRules.asleep(10_000)) }
+        m.step(1f / 8f, 0f, BlobPose(BlobMood.SLEEPY, false, asleep = true, clip = com.jake.duolauncher.widgets.BlobClip.BREATH, clipT = 1.6f))
+        assertTrue("breathing in", m.swell > .04f)
+        m.step(1f / 8f, 0f, BlobRules.asleep(10_000))
+        assertEquals(0f, m.swell, 0f)
+        val stir = com.jake.duolauncher.widgets.BlobClip.STIR
+        var opened = false
+        for (i in 0 until (stir.seconds * 10).toInt()) {
+            m.step(.1f, i / 10f, BlobPose(BlobMood.SLEEPY, false, asleep = true, clip = stir, clipT = i / 10f))
+            if (m.eye > .8f) opened = true
+        }
+        assertTrue("its eyes came open", opened)
+        repeat(20) { m.step(.1f, 0f, BlobRules.asleep(10_000)) }
+        assertEquals("and shut again", 0f, m.eye, .05f); assertEquals(1f, m.doze, .02f)
+        m.step(.1f, 0f, BlobPose(BlobMood.SLEEPY, false, asleep = true, clip = com.jake.duolauncher.widgets.BlobClip.ZS, clipT = 1f))
+        assertEquals(1f, m.zs, 0f)
+    }
+
+    @Test fun asleepItsPictureIsARoundBallWithTwoClosedEyesAndZsAreDrawnAboveIt() {
+        val m = BlobMotion(); val raster = com.jake.duolauncher.widgets.BlobRaster(); val n = com.jake.duolauncher.widgets.BlobRaster.SIZE
+        repeat(90) { m.step(1f / 15f, it / 15f, BlobRules.asleep(10_000)) }
+        raster.render(m, 1f)
+        val dark = BlobMood.SLEEPY.palette[0]
+        val lids = raster.pixels.count { it == dark }
+        assertTrue("closed eyes: $lids", lids in 8..60)
+        // Round: as wide as it is tall, to within a pixel or two.
+        val xs = (0 until n * n).filter { raster.pixels[it] ushr 24 == 0xFF && raster.pixels[it] != BlobMood.SLEEPY.palette[2] }.map { it % n }
+        val ys = (0 until n * n).filter { raster.pixels[it] ushr 24 == 0xFF && raster.pixels[it] != BlobMood.SLEEPY.palette[2] }.map { it / n }
+        assertEquals((xs.max() - xs.min()).toFloat(), (ys.max() - ys.min()).toFloat(), 3f)
+        val before = raster.pixels.copyOf()
+        m.step(1f / 8f, 1f, BlobPose(BlobMood.SLEEPY, false, asleep = true, clip = com.jake.duolauncher.widgets.BlobClip.ZS, clipT = 1.2f))
+        raster.render(m, 1f)
+        assertTrue("Z's are drawn", (0 until n * n).count { raster.pixels[it] != before[it] } >= 6)
     }
 
     @Test fun everyMoodHasSixOpaqueColoursDarkToLightAndItsOwnLook() {
@@ -175,10 +264,12 @@ class BlobRulesTest {
 
     @Test fun itIsRedrawnOnlyAsOftenAsItsPoseNeeds() {
         fun fps(mood: BlobMood, eyes: Boolean = false, settling: Boolean = false) = BlobRules.framesPerSecond(BlobPose(mood, eyes), settling)
-        assertEquals(1, fps(BlobMood.SLEEPY)); assertEquals(3, fps(BlobMood.IDLE)); assertTrue(fps(BlobMood.IDLE, eyes = true) <= 4)
+        assertEquals(0, BlobRules.framesPerSecond(BlobRules.asleep(10_000), false))
+        assertEquals(8, BlobRules.framesPerSecond(BlobRules.asleep(100), false))
+        assertEquals("falling asleep is drawn until it has", BlobRules.BUSY_FPS, BlobRules.framesPerSecond(BlobRules.asleep(10_000), true))
+        assertEquals(3, fps(BlobMood.IDLE))
         assertEquals(BlobRules.BUSY_FPS, fps(BlobMood.THINKING)); assertEquals(BlobRules.BUSY_FPS, fps(BlobMood.TALKING))
         assertTrue("stopped with its eyes open it needs little", fps(BlobMood.HAPPY, eyes = true) <= 6)
-        assertEquals("changing pose is drawn at the busy rate", BlobRules.BUSY_FPS, fps(BlobMood.SLEEPY, settling = true))
         BlobMood.entries.forEach { assertTrue(fps(it) in 1..BlobRules.BUSY_FPS && fps(it, eyes = true) in 1..BlobRules.BUSY_FPS) }
     }
 
@@ -191,5 +282,46 @@ class BlobRulesTest {
         repeat(90) { fast.step(1f / 30f, 1f + it / 30f, pose) }
         assertEquals(fast.phase - from, slow.phase - from, .05f)
         assertTrue(BlobRules.LONGEST_STEP >= 1f)
+    }
+
+    private fun nudged(nudge: BlobNudge, agoMs: Long, agent: com.jake.duolauncher.search.agent.AgentState? = null,
+        session: com.jake.duolauncher.search.AssistantSession.State = com.jake.duolauncher.search.AssistantSession.State.Idle) =
+        BlobRules.pose(agent, session, false, false, 10_000L, null, nudge = nudge, nudgedAgoMs = agoMs)
+
+    @Test fun somethingDoneOnHomeGetsAShortReactionAndThenItSleepsAgain() {
+        for (nudge in BlobNudge.entries) {
+            val during = nudged(nudge, 500L)
+            assertEquals(nudge, during.nudge); assertTrue(during.eyes); assertEquals(.5f, during.nudgeT, .001f)
+            assertEquals(nudge.mood, during.mood)
+            // It counts as resting, so it does not linger awake afterwards, and is drawn at a modest rate.
+            assertTrue(BlobRules.resting(during)); assertEquals(10, BlobRules.framesPerSecond(during, false))
+            val after = nudged(nudge, (nudge.seconds * 1000f).toLong() + 1)
+            assertTrue(after.asleep); assertNull(after.nudge)
+            // Ten seconds into the sleep cycle no clip is playing: nothing is redrawn.
+            assertEquals(0, BlobRules.framesPerSecond(after, false))
+        }
+    }
+
+    @Test fun aBusyAssistantIsNotInterruptedByAReaction() {
+        val busy = nudged(BlobNudge.TICKLE, 200L, session = com.jake.duolauncher.search.AssistantSession.State.Running("why"))
+        assertNull(busy.nudge); assertEquals(BlobMood.THINKING, busy.mood)
+    }
+
+    @Test fun eachReactionMovesItsOwnWay() {
+        fun at(nudge: BlobNudge, seconds: Float): BlobMotion {
+            val m = BlobMotion(); var t = 0f
+            while (t < seconds) { t += .1f; m.step(.1f, t, BlobPose(nudge.mood, true, asleep = nudge.asleep, nudge = nudge, nudgeT = t), shake = 1f) }
+            return m
+        }
+        // Its eyes are open with the reaction's face, and opening them is not counted as changing pose (which would be drawn at the busy rate).
+        for (nudge in BlobNudge.entries) { val m = at(nudge, 1f); assertTrue(m.eye > .9f); assertEquals(nudge.face, m.face) }
+        // A peek keeps it the sleeping ball; the others wake it.
+        assertTrue(at(BlobNudge.PEEK, 1f).doze > .9f); assertTrue(at(BlobNudge.TICKLE, 1f).doze < .2f)
+        // Startled it jumps at once and has come down by a second in; in awe it looks up; a sigh swells it.
+        assertTrue(at(BlobNudge.STARTLE, .1f).offsetY < -.05f); assertEquals(0f, at(BlobNudge.STARTLE, 1f).offsetY, .001f)
+        assertTrue(at(BlobNudge.AWE, 1f).lookY < -.05f)
+        assertTrue(at(BlobNudge.RELIEF, .8f).swell > .03f)
+        // Tickled it squirms: it is not where it was a moment before.
+        assertTrue(abs(at(BlobNudge.TICKLE, .3f).offsetX - at(BlobNudge.TICKLE, .5f).offsetX) > .005f)
     }
 }

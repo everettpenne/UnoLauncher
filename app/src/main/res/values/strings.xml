@@ -454,10 +454,10 @@
     <!-- What's new (WhatsNew.kt): rewrite these with each release -->
     <string name="whats_new_title">What\'s new in Uno %1$s</string>
     <string name="whats_new_done">Got it</string>
-    <string name="whats_new_1">A new Assistant widget: a small dithered creature that shows what the assistant is doing. Its colour is the mood, its ridges spin faster the harder it works, and it stops and opens its eyes when it turns to you.</string>
-    <string name="whats_new_2">Tap the creature for a greeting and search. Its Customize sheet lets its moods use its own colours, the phone\'s Material You colours, or your wallpaper\'s.</string>
-    <string name="whats_new_3">The Assistant widget no longer drains the battery: it redraws a few times a second, not fifty, and stops when its page is not showing. At rest its ridges now tick round like a slow clock.</string>
-    <string name="whats_new_4">From 0.151: the Wallpapers page and Uno\'s collection, Icon Colour, shapes for widget stacks and the playful clock styles.</string>
+    <string name="whats_new_1">The Assistant widget now sleeps when the assistant is not in use: a smooth, still ball with its eyes shut that is not redrawn at all. Now and then it breathes, lets off a few Z\'s, or stirs and blinks.</string>
+    <string name="whats_new_2">Opening search or giving the assistant something to do wakes it, and it stays awake while it works and answers.</string>
+    <string name="whats_new_3">It reacts to what you do on Home: tap it twice to tickle it, come back to its page and it peeks, edit Home and it starts awake, change the wallpaper and it stares.</string>
+    <string name="whats_new_4">From 0.152: the Assistant widget itself, with colours from Material You or your wallpaper, and the fix for its battery drain.</string>
     <!-- Island theme sharing as text -->
     <string name="island_theme_copy">Copy this theme as text</string>
     <string name="island_theme_paste">Paste a theme from text</string>

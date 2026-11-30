@@ -76,59 +76,111 @@ internal object BlobColours {
 }
 
 /** What the blob is doing: its mood, and whether it has stopped and opened its eyes. */
-internal data class BlobPose(val mood: BlobMood, val eyes: Boolean)
+internal data class BlobPose(val mood: BlobMood, val eyes: Boolean,
+    /** Asleep: a smooth, still ball with its eyes shut. Nothing is redrawn while it sleeps, but for a [clip] now and then. */
+    val asleep: Boolean = false,
+    /** The short animation it is in the middle of while asleep, and how many seconds into it. */
+    val clip: BlobClip? = null, val clipT: Float = 0f,
+    /** What it is doing because of something done on Home ([BlobNudge]), and how many seconds into it. */
+    val nudge: BlobNudge? = null, val nudgeT: Float = 0f)
+
+/**
+ * What the blob does for a moment when something is done on Home, each a short clip that ends with it asleep again: a second tap tickles
+ * it (it giggles, and search is not opened); coming back to its page has it open its eyes and look about; starting to edit Home startles
+ * it awake, and finishing has it sigh and smile; a new wallpaper has it stare up, wide-eyed. [mood] is the colours it takes, [face] its eyes.
+ */
+internal enum class BlobNudge(val seconds: Float, val mood: BlobMood, val face: BlobEyes, val asleep: Boolean = false) {
+    TICKLE(1.9f, BlobMood.HAPPY, BlobEyes.HAPPY),
+    PEEK(2.2f, BlobMood.SLEEPY, BlobEyes.NEUTRAL, asleep = true),
+    STARTLE(1.5f, BlobMood.LISTENING, BlobEyes.SURPRISED),
+    RELIEF(2.1f, BlobMood.IDLE, BlobEyes.HAPPY),
+    AWE(2.4f, BlobMood.THINKING, BlobEyes.SURPRISED);
+}
+
+/** What a sleeping blob does now and then: a slow breath, a few Z's drifting up, or stirring (its eyes open, it blinks, looks about, and sleeps again). */
+internal enum class BlobClip(val seconds: Float) { BREATH(3.2f), ZS(4.2f), STIR(4.4f) }
 
 /** How the assistant's state becomes the blob's pose. Pure, so it is unit-tested. */
 internal object BlobRules {
     /** A tap's greeting lasts this long. */
     const val GREETING_MS = 2600L
-    /** At rest it stops and looks about once in every [PEEK_EVERY_MS], for [PEEK_MS]. */
-    const val PEEK_EVERY_MS = 26_000L
-    const val PEEK_MS = 4_500L
+    /** A finished task, a ready answer or a failure is shown for this long, then it goes back to sleep. */
+    const val SEEN_MS = 20_000L
+    /** After the assistant was last busy it stays up, ridged and turning slowly, for this long before it sleeps. */
+    const val LINGER_MS = 8_000L
+    /** Asleep, its clips come round on a cycle this long: a breath, a breath or (every third cycle) a stir, some Z's, a breath. */
+    const val SLEEP_CYCLE_MS = 96_000L
+    /** Coming back to its page gets a peek only this long after the last one, so not on every return to Home. */
+    const val PEEK_EVERY_MS = 90_000L
+    /** A second tap this soon after the first is a tickle; otherwise the one tap opens search when the time is up. */
+    const val SECOND_TAP_MS = 420L
+    private val CLIPS = listOf(0L to BlobClip.BREATH, 24_000L to BlobClip.BREATH, 48_000L to BlobClip.ZS, 72_000L to BlobClip.BREATH)
 
     /**
-     * While the assistant works the blob is its ridged, spinning self, eyes shut: thinking while it plans or waits for the model, pulsing while
-     * it acts or its answer streams in. When it turns to the person it stops and opens its eyes: a question or a yes it needs, a finished
-     * task or a ready answer, a failure. Otherwise a tap gets a greeting, an open search has it listening, and at rest (asleep at
-     * night) it only looks about now and then.
+     * Unless the assistant is in use, the blob is asleep: a smooth, still ball with its eyes shut, redrawn only for a short clip now and
+     * then ([asleep]). The assistant wakes it. While it works the blob is its ridged, spinning self, eyes shut: thinking while it plans
+     * or waits for the model, pulsing while it acts or its answer streams in. When it turns to the person it stops and opens its eyes: a
+     * question or a yes it needs (for as long as it waits), a finished task, a ready answer or a failure (for [SEEN_MS]). A tap gets a
+     * greeting, an open search has it listening, and it stays up a little after ([LINGER_MS]) before it sleeps again.
      *
      * [agent] is a task's turn (null with none), [session] an answer's; [streaming] is whether the answer's words are arriving; [searching]
-     * whether search is open; [hour] the hour of the day; [restMs] a clock for the look-about; [greetedAgoMs] how long ago it was tapped.
+     * whether search is open; [restMs] a clock for the sleeping clips; [greetedAgoMs] how long ago it was tapped; [stateAgeMs] how long the
+     * assistant has been in its present state; [sinceActiveMs] how long since the blob was last anything but resting; [nudge] the last
+     * thing done to it on Home and [nudgedAgoMs] how long ago.
      */
-    fun pose(agent: AgentState?, session: AssistantSession.State, streaming: Boolean, searching: Boolean, hour: Int, restMs: Long,
-        greetedAgoMs: Long?): BlobPose {
+    fun pose(agent: AgentState?, session: AssistantSession.State, streaming: Boolean, searching: Boolean, restMs: Long,
+        greetedAgoMs: Long?, stateAgeMs: Long = 0L, sinceActiveMs: Long = Long.MAX_VALUE / 4,
+        nudge: BlobNudge? = null, nudgedAgoMs: Long = 0L): BlobPose {
+        val fresh = stateAgeMs < SEEN_MS
         when (agent) {
             is AgentState.Planning -> return BlobPose(BlobMood.THINKING, false)
             is AgentState.Acting -> return BlobPose(BlobMood.TALKING, false)
             is AgentState.Confirming, is AgentState.Asking -> return BlobPose(BlobMood.UNSURE, true)
-            is AgentState.Done -> return BlobPose(BlobMood.HAPPY, true)
-            is AgentState.Failed -> return BlobPose(BlobMood.ALARMED, true)
+            is AgentState.Done -> if (fresh) return BlobPose(BlobMood.HAPPY, true)
+            is AgentState.Failed -> if (fresh) return BlobPose(BlobMood.ALARMED, true)
             else -> {}
         }
         when (session) {
             is AssistantSession.State.Running -> return BlobPose(if (streaming) BlobMood.TALKING else BlobMood.THINKING, false)
-            is AssistantSession.State.Ready -> return BlobPose(BlobMood.HAPPY, true)
-            is AssistantSession.State.Failed -> return BlobPose(BlobMood.ALARMED, true)
+            is AssistantSession.State.Ready -> if (fresh) return BlobPose(BlobMood.HAPPY, true)
+            is AssistantSession.State.Failed -> if (fresh) return BlobPose(BlobMood.ALARMED, true)
             else -> {}
         }
+        // Something done on Home: a short reaction, unless the assistant is busy (above), and then asleep again.
+        if (nudge != null && nudgedAgoMs >= 0 && nudgedAgoMs < (nudge.seconds * 1000f).toLong())
+            return BlobPose(nudge.mood, true, asleep = nudge.asleep, nudge = nudge, nudgeT = nudgedAgoMs / 1000f)
         if (greetedAgoMs != null && greetedAgoMs in 0 until GREETING_MS) return BlobPose(BlobMood.HAPPY, true)
         if (searching) return BlobPose(BlobMood.LISTENING, false)
-        val peeking = Math.floorMod(restMs, PEEK_EVERY_MS) >= PEEK_EVERY_MS - PEEK_MS
-        return BlobPose(if (night(hour)) BlobMood.SLEEPY else BlobMood.IDLE, peeking)
+        if (sinceActiveMs in 0 until LINGER_MS) return BlobPose(BlobMood.IDLE, false)
+        return asleep(restMs)
     }
 
-    fun night(hour: Int): Boolean = hour >= 23 || hour < 6
+    /** The sleeping pose at [restMs]: still, or part-way through the clip the cycle has reached. Every third cycle its second breath is a stir. */
+    fun asleep(restMs: Long): BlobPose {
+        val at = Math.floorMod(restMs, SLEEP_CYCLE_MS)
+        val cycle = Math.floorDiv(restMs, SLEEP_CYCLE_MS)
+        for ((start, planned) in CLIPS) {
+            val clip = if (start == 24_000L && Math.floorMod(cycle, 3L) == 2L) BlobClip.STIR else planned
+            val into = (at - start) / 1000f
+            if (into >= 0f && into < clip.seconds) return BlobPose(BlobMood.SLEEPY, false, asleep = true, clip = clip, clipT = into)
+        }
+        return BlobPose(BlobMood.SLEEPY, false, asleep = true)
+    }
+
+    /** Whether the blob is resting (asleep, or up but idle): anything else counts as the assistant being in use. */
+    fun resting(pose: BlobPose): Boolean = pose.asleep || pose.mood == BlobMood.IDLE || pose.nudge != null
 
     /**
-     * How many times a second the blob is redrawn. Measured on a Pixel 10a, every redraw of Home costs the phone about the same (some
-     * 20 ms of its drawing thread) however little has changed, so the number of redraws is what the widget costs. Its picture is coarse
-     * and dithered, and reads well as stop-motion: one frame a second asleep, three at rest (its ridges tick round like a slow clock),
-     * and fifteen only while it is busy, turning to you, or changing from one pose to another ([settling]).
+     * How many times a second the blob is redrawn; none while it sleeps and nothing is changing. Measured on a Pixel 10a, every redraw of
+     * Home costs the phone about the same (some 20 ms of its drawing thread) however little has changed, so the number of redraws is what
+     * the widget costs. Asleep it is drawn once and left; its clips play at eight a second (about ten seconds in every ninety-six); up
+     * but idle it ticks at three; a reaction to something done on Home plays at ten for its two seconds or so; and it has fifteen only while the assistant is busy, or it is changing from one pose to another ([settling]).
      */
     fun framesPerSecond(pose: BlobPose, settling: Boolean): Int = when {
         settling -> BUSY_FPS
-        pose.mood == BlobMood.SLEEPY -> if (pose.eyes) 2 else 1
-        pose.mood == BlobMood.IDLE -> if (pose.eyes) 4 else 3
+        pose.nudge != null -> 10
+        pose.asleep -> if (pose.clip == null) 0 else if (pose.clip == BlobClip.STIR) 10 else 8
+        pose.mood == BlobMood.IDLE -> 3
         pose.mood == BlobMood.LISTENING -> 8
         // Stopped with its eyes open and nothing changing (a finished task waiting to be seen): the blink and the bob need little.
         pose.eyes -> 6
@@ -140,7 +192,7 @@ internal object BlobRules {
     const val LONGEST_STEP = 1.2f
 
     /** What a screen reader is told. */
-    fun describe(pose: BlobPose): String = "Assistant, ${pose.mood.label}"
+    fun describe(pose: BlobPose): String = "Assistant, ${if (pose.asleep) "asleep" else pose.mood.label}"
 }
 
 /**
@@ -165,6 +217,12 @@ internal class BlobMotion {
     var lookX = 0f; private set
     var lookY = 0f; private set
     private var seeded = false
+    /** 0 awake, 1 asleep: asleep it is a smooth ball, its ridges and lumps gone, its eyes two closed lines. */
+    var doze = 0f; private set
+    /** How much bigger than usual it is: a sleeping breath in. */
+    var swell = 0f; private set
+    /** Seconds into a clip of Z's, or below zero with none. */
+    var zs = -1f; private set
     /** Whether it is still easing from one pose to another (eyes opening or shutting, colours drifting): drawn at the busy rate until it is not. */
     var settling = false; private set
 
@@ -172,14 +230,29 @@ internal class BlobMotion {
     fun step(dt: Float, t: Float, pose: BlobPose, shake: Float = 0f, palette: IntArray = pose.mood.palette) {
         val mood = pose.mood
         if (!seeded) { seeded = true; setColours(palette, 1f); glow = mood.glow; spin = mood.spin; ridges = mood.ridges }
-        if (pose.eyes) face = mood.face
-        val eyeTo = if (pose.eyes) 1f else 0f
+        val clip = pose.clip; val ct = pose.clipT
+        // Stirring in its sleep: its eyes come open for most of the clip, and shut again before it ends.
+        val stirring = clip == BlobClip.STIR && ct > .3f && ct < BlobClip.STIR.seconds - 1f
+        val nudge = pose.nudge; val nt = pose.nudgeT
+        if (pose.eyes) face = nudge?.face ?: mood.face else if (stirring) face = BlobEyes.NEUTRAL
+        val eyeTo = if (pose.eyes || stirring) 1f else 0f
+        val dozeTo = if (pose.asleep) 1f else 0f
+        doze += (dozeTo - doze) * min(1f, dt * 2.5f)
+        swell = when {
+            clip == BlobClip.BREATH -> .055f * sin(3.1415927f * ct / BlobClip.BREATH.seconds).let { it * it }
+            // A sigh: one long breath out. A giggle: quick little puffs. A start: it swells at once and settles.
+            nudge == BlobNudge.RELIEF -> .07f * sin(3.1415927f * min(1f, nt / 1.6f)).let { it * it }
+            nudge == BlobNudge.TICKLE -> .035f * abs(sin(nt * 11f)) * max(0f, 1f - nt / BlobNudge.TICKLE.seconds)
+            nudge == BlobNudge.STARTLE -> .08f * max(0f, 1f - nt / .5f)
+            else -> 0f
+        }
+        zs = if (clip == BlobClip.ZS) ct else -1f
         val colourGap = (0 until 3).maxOf { abs(colours[9 + it] - (palette[3] shr (16 - 8 * it) and 0xFF) / 255f) }
-        settling = abs(eyeTo - eye) > .03f || colourGap > .03f || abs(mood.glow - glow) > .03f
+        settling = (abs(eyeTo - eye) > .03f && clip == null && nudge == null) || colourGap > .03f || abs(mood.glow - glow) > .03f || abs(dozeTo - doze) > .03f
         eye += (eyeTo - eye) * min(1f, dt * 4f)
-        val calm = 1f - eye
+        val calm = (1f - eye) * (1f - doze)
         spin += (mood.spin * calm - spin) * min(1f, dt * 3.5f)
-        ridges += (mood.ridges * (1f - eye) - ridges) * min(1f, dt * 3.5f)
+        ridges += (mood.ridges * calm - ridges) * min(1f, dt * 3.5f)
         glow += (mood.glow - glow) * min(1f, dt * 3.5f)
         setColours(palette, min(1f, dt * 2.5f))
         val direction = if (mood.wobble && sin(t * .9f) < 0f) -1f else 1f
@@ -192,10 +265,23 @@ internal class BlobMotion {
         offsetY = if (mood.bounce) -.1f * abs(sin(t * 4.4f)) * (.4f + .6f * calm) else 0f
         if (face == BlobEyes.HAPPY && eye > .5f) offsetY -= .03f * abs(sin(t * 5f))
         offsetX = if (mood.jitter && calm > .5f) shake * .015f else 0f
+        when (nudge) {
+            // Tickled, it squirms from side to side as it hops; startled, it jumps and shakes for a moment.
+            BlobNudge.TICKLE -> offsetX = .05f * sin(nt * 14f) * max(0f, 1f - nt / BlobNudge.TICKLE.seconds)
+            BlobNudge.STARTLE -> { val k = max(0f, 1f - nt / .6f); offsetX = shake * .03f * k; offsetY = -.09f * k }
+            else -> {}
+        }
         val blinks = face == BlobEyes.NEUTRAL || face == BlobEyes.CURIOUS
-        blink = if (blinks && t % 3.9f < .13f) .12f else 1f
-        lookX = when (face) { BlobEyes.NEUTRAL -> .035f * sin(t * .8f); BlobEyes.CURIOUS -> .05f; else -> 0f }
-        lookY = when (face) { BlobEyes.NEUTRAL -> .02f * sin(t * .5f); BlobEyes.CURIOUS -> -.06f; else -> 0f }
+        blink = if (clip == BlobClip.STIR) (if (ct in 1.5f..1.66f || ct in 2.3f..2.46f) .12f else 1f) else if (blinks && t % 3.9f < .13f) .12f else 1f
+        lookX = if (clip == BlobClip.STIR) .05f * sin(ct * 2.4f) else when (face) { BlobEyes.NEUTRAL -> .035f * sin(t * .8f); BlobEyes.CURIOUS -> .05f; else -> 0f }
+        when (nudge) {
+            // Peeking, it looks one way and then the other; in awe it looks up and slowly across.
+            BlobNudge.PEEK -> lookX = .07f * sin(nt * 3.4f)
+            BlobNudge.AWE -> lookX = .05f * sin(nt * 1.6f)
+            else -> {}
+        }
+        if (nudge != null && nudge != BlobNudge.PEEK) blink = 1f
+        lookY = if (nudge == BlobNudge.AWE) -.07f else when (face) { BlobEyes.NEUTRAL -> .02f * sin(t * .5f); BlobEyes.CURIOUS -> -.06f; else -> 0f }
     }
 
     private fun setColours(palette: IntArray, k: Float) {
@@ -220,6 +306,7 @@ internal class BlobRaster {
     val pixels = IntArray(SIZE * SIZE)
     private var cp = 1f; private var sp = 0f; private var amp = 0f; private var sharp = 1f; private var tt = 0f
     private var crest = 0f
+    private var lumps = 1f; private var grow = 1f
     private val crests = FloatArray(TABLE)
     private val depth = FloatArray(SIZE * SIZE)
     private val crestAt = FloatArray(SIZE * SIZE)
@@ -236,8 +323,8 @@ internal class BlobRaster {
         // picture is five colours on a coarse grid; it cannot show the difference.
         val lat = fastAsin(qy.coerceIn(-1f, 1f)); val lon = fastAtan2(qz, qx)
         crest = crests[(abs(tsin(7f * lat + 2f * lon)) * (TABLE - 1)).toInt()]
-        val lump = .05f * tsin(3f * lon + 2f * lat + tt * .6f) + .035f * tsin(2f * lon - 3f * lat + 1.7f)
-        return R + lump + amp * crest * (.25f + .75f * tsin(lat + HALF_PI))
+        val lump = (.05f * tsin(3f * lon + 2f * lat + tt * .6f) + .035f * tsin(2f * lon - 3f * lat + 1.7f)) * lumps
+        return (R + lump + amp * crest * (.25f + .75f * tsin(lat + HALF_PI))) * grow
     }
 
     /** 0 nothing, 1 the dark of an eye, 2 its glint. */
@@ -267,12 +354,14 @@ internal class BlobRaster {
     /** Draws [m] at time [t] (seconds) into [pixels]: ARGB, clear where there is no blob. */
     fun render(m: BlobMotion, t: Float) {
         cp = cos(m.phase); sp = sin(m.phase); amp = m.amp; sharp = m.sharp; tt = t
+        // Asleep it is a smooth ball: the lumps that make it a creature go, and a breath swells it.
+        lumps = 1f - .9f * m.doze; grow = 1f + m.swell
         // A ridge's profile for this frame's sharpness, by how far from its crest (|sin| of the ridge's angle).
         for (i in 0 until TABLE) crests[i] = (1f - i / (TABLE - 1f)).pow(sharp)
         val c = m.colours
         val argb = IntArray(6) { i -> (0xFF shl 24) or ((c[i * 3] * 255f + .5f).toInt().coerceIn(0, 255) shl 16) or
             ((c[i * 3 + 1] * 255f + .5f).toInt().coerceIn(0, 255) shl 8) or (c[i * 3 + 2] * 255f + .5f).toInt().coerceIn(0, 255) }
-        val glow = m.glow; val reach = R + amp + .1f
+        val glow = m.glow; val reach = (R + amp + .1f) * grow
         // First, where each pixel's line of sight meets the body: the surface's distance from the centre depends on the direction, and the
         // direction on where the line meets it, so the two are settled against each other in a few rounds (it was stepped along the line
         // until it met, twenty-odd sums a pixel where this is four). A pixel that misses keeps how far outside the outline it is.
@@ -317,14 +406,39 @@ internal class BlobRaster {
                 val v = (.06f + .5f * lam + .34f * crestAt[i] * (.35f + .65f * lam) * (1f - .7f * m.eye) + rim) * (.5f + .7f * glow)
                 colour = argb[(1 + floor(v * 5f + th - .25f).toInt()).coerceIn(1, 5)]
                 when (eyes(m, x, y)) { 1 -> colour = argb[0]; 2 -> colour = argb[5] }
+                // Asleep, its eyes are two closed lines, each a shallow curve with its ends turned up.
+                if (m.doze > .6f && m.eye < .3f) for (side in 0..1) {
+                    val dx = x - (if (side == 0) -.21f else .21f); val dy = y + .02f
+                    if (abs(dx) < .1f && abs(dy - .04f * (1f - (dx / .1f) * (dx / .1f))) < .024f) colour = argb[0]
+                }
             } else if (th < (1f - gap[i] / (.05f + .16f * glow)) * .6f * glow) colour = argb[2]
             pixels[i] = colour
+        }
+        if (m.zs >= 0f) drawZs(m.zs, argb[4])
+    }
+
+    /** Three Z's, one after another, each rising from its upper right, growing as it goes and thinning out at the end. */
+    private fun drawZs(into: Float, light: Int) {
+        for (k in 0 until 3) {
+            val age = into - k * .75f
+            if (age < 0f || age > Z_LIFE) continue
+            val size = 3 + (age * 1.1f).toInt().coerceAtMost(2)
+            val left = (38f + age * 3.2f).toInt(); val top = (17f - age * 5.5f).toInt()
+            val fade = 1f - age / Z_LIFE
+            for (zy in 0 until size) for (zx in 0 until size) {
+                // A Z: its top and bottom rows, and the diagonal between them.
+                if (!(zy == 0 || zy == size - 1 || zx == size - 1 - zy)) continue
+                val px = left + zx; val py = top + zy
+                if (px !in 0 until SIZE || py !in 0 until SIZE) continue
+                if (BAYER[(py and 3) * 4 + (px and 3)] < fade * 1.6f) pixels[py * SIZE + px] = light
+            }
         }
     }
 
     companion object {
         const val SIZE = 56
         private const val ROUNDS = 4
+        private const val Z_LIFE = 2.4f
         private const val MISS = 9f
         private const val EDGE = 2.5f
         private const val R = .62f

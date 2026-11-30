@@ -422,6 +422,7 @@ internal fun LauncherScreen(
     val iconPackNow = extras?.store?.state?.iconPack.orEmpty()
     val iconLightingNow = extras?.store?.state?.iconLighting ?: true
     val iconShapeNow = extras?.store?.state?.iconShape ?: AppIconShape.SQUIRCLE
+    val iconAccentNow = extras?.store?.state?.iconAccent ?: 0
     // What a widget that offers apps may show and how it opens one: never a hidden app, nor one Focus is hiding while it is on.
     val focusHides = extras?.store?.state?.let { if (it.focusOn) it.focusHidden else emptySet() }.orEmpty()
     val homeApps = remember(state.visibleApps, focusHides) {
@@ -435,7 +436,7 @@ internal fun LauncherScreen(
         com.jake.duolauncher.appearance.HyperGlassHome.shape = iconShapeNow
         com.jake.duolauncher.appearance.HyperGlassHome.moving = { nativePager.isScrollInProgress }
     }
-    LaunchedEffect(iconStyleNow, themedDarkNow, accentKey, iconPackNow, iconLightingNow, iconShapeNow) { if (iconsSeeded) model.refresh() else iconsSeeded = true }
+    LaunchedEffect(iconStyleNow, themedDarkNow, accentKey, iconPackNow, iconLightingNow, iconShapeNow, iconAccentNow) { if (iconsSeeded) model.refresh() else iconsSeeded = true }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { controlPanelOpen = false }
     BackHandler(enabled = controlPanelOpen) { controlPanelOpen = false }
     BackHandler(enabled = sheet == "widgets") { widgetPickerBack() }

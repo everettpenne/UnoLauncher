@@ -1,0 +1,153 @@
+package com.jake.duolauncher
+
+import com.jake.duolauncher.appearance.*
+import com.jake.duolauncher.panel.IosOrange
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+/**
+ * Icon Colour: the colour behind app icons for the styles that have one ([IconAccentRules.applies]). Four ways in, most to least
+ * automatic: Automatic (the launcher's accent), the wallpaper's own colours, a row of presets, and a hue and a tone to mix any other.
+ * The samples at the top show the colour as it is being chosen; the icons themselves are redrawn when a choice is made (a finger
+ * leaving a strip, not every step of the drag), since every icon on the phone is repainted.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun IconAccentGroup(selected: Int, style: IconStyle, onPick: (Int) -> Unit) {
+    val context = LocalContext.current
+    val dark = DuoAppearanceRuntime.dark
+    val revision = LauncherBackgroundCache.revision.intValue
+    val automatic = (LocalWallpaperAccent.current?.accent ?: IosOrange).toArgb()
+    val wallpaper by produceState(emptyList<Int>(), dark, revision) {
+        value = withContext(Dispatchers.Default) { runCatching { IconAccentRules.fromWallpaper(WallpaperAccents.swatches(context, dark)) }.getOrDefault(emptyList()) }
+    }
+    val shown = if (selected == IconAccentRules.AUTOMATIC) automatic else selected
+    var hue by remember(selected) { mutableFloatStateOf(IconAccentRules.hueOf(shown)) }
+    var tone by remember(selected) { mutableFloatStateOf(IconAccentRules.toneOf(shown)) }
+    // While a strip is being dragged the samples follow it; nothing is saved until the finger lifts.
+    var mixing by remember(selected) { mutableStateOf(false) }
+    val preview = if (mixing) IconAccentRules.custom(hue, tone) else shown
+    val ink = MaterialTheme.colorScheme.onSurface
+    SettingsGroup(header = "Icon Colour", footer = when {
+        style == IconStyle.HYPER_ACCENT -> "The card behind White on Accent icons. Automatic follows the launcher's accent. A very light colour is deepened a little so the white picture stays readable."
+        else -> "The tint of themed icons. Automatic follows the launcher's accent, or the wallpaper where Tinted says so."
+    }, tag = "icon-accent") {
+        row { Row(Modifier.fillMaxWidth().padding(vertical = Space.M.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            listOf(Icons.Rounded.Phone, Icons.Rounded.Email, Icons.Rounded.PhotoCamera, Icons.Rounded.MusicNote).forEach { glyph ->
+                Box(Modifier.size(46.dp).clip(RoundedCornerShape(13.dp)).background(Color(IconAccentRules.card(preview))), contentAlignment = Alignment.Center) {
+                    Icon(glyph, null, Modifier.size(26.dp), tint = Color.White)
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Text("#%06X".format(IconAccentRules.card(preview) and 0xFFFFFF), style = UnoType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("icon-accent-hex"))
+        } }
+        row { Column(Modifier.fillMaxWidth().padding(vertical = Space.M.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(if (wallpaper.isEmpty()) "Automatic" else "Automatic and from your wallpaper", style = UnoType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                AccentSwatch(Color(automatic), selected == IconAccentRules.AUTOMATIC, "Automatic", "icon-accent-auto", auto = true) { onPick(IconAccentRules.AUTOMATIC) }
+                wallpaper.forEachIndexed { i, c ->
+                    AccentSwatch(Color(c), selected == c, "Wallpaper colour ${i + 1}", "icon-accent-wallpaper-$i") { onPick(c) }
+                }
+            }
+        } }
+        row { Column(Modifier.fillMaxWidth().padding(vertical = Space.M.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Colours", style = UnoType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                IconAccentRules.presets.forEach { c ->
+                    AccentSwatch(Color(c), selected == c, "#%06X".format(c and 0xFFFFFF), "icon-accent-preset-%06X".format(c and 0xFFFFFF)) { onPick(c) }
+                }
+            }
+        } }
+        row { Column(Modifier.fillMaxWidth().padding(vertical = Space.M.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Mix your own", style = UnoType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            ColourStrip(hue / 360f, (0..12).map { Color(IconAccentRules.custom(it * 30f, tone)) }, "Hue", "icon-accent-hue",
+                onChange = { hue = it * 360f; mixing = true }, onDone = { onPick(IconAccentRules.custom(hue, tone)) })
+            ColourStrip(tone, (0..8).map { Color(IconAccentRules.custom(hue, it / 8f)) }, "Tone, from pale to deep", "icon-accent-tone",
+                onChange = { tone = it; mixing = true }, onDone = { onPick(IconAccentRules.custom(hue, tone)) })
+        } }
+    }
+}
+
+/** One choice: a disc of the colour, ringed when it is the one chosen. */
+@Composable
+private fun AccentSwatch(colour: Color, selected: Boolean, label: String, tag: String, auto: Boolean = false, onClick: () -> Unit) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    Box(Modifier.size(44.dp).clip(CircleShape)
+        .then(if (selected) Modifier.border(2.5.dp, ink, CircleShape) else Modifier)
+        .clickable(onClick = onClick)
+        .semantics { contentDescription = label; this.selected = selected }
+        .testTag(tag), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(if (selected) 32.dp else 38.dp).clip(CircleShape).background(colour).border(.5.dp, ink.copy(alpha = .18f), CircleShape),
+            contentAlignment = Alignment.Center) {
+            if (auto) Text("A", color = Color.White, style = UnoType.footnote)
+            else if (selected) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = Color.White)
+        }
+    }
+}
+
+/** A strip of colour with a thumb: touch or drag anywhere along it. [onChange] follows the finger, [onDone] is the finger lifting. */
+@Composable
+private fun ColourStrip(fraction: Float, colours: List<Color>, label: String, tag: String, onChange: (Float) -> Unit, onDone: () -> Unit) {
+    var width by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val thumb = 28.dp
+    val change by rememberUpdatedState(onChange)
+    val done by rememberUpdatedState(onDone)
+    Box(Modifier.fillMaxWidth().height(36.dp).onSizeChanged { width = it.width }
+        .semantics { contentDescription = label; stateDescription = "${(fraction * 100).roundToInt()} percent" }
+        .testTag(tag)
+        .pointerInput(Unit) {
+            awaitEachGesture {
+                val pad = thumb.toPx() / 2
+                fun at(x: Float) = ((x - pad) / (size.width - 2 * pad).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                val down = awaitFirstDown()
+                down.consume(); change(at(down.position.x))
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val p = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!p.pressed) break
+                    p.consume(); change(at(p.position.x))
+                }
+                done()
+            }
+        }, contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.fillMaxWidth().height(22.dp).clip(CircleShape).background(Brush.horizontalGradient(colours)))
+        val x = with(density) { ((width - thumb.toPx()) * fraction.coerceIn(0f, 1f)).roundToInt() }
+        Box(Modifier.offset { IntOffset(x, 0) }.size(thumb).clip(CircleShape).background(Color.White).padding(3.dp).clip(CircleShape)
+            .background(colours[((colours.size - 1) * fraction.coerceIn(0f, 1f)).roundToInt()]))
+    }
+}

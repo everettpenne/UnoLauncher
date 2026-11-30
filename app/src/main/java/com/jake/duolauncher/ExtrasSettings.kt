@@ -105,6 +105,7 @@ private fun IconGroups(store: ExtrasStore, s: ExtrasState) {
             onSelect = store::setIconShape) }
         row { SettingsSwitch("Icon Lighting", s.iconLighting, store::setIconLighting, "icons-lit") }
     }
+    if (com.jake.duolauncher.appearance.IconAccentRules.applies(s.iconStyle) && s.iconPack.isEmpty()) IconAccentGroup(s.iconAccent, s.iconStyle, store::setIconAccent)
     IconPackSettings(s.iconPack, store::setIconPack)
 }
 

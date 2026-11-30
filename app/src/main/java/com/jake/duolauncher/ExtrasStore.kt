@@ -41,6 +41,8 @@ internal data class ExtrasState(
     /** Light and shade painted over the original icons, so they look raised like iOS's; themed icons have their own lighting. */
     val iconLighting: Boolean = true,
     val iconShape: AppIconShape = AppIconShape.SQUIRCLE,
+    /** The colour behind icons where the style has one (IconAccentRules): an ARGB number, 0 for Automatic. */
+    val iconAccent: Int = 0,
     /** The icon pack chosen in Icons, as its package name; empty for none. */
     val iconPack: String = "",
     val focusOn: Boolean = false,
@@ -174,6 +176,7 @@ internal class ExtrasStore(context: Context) {
         iconStyle = IconStyle.fromPreference(prefs.getString("iconStyle", null)),
         iconLighting = prefs.getBoolean("iconLighting", true),
         iconShape = AppIconShape.fromPreference(prefs.getString("iconShape", null)),
+        iconAccent = runCatching { prefs.getInt("iconAccent", 0) }.getOrDefault(0),
         iconPack = prefs.getString("iconPack", "") ?: "",
         focusOn = prefs.getBoolean("focusOn", false),
         focusHidden = PanelLayout.parseIds(prefs.getString("focusHidden", null)).toSet(),
@@ -256,6 +259,7 @@ internal class ExtrasStore(context: Context) {
             .putString("iconStyle", next.iconStyle.name)
             .putBoolean("iconLighting", next.iconLighting)
             .putString("iconShape", next.iconShape.name)
+            .putInt("iconAccent", next.iconAccent)
             .putString("iconPack", next.iconPack)
             .putBoolean("focusOn", next.focusOn)
             .putString("focusHidden", PanelLayout.serializeIds(next.focusHidden.toList()))
@@ -338,6 +342,7 @@ internal class ExtrasStore(context: Context) {
     fun setIconStyle(value: IconStyle) = save(state.copy(iconStyle = value))
     fun setIconLighting(value: Boolean) = save(state.copy(iconLighting = value))
     fun setIconShape(value: AppIconShape) = save(state.copy(iconShape = value))
+    fun setIconAccent(value: Int) = save(state.copy(iconAccent = value))
     fun setIconPack(value: String) = save(state.copy(iconPack = value.take(200)))
     fun setFocusOn(value: Boolean) = save(state.copy(focusOn = value))
     fun toggleFocusHidden(id: String) =

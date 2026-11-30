@@ -26,6 +26,7 @@ internal object SettingsSearch {
         SettingEntry("Wallpaper Depth", CustomizationPage.APPEARANCE, "parallax 3d"),
         SettingEntry("App Icons", CustomizationPage.APP_ICONS, "icon style original themed tinted dark"),
         SettingEntry("Icon Lighting", CustomizationPage.APP_ICONS, "icons lit flat glass shine"),
+        SettingEntry("Icon Colour", CustomizationPage.APP_ICONS, "app icons accent color colour palette background card tint hue wallpaper custom picker themed tinted"),
         SettingEntry("Hyper Glass Look", CustomizationPage.APP_ICONS, "app icons hyper glass color colour app colors coloured logo clear transparent white black accent experimental"),
         SettingEntry("Icon Style: Hyper Glass (experimental)", CustomizationPage.APP_ICONS, "app icons hyper glass refraction distortion liquid experimental"),
         SettingEntry("Icon Shape: Default, Circle, Cookie, Clover, Flower, Sunny, Pentagon or Mixed", CustomizationPage.APP_ICONS, "app icons shape material expressive pixel circle round cookie clover mask"),

@@ -105,7 +105,7 @@ internal fun BlobFace(slot: Int, onOptions: () -> Unit) {
                     nudge = if (animated) nudges.kind else null, nudgedAgoMs = now - nudges.at)
                 // A reaction ends in sleep, not in staying up: the tap before a tickle was a greeting for a moment.
                 if (p.nudge != null) lastActive = -1L else if (!BlobRules.resting(p)) lastActive = now
-                val fps = BlobRules.framesPerSecond(p, motion.settling)
+                val fps = BlobRules.framesPerSecond(p, motion.settling, motion.twirl > 0f)
                 // Asleep and already drawn so: nothing to do but look again in a moment for the assistant waking or a clip starting.
                 if (animated && fps == 0 && asleepDrawn == p) { last = now; kotlinx.coroutines.delay(250L); continue }
                 // With animations off it takes each pose at once and holds still.

@@ -90,11 +90,11 @@ internal data class BlobPose(val mood: BlobMood, val eyes: Boolean,
  * it awake, and finishing has it sigh and smile; a new wallpaper has it stare up, wide-eyed. [mood] is the colours it takes, [face] its eyes.
  */
 internal enum class BlobNudge(val seconds: Float, val mood: BlobMood, val face: BlobEyes, val asleep: Boolean = false) {
-    TICKLE(1.9f, BlobMood.HAPPY, BlobEyes.HAPPY),
-    PEEK(2.2f, BlobMood.SLEEPY, BlobEyes.NEUTRAL, asleep = true),
-    STARTLE(1.5f, BlobMood.LISTENING, BlobEyes.SURPRISED),
-    RELIEF(2.1f, BlobMood.IDLE, BlobEyes.HAPPY),
-    AWE(2.4f, BlobMood.THINKING, BlobEyes.SURPRISED);
+    TICKLE(3.4f, BlobMood.HAPPY, BlobEyes.HAPPY),
+    PEEK(3.6f, BlobMood.SLEEPY, BlobEyes.NEUTRAL, asleep = true),
+    STARTLE(3.2f, BlobMood.LISTENING, BlobEyes.SURPRISED),
+    RELIEF(3.8f, BlobMood.IDLE, BlobEyes.HAPPY),
+    AWE(4.4f, BlobMood.THINKING, BlobEyes.SURPRISED);
 }
 
 /** What a sleeping blob does now and then: a slow breath, a few Z's drifting up, or stirring (its eyes open, it blinks, looks about, and sleeps again). */
@@ -103,7 +103,7 @@ internal enum class BlobClip(val seconds: Float) { BREATH(3.2f), ZS(4.2f), STIR(
 /** How the assistant's state becomes the blob's pose. Pure, so it is unit-tested. */
 internal object BlobRules {
     /** A tap's greeting lasts this long. */
-    const val GREETING_MS = 2600L
+    const val GREETING_MS = 3200L
     /** A finished task, a ready answer or a failure is shown for this long, then it goes back to sleep. */
     const val SEEN_MS = 20_000L
     /** After the assistant was last busy it stays up, ridged and turning slowly, for this long before it sleeps. */
@@ -176,7 +176,8 @@ internal object BlobRules {
      * the widget costs. Asleep it is drawn once and left; its clips play at eight a second (about ten seconds in every ninety-six); up
      * but idle it ticks at three; a reaction to something done on Home plays at ten for its two seconds or so; and it has fifteen only while the assistant is busy, or it is changing from one pose to another ([settling]).
      */
-    fun framesPerSecond(pose: BlobPose, settling: Boolean): Int = when {
+    fun framesPerSecond(pose: BlobPose, settling: Boolean, twirling: Boolean = false): Int = when {
+        twirling -> TWIRL_FPS
         settling -> BUSY_FPS
         pose.nudge != null -> 10
         pose.asleep -> if (pose.clip == null) 0 else if (pose.clip == BlobClip.STIR) 10 else 8
@@ -187,6 +188,8 @@ internal object BlobRules {
         else -> BUSY_FPS
     }
     const val BUSY_FPS = 15
+    /** The second or so of spin between two poses is drawn a little faster, so the turn reads as a turn. */
+    const val TWIRL_FPS = 20
 
     /** The longest step of the motion, in seconds: at a frame a second it must still turn by a whole second's worth. */
     const val LONGEST_STEP = 1.2f
@@ -225,6 +228,12 @@ internal class BlobMotion {
     var zs = -1f; private set
     /** Whether it is still easing from one pose to another (eyes opening or shutting, colours drifting): drawn at the busy rate until it is not. */
     var settling = false; private set
+    /**
+     * The turn between two poses, 1 as it starts and 0 when it is over: it shuts its eyes, its ridges rise and whirl once round it, and it
+     * comes to rest as what it is next. Not between two sleeping poses (a clip, a peek), which stay still.
+     */
+    var twirl = 0f; private set
+    private var was: BlobPose? = null
 
     /** Moves [dt] seconds toward [pose] at time [t] (seconds, any origin). [shake] is a number in -1..1 for the alarmed jitter. */
     fun step(dt: Float, t: Float, pose: BlobPose, shake: Float = 0f, palette: IntArray = pose.mood.palette) {
@@ -234,32 +243,44 @@ internal class BlobMotion {
         // Stirring in its sleep: its eyes come open for most of the clip, and shut again before it ends.
         val stirring = clip == BlobClip.STIR && ct > .3f && ct < BlobClip.STIR.seconds - 1f
         val nudge = pose.nudge; val nt = pose.nudgeT
-        if (pose.eyes) face = nudge?.face ?: mood.face else if (stirring) face = BlobEyes.NEUTRAL
-        val eyeTo = if (pose.eyes || stirring) 1f else 0f
+        // A new pose: one turn on the way to it, unless it only shifts in its sleep.
+        val now = pose.copy(clip = null, clipT = 0f, nudgeT = 0f)
+        val before = was; was = now
+        if (before != null && before != now && !(before.asleep && now.asleep)) twirl = 1f
+        twirl = max(0f, twirl - dt / TWIRL_SECONDS)
+        // The turn's swell: nothing at either end, most in the middle, so it starts and stops without a jolt.
+        val turn = sin(3.1415927f * twirl).let { it * it }
+        // Its eyes stay shut through the first part of the turn, and shut before they change to another face.
+        val wanted = if (pose.eyes) nudge?.face ?: mood.face else if (stirring) BlobEyes.NEUTRAL else face
+        val changing = wanted != face && eye > .12f
+        if (!changing) face = wanted
+        val eyeTo = if ((pose.eyes || stirring) && twirl < .6f && !changing) 1f else 0f
         val dozeTo = if (pose.asleep) 1f else 0f
-        doze += (dozeTo - doze) * min(1f, dt * 2.5f)
+        doze += (dozeTo - doze) * min(1f, dt * 2.2f)
         swell = when {
             clip == BlobClip.BREATH -> .055f * sin(3.1415927f * ct / BlobClip.BREATH.seconds).let { it * it }
             // A sigh: one long breath out. A giggle: quick little puffs. A start: it swells at once and settles.
-            nudge == BlobNudge.RELIEF -> .07f * sin(3.1415927f * min(1f, nt / 1.6f)).let { it * it }
+            nudge == BlobNudge.RELIEF -> .07f * sin(3.1415927f * min(1f, nt / 2.6f)).let { it * it }
             nudge == BlobNudge.TICKLE -> .035f * abs(sin(nt * 11f)) * max(0f, 1f - nt / BlobNudge.TICKLE.seconds)
             nudge == BlobNudge.STARTLE -> .08f * max(0f, 1f - nt / .5f)
             else -> 0f
         }
         zs = if (clip == BlobClip.ZS) ct else -1f
         val colourGap = (0 until 3).maxOf { abs(colours[9 + it] - (palette[3] shr (16 - 8 * it) and 0xFF) / 255f) }
-        settling = (abs(eyeTo - eye) > .03f && clip == null && nudge == null) || colourGap > .03f || abs(mood.glow - glow) > .03f || abs(dozeTo - doze) > .03f
-        eye += (eyeTo - eye) * min(1f, dt * 4f)
+        settling = twirl > 0f || (abs(eyeTo - eye) > .03f && clip == null && nudge == null) || colourGap > .03f || abs(mood.glow - glow) > .03f || abs(dozeTo - doze) > .03f
+        eye += (eyeTo - eye) * min(1f, dt * (if (eyeTo < eye) 6f else 3.4f))
         val calm = (1f - eye) * (1f - doze)
-        spin += (mood.spin * calm - spin) * min(1f, dt * 3.5f)
-        ridges += (mood.ridges * calm - ridges) * min(1f, dt * 3.5f)
-        glow += (mood.glow - glow) * min(1f, dt * 3.5f)
-        setColours(palette, min(1f, dt * 2.5f))
+        spin += (mood.spin * calm - spin) * min(1f, dt * 2.6f)
+        ridges += (mood.ridges * calm - ridges) * min(1f, dt * 2.6f)
+        glow += (mood.glow - glow) * min(1f, dt * 2.4f)
+        setColours(palette, min(1f, dt * 2.0f))
         val direction = if (mood.wobble && sin(t * .9f) < 0f) -1f else 1f
         val racing = if (mood.jitter && calm > .5f) 1f + .5f * sin(t * 29f) else 1f
-        phase = (phase + direction * dt * (.12f * calm + spin * 4.2f) * racing) % TAU
+        phase = (phase + direction * dt * ((.12f * calm + spin * 4.2f) * racing + TWIRL_SPEED * turn)) % TAU
         var height = ridges
         if (mood.pulse && calm > .5f) height *= .45f + .8f * abs(sin(t * 8.5f) * sin(t * 3.3f))
+        // The turn raises its ridges whatever it was and whatever it will be, a sleeping ball's too.
+        height = max(height, .5f * turn)
         amp = .02f * calm + .26f * height
         sharp = 1.2f + 2.6f * height
         offsetY = if (mood.bounce) -.1f * abs(sin(t * 4.4f)) * (.4f + .6f * calm) else 0f
@@ -276,8 +297,10 @@ internal class BlobMotion {
         lookX = if (clip == BlobClip.STIR) .05f * sin(ct * 2.4f) else when (face) { BlobEyes.NEUTRAL -> .035f * sin(t * .8f); BlobEyes.CURIOUS -> .05f; else -> 0f }
         when (nudge) {
             // Peeking, it looks one way and then the other; in awe it looks up and slowly across.
-            BlobNudge.PEEK -> lookX = .07f * sin(nt * 3.4f)
-            BlobNudge.AWE -> lookX = .05f * sin(nt * 1.6f)
+            BlobNudge.PEEK -> lookX = .07f * sin(nt * 2.2f)
+            BlobNudge.AWE -> lookX = .05f * sin(nt * 1.2f)
+            // Once it has landed it looks about to see what is going on.
+            BlobNudge.STARTLE -> lookX = if (nt > 1.1f) .06f * sin((nt - 1.1f) * 3f) else 0f
             else -> {}
         }
         if (nudge != null && nudge != BlobNudge.PEEK) blink = 1f
@@ -292,7 +315,12 @@ internal class BlobMotion {
         }
     }
 
-    private companion object { const val TAU = 6.2831855f }
+    private companion object {
+        const val TAU = 6.2831855f
+        const val TWIRL_SECONDS = 1.1f
+        /** Enough that the ridges go about once round in a turn. */
+        const val TWIRL_SPEED = 11f
+    }
 }
 
 /**
@@ -407,7 +435,7 @@ internal class BlobRaster {
                 colour = argb[(1 + floor(v * 5f + th - .25f).toInt()).coerceIn(1, 5)]
                 when (eyes(m, x, y)) { 1 -> colour = argb[0]; 2 -> colour = argb[5] }
                 // Asleep, its eyes are two closed lines, each a shallow curve with its ends turned up.
-                if (m.doze > .6f && m.eye < .3f) for (side in 0..1) {
+                if (m.doze > .6f && m.eye < .3f && m.twirl < .2f) for (side in 0..1) {
                     val dx = x - (if (side == 0) -.21f else .21f); val dy = y + .02f
                     if (abs(dx) < .1f && abs(dy - .04f * (1f - (dx / .1f) * (dx / .1f))) < .024f) colour = argb[0]
                 }

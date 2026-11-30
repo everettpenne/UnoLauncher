@@ -324,4 +324,39 @@ class BlobRulesTest {
         // Tickled it squirms: it is not where it was a moment before.
         assertTrue(abs(at(BlobNudge.TICKLE, .3f).offsetX - at(BlobNudge.TICKLE, .5f).offsetX) > .005f)
     }
+
+    @Test fun aNewPoseIsReachedThroughOneTurn() {
+        val m = BlobMotion(); var t = 0f
+        fun run(pose: BlobPose, seconds: Float, each: () -> Unit = {}) { var left = seconds; while (left > 0f) { t += .05f; left -= .05f; m.step(.05f, t, pose); each() } }
+        val asleep = BlobPose(BlobMood.SLEEPY, false, asleep = true)
+        run(asleep, 4f)
+        assertEquals(0f, m.twirl, 0f); assertFalse(m.settling)
+        val still = m.phase
+        // Woken by a tickle: its ridges rise and travel, its eyes stay shut at first, and it is drawn at the turn's rate.
+        val tickled = BlobPose(BlobMood.HAPPY, true, nudge = BlobNudge.TICKLE)
+        var tallest = 0f
+        run(tickled, .3f) { tallest = maxOf(tallest, m.amp) }
+        assertTrue(m.twirl > 0f); assertTrue(m.eye < .1f); assertTrue(m.settling)
+        assertEquals(BlobRules.TWIRL_FPS, BlobRules.framesPerSecond(tickled, m.settling, m.twirl > 0f))
+        run(tickled, 1.6f) { tallest = maxOf(tallest, m.amp) }
+        assertTrue(tallest > .1f); assertTrue(abs(m.phase - still) > .5f)
+        // Then it is over, with its eyes open, and the reaction goes on at its own rate. The clock running on in a reaction is not a new pose.
+        run(tickled.copy(nudgeT = 2f), .5f)
+        assertEquals(0f, m.twirl, 0f); assertTrue(m.eye > .9f)
+        // A sleeping blob's clips and its peek start no turn.
+        val n = BlobMotion(); n.step(.1f, 0f, asleep); n.step(.1f, .1f, asleep.copy(clip = com.jake.duolauncher.widgets.BlobClip.BREATH, clipT = .1f))
+        n.step(.1f, .2f, BlobPose(BlobMood.SLEEPY, true, asleep = true, nudge = BlobNudge.PEEK))
+        assertEquals(0f, n.twirl, 0f)
+    }
+
+    @Test fun itsEyesShutBeforeTheyChangeFace() {
+        val m = BlobMotion(); var t = 0f
+        repeat(40) { t += .05f; m.step(.05f, t, BlobPose(BlobMood.HAPPY, true)) }
+        assertEquals(BlobEyes.HAPPY, m.face); assertTrue(m.eye > .9f)
+        t += .05f; m.step(.05f, t, BlobPose(BlobMood.ALARMED, true))
+        // Still the old face while they close; the new one once they are shut.
+        assertEquals(BlobEyes.HAPPY, m.face)
+        repeat(60) { t += .05f; m.step(.05f, t, BlobPose(BlobMood.ALARMED, true)) }
+        assertEquals(BlobEyes.SURPRISED, m.face); assertTrue(m.eye > .9f)
+    }
 }

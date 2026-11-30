@@ -73,6 +73,13 @@ internal class IslandOverlayHost(
     private var hud: IslandDebugHud? = null
     private var hudEnvironment: IslandEnvironment? = null
     private var hiddenForFullScreen = false
+    /** Fades the island (and its notification card) out while the phone is being turned, so it is not in the picture Android spins. */
+    private val turn = IslandTurnWatcher(context) { hidden ->
+        listOfNotNull(composeView, noticeView).forEach { v ->
+            v.animate().cancel()
+            v.animate().alpha(if (hidden) 0f else 1f).setDuration(if (hidden) 50L else 160L).start()
+        }
+    }
 
     // What the island last asked for, and whether it may be shown at all.
     private var shown = true
@@ -90,6 +97,7 @@ internal class IslandOverlayHost(
         windowManager = context.getSystemService(WindowManager::class.java)
         savedStateController.performRestore(null)
         addWindow()
+        turn.start()
     }
 
     /** Opens the launcher on [destination] (search, feed or customize) and closes the island. */
@@ -138,6 +146,10 @@ internal class IslandOverlayHost(
             windowType,
             OverlayPolicy.WINDOW_FLAGS and outsideFlag.inv() or untouchable,
             PixelFormat.TRANSLUCENT).apply {
+            // The island belongs to the camera, not to the screen: when the phone is turned it should stay where it is and not swing
+            // round with the picture. Where Android turns the screen seamlessly (Home asks for that, see MainActivity), a window that
+            // asks the same is carried across in place; otherwise it is faded out and back in.
+            rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS
             // Starts at the top centre, where the island nearly always belongs, rather than at the screen's top-left corner (a
             // flash on every start). Not parked off-screen: a window that is fully off-screen is not drawn, so the island never
             // composed and never reported where it should go.
@@ -390,6 +402,7 @@ internal class IslandOverlayHost(
                 gravity = Gravity.TOP or Gravity.START
                 x = left; y = top
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS
                 // The touch window follows the island; an animated move would leave it behind the island for a moment, taking taps in the wrong place.
                 noMoveAnimation()
             }
@@ -453,6 +466,7 @@ internal class IslandOverlayHost(
     }
 
     fun stop() {
+        turn.stop()
         hideNoticeWindow()
         started = false
         hud?.stop(); hud = null

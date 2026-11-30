@@ -165,6 +165,10 @@ class MainActivity : ComponentActivity() {
         appearance = AppearanceStore(this)
         feeds = FeedStore(this, lifecycleScope)
         updates = UpdateStore(this, lifecycleScope) { release -> promptInstall(release) }
+        // Turning the phone with Home in front: Android's usual animation spins a picture of the whole screen, island and all, so the
+        // island swung round with it and then jumped back to the camera. Asked to turn seamlessly, Android lays Home out afresh with no
+        // spin, and the island stays on the camera. (Over another app that app's own choice applies; Uno cannot change it.)
+        window.attributes = window.attributes.apply { rotationAnimation = android.view.WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS }
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         // The manifest's `adjustNothing` stops the system from animating the IME insets into this

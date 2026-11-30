@@ -454,9 +454,9 @@
     <!-- What's new (WhatsNew.kt): rewrite these with each release -->
     <string name="whats_new_title">What\'s new in Uno %1$s</string>
     <string name="whats_new_done">Got it</string>
-    <string name="whats_new_1">A new Wallpapers page (Appearance › Change Wallpaper): your photos, then Uno\'s own collection of 32 wallpapers in rows, the dune scenes and your folders.</string>
-    <string name="whats_new_2">The wallpaper preview says where Done will put it, and its lock button sets Android\'s Home and lock screen too.</string>
-    <string name="whats_new_3">Icon Colour (App Icons): for White on Accent, Themed and Tinted icons, pick from a few colours suggested by your wallpaper and Android, or mix your own.</string>
+    <string name="whats_new_1">A new Wallpapers page (Appearance › Change Wallpaper): your photos, Uno\'s own collection of 32 wallpapers in rows, the dune scenes and your folders. The preview says where Done will put the picture.</string>
+    <string name="whats_new_2">Icon Colour (App Icons): for White on Accent, Themed and Tinted icons, pick from a few colours suggested by your wallpaper and Android, or mix your own.</string>
+    <string name="whats_new_3">Widget stacks take shapes, one for each widget, and morph as they turn. The Lock Screen clock has three playful styles (Bubble, Pixel, Stacked) whose figures hop when touched.</string>
     <string name="whats_new_4">After a wallpaper change the dock and widgets take the new colours at once, and icon names turn dark over a light wallpaper.</string>
     <!-- Island theme sharing as text -->
     <string name="island_theme_copy">Copy this theme as text</string>

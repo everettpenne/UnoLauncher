@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.graphics.shapes.CornerRounding
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
+import androidx.graphics.shapes.rectangle
 import androidx.graphics.shapes.TransformResult
 import androidx.graphics.shapes.star
 import androidx.graphics.shapes.toPath
@@ -107,6 +108,44 @@ internal class PolygonShape(private val polygon: RoundedPolygon) : Shape {
         val path = polygon.toPath()
         path.transform(android.graphics.Matrix().apply { setScale(side, side); postTranslate((size.width - side) / 2f, (size.height - side) / 2f) })
         return Outline.Generic(path.asComposePath())
+    }
+}
+
+/**
+ * An outline part-way from one widget shape to another, for the moment a widget (or a stack turning to its next widget) changes shape:
+ * [progress] 0 is [from], 1 is [to], and a little past either end is allowed so a spring can overshoot. A null polygon is the widget's usual
+ * rounded square, [cornerDp] round. Fitted to the shorter side and centred, as [PolygonShape] is.
+ */
+internal class MorphingShape(private val from: RoundedPolygon?, private val to: RoundedPolygon?, private val progress: Float, private val cornerDp: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val side = minOf(size.width, size.height).coerceAtLeast(1f)
+        val path = ShapeMorphs.between(from, to, cornerDp * density.density / side).toPath(progress.coerceIn(ShapeMorphs.MIN, ShapeMorphs.MAX))
+        path.transform(android.graphics.Matrix().apply { setScale(side, side); postTranslate((size.width - side) / 2f, (size.height - side) / 2f) })
+        return Outline.Generic(path.asComposePath())
+    }
+    override fun equals(other: Any?) = other is MorphingShape && other.from === from && other.to === to && other.progress == progress && other.cornerDp == cornerDp
+    override fun hashCode() = 31 * (31 * System.identityHashCode(from) + System.identityHashCode(to)) + progress.hashCode()
+}
+
+/** The morphs between widget shapes, each worked out once (matching one outline's curves to another's takes a moment). */
+internal object ShapeMorphs {
+    /** How far past its ends a morph may be drawn, for a spring's overshoot. */
+    const val MIN = -.10f
+    const val MAX = 1.12f
+    private val morphs = HashMap<Triple<Int, Int, Int>, androidx.graphics.shapes.Morph>()
+    private val squares = HashMap<Int, RoundedPolygon>()
+
+    /** The widget's rounded square as a polygon in the unit box, its corner [radius] of the side (kept to hundredths, so sizes share one). */
+    fun square(radius: Float): RoundedPolygon = synchronized(this) {
+        val key = squareKey(radius)
+        squares.getOrPut(key) { androidx.graphics.shapes.RoundedPolygon.Companion.rectangle(1f, 1f, CornerRounding(key / 100f, smoothing = .6f), centerX = .5f, centerY = .5f) }
+    }
+    /** A corner radius as hundredths of the side, between a hair and a half (a circle). Pure, so it is unit-tested. */
+    fun squareKey(radius: Float): Int = (radius * 100f).let { if (it.isNaN()) 16f else it }.toInt().coerceIn(2, 50)
+
+    fun between(from: RoundedPolygon?, to: RoundedPolygon?, squareRadius: Float): androidx.graphics.shapes.Morph = synchronized(this) {
+        val key = Triple(System.identityHashCode(from), System.identityHashCode(to), if (from == null || to == null) squareKey(squareRadius) else 0)
+        morphs.getOrPut(key) { androidx.graphics.shapes.Morph(from ?: square(squareRadius), to ?: square(squareRadius)) }
     }
 }
 

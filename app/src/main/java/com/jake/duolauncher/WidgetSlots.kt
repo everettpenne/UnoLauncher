@@ -58,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 
@@ -83,13 +84,13 @@ internal fun WidgetSlot(id: Int, slot: Int, controller: WidgetController, modifi
     val drawnStyle = if (look == null) style else inflatedTile ?: WidgetStyle.CARD
     CompositionLocalProvider(LocalWidgetStyle provides drawnStyle, LocalSlotPaints provides true, LocalWidgetShape provides lobed, LocalWidgetLook provides look,
         com.jake.duolauncher.widgets.LocalOnPlate provides onPlate, com.jake.duolauncher.widgets.LocalLettering provides WidgetLooks.lettering(slot)) {
-        WidgetSlotBody(id, slot, controller, modifier, onAdd, fallback, drawnStyle)
+        WidgetSlotBody(id, slot, controller, modifier, onAdd, fallback, drawnStyle, square)
     }
 }
 
 @Composable
 private fun WidgetSlotBody(id: Int, slot: Int, controller: WidgetController, modifier: Modifier, onAdd: () -> Unit,
-    fallback: @Composable (faceId: Int, faceSlot: Int) -> Unit, style: WidgetStyle) {
+    fallback: @Composable (faceId: Int, faceSlot: Int) -> Unit, style: WidgetStyle, square: Boolean) {
     var restoreMessage by remember(slot) { mutableStateOf<String?>(null) }
     val glass = LocalPageGlass.current
     // A stack shows one widget at a time: the base widget, then each widget merged into it.
@@ -120,21 +121,44 @@ private fun WidgetSlotBody(id: Int, slot: Int, controller: WidgetController, mod
     SideEffect { if (members.isEmpty()) StackBodyRegistry.bounds.remove(bodyKey) }
     // Glass sits behind the provider's RemoteViews; it shows through transparent widgets
     // and is covered by widgets that paint their own opaque background.
-    val lobed = LocalWidgetShape.current
+    // A stack takes the shape of the widget it is showing, each widget its own (WidgetShapeRules.resolveInStack); a widget on its own, its own.
+    val shapesAllowed = Expression.now.widgetShapes
+    val pageLobed: (Int) -> com.jake.duolauncher.appearance.LobedShape? = { page ->
+        WidgetShapeRules.outline(WidgetShapeRules.resolveInStack(WidgetShapes.own(WidgetShapeRules.stackKey(slot, page, members)), id, page, members, shapesAllowed, square)) }
+    val restLobed = if (members.isEmpty()) LocalWidgetShape.current else pageLobed(shown)
+    // When the shape changes (the stack turns to a widget of another shape, or a shape is chosen in Customize) the outline morphs from the
+    // one to the other on a soft spring that overshoots a little, as Material's expressive shapes do. While it moves, the tile is drawn in
+    // the in-between outline and glass does not bend along it (the bend is fitted to the finished shapes only).
+    var lastLobed by remember { mutableStateOf(restLobed) }
+    var morphPair by remember { mutableStateOf<Pair<com.jake.duolauncher.appearance.LobedShape?, com.jake.duolauncher.appearance.LobedShape?>?>(null) }
+    val morph = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(restLobed) {
+        if (restLobed === lastLobed) return@LaunchedEffect
+        morphPair = lastLobed to restLobed
+        lastLobed = restLobed
+        morph.snapTo(0f)
+        morph.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = .52f, stiffness = 170f))
+        morphPair = null
+    }
+    val morphing = morphPair
+    val lobed = if (morphing != null) null else restLobed
+    val tileShape: Shape = if (morphing != null) com.jake.duolauncher.appearance.MorphingShape(morphing.first?.polygon, morphing.second?.polygon, morph.value, Corner.WIDGET_DP)
+        else restLobed?.shape ?: Corner.widget
+    val shaped = morphing != null || restLobed != null
     BoxWithConstraints(modifier.then(
         // In a Material shape: the card's own fill in that outline, or glass bent along it (the lobed lens), in place of the rounded square.
         // The Lock Screen clock sits bare on the wallpaper: a card behind its white type made it unreadable.
         if (WidgetStyleRules.bare(id) && members.isEmpty()) Modifier
-        else if (com.jake.duolauncher.widgets.LocalOnPlate.current) Modifier.inflatedPlate(lobed?.shape ?: Corner.widget, LocalWidgetLook.current!!)
+        else if (com.jake.duolauncher.widgets.LocalOnPlate.current) Modifier.inflatedPlate(tileShape, LocalWidgetLook.current!!)
         // No tile: the widget straight on the wallpaper (still clipped to its shape, below, so what paints to its edge keeps the outline).
         else if (style == WidgetStyle.NONE) Modifier
         // Frosted, as a Home folder is: the blurred wallpaper picture Home keeps, in any outline; frosted live glass until that picture is ready.
-        else if (style == WidgetStyle.FROSTED && glass != null) Modifier.frostedWidget(lobed, glass)
-        else if (lobed != null && style == WidgetStyle.CARD) Modifier.widgetCard(lobed.shape)
+        else if (style == WidgetStyle.FROSTED && glass != null) Modifier.frostedWidget(tileShape.takeIf { shaped }, lobed, glass)
+        else if (shaped && style == WidgetStyle.CARD) Modifier.widgetCard(tileShape)
         // Hyper glass in a Material shape: bent, grained and lit along that outline; its plain glass until the wallpaper's picture is ready.
-        else if (lobed != null && style == WidgetStyle.HYPER && glass != null) Modifier.hyperWidget(lobed.shape, glass.tint) {
-            shapedGlass(glass, lobed.shape, lobed.takeIf { it.bends }, surface = GlassFinish.tint(glass.tint.copy(alpha = GlassKind.CLEAR.tintAlpha))) }
-        else if (lobed != null && glass != null) Modifier.shapedGlass(glass, lobed.shape, lobed.takeIf { it.bends },
+        else if (shaped && style == WidgetStyle.HYPER && glass != null) Modifier.hyperWidget(tileShape, glass.tint) {
+            shapedGlass(glass, tileShape, lobed?.takeIf { it.bends }, surface = GlassFinish.tint(glass.tint.copy(alpha = GlassKind.CLEAR.tintAlpha))) }
+        else if (shaped && glass != null) Modifier.shapedGlass(glass, tileShape, lobed?.takeIf { it.bends },
             surface = GlassFinish.tint(glass.tint.copy(alpha = GlassKind.CLEAR.tintAlpha)))
         else if (style == WidgetStyle.CARD) Modifier.widgetCard(Corner.widget)
         // Hyper glass, as the feed and the App Library are drawn with Hyper Glass Cards on; the live glass until the wallpaper's picture is ready.
@@ -143,8 +167,8 @@ private fun WidgetSlotBody(id: Int, slot: Int, controller: WidgetController, mod
         else if (glass != null) Modifier.liquidGlass(glass.backdrop, Corner.widget,
             glass.tint, kind = GlassKind.CLEAR, settings = glass.settings, fixed = true)
         // No glass (Reduce Transparency): every tile but No tile is the card, never bare.
-        else Modifier.widgetCard(lobed?.shape ?: Corner.widget))
-        .clip(lobed?.shape ?: Corner.widget)
+        else Modifier.widgetCard(tileShape))
+        .clip(tileShape)
         .onGloballyPositioned {
             windowTopLeft = it.boundsInWindow().topLeft
             if (members.isNotEmpty()) StackBodyRegistry.bounds[bodyKey] = it.boundsInRoot()
@@ -195,6 +219,9 @@ private fun WidgetSlotBody(id: Int, slot: Int, controller: WidgetController, mod
         // state, so keying it by position meant that after a widget was removed from the stack the page at that position went on
         // drawing the removed widget (it left the list but was still in the stack). Keyed by id, a removed widget's page is torn down.
         val pageContentFor: @Composable (Int, Boolean) -> Unit = { pageId, isBase ->
+            // Each widget of a stack keeps its content inside its own shape, whichever the stack is morphing to or from.
+            val ownLobed = if (members.isEmpty()) LocalWidgetShape.current else pageLobed((listOf(id) + members).indexOf(pageId).coerceAtLeast(0))
+            CompositionLocalProvider(LocalWidgetShape provides ownLobed) {
             val info = remember(pageId) { if (pageId >= 0) controller.manager.getAppWidgetInfo(pageId) else null }
             if (StackRules.isUno(pageId)) key(pageId) { fallback(StackRules.unoWidgetId(pageId), StackRules.unoSlot(pageId)) }
             else if (info == null) { if (isBase) fallback(id, slot) }
@@ -203,6 +230,7 @@ private fun WidgetSlotBody(id: Int, slot: Int, controller: WidgetController, mod
                     AndroidView(factory = { context -> controller.host.createView(context, pageId, info) },
                         modifier = Modifier.fillMaxSize())
                 }
+            }
             }
         }
         val order by rememberUpdatedState(listOf(id) + members)
@@ -483,11 +511,11 @@ internal fun WidgetCustomizePreview(placement: WidgetPlacement, controller: Widg
 /** A frosted widget: the blurred wallpaper picture with a soft tint and a fine rim (as a Home folder's tile), in [lobed]'s outline or the rounded
  *  square. Until the picture is ready, frosted live glass: bent along a rounded square, or unbent glass in a Material shape. */
 @Composable
-private fun Modifier.frostedWidget(lobed: com.jake.duolauncher.appearance.LobedShape?, glass: PageGlass): Modifier {
-    val shape = lobed?.shape ?: Corner.widget
+private fun Modifier.frostedWidget(outline: Shape?, lobed: com.jake.duolauncher.appearance.LobedShape?, glass: PageGlass): Modifier {
+    val shape = outline ?: Corner.widget
     val dark = com.jake.duolauncher.appearance.DuoAppearanceRuntime.dark
     return frostedGlass(shape, if (dark) Color.Black.copy(alpha = .22f) else Color.White.copy(alpha = .26f), elevated = false, card = false) {
-        if (lobed != null) shapedGlass(glass, lobed.shape, lobed.takeIf { it.bends }, surface = GlassFinish.tint(glass.tint.copy(alpha = GlassKind.REGULAR.tintAlpha)))
+        if (outline != null) shapedGlass(glass, outline, lobed?.takeIf { it.bends }, surface = GlassFinish.tint(glass.tint.copy(alpha = GlassKind.REGULAR.tintAlpha)))
         else liquidGlass(glass.backdrop, Corner.widget, glass.tint, kind = GlassKind.REGULAR, settings = glass.settings, fixed = true)
     }
 }

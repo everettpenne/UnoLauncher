@@ -227,6 +227,33 @@ internal fun WidgetActions(
                             }
                         }
                     }
+                    // A stack: a shape for each of its widgets that can have one. The stack takes the shape of the widget it shows, and
+                    // morphs from one to the next as it turns.
+                    if (stackMembers.isNotEmpty()) {
+                        val shapeContext = androidx.compose.ui.platform.LocalContext.current
+                        val codes = stackMembers.map { it.first }
+                        val pages = (listOf(widgetName.ifBlank { "First widget" }) + stackMembers.map { it.second }).withIndex()
+                            .filter { (page, _) -> WidgetShapeRules.eligible(WidgetShapeRules.stackWidgetId(placement.id, page, codes)) }
+                        if (pages.isNotEmpty()) {
+                            val reason = when {
+                                !com.jake.duolauncher.appearance.Expression.now.widgetShapes -> "Shapes come with Appearance › Style set to Balanced or Expressive."
+                                placement.spanX != placement.spanY -> "Shapes are for square widgets. Make the stack square under Size to choose them."
+                                else -> null
+                            }
+                            CustomizeHeading("Shapes", reason ?: "Each widget in the stack can have its own. The stack changes shape as it turns from one to the next.")
+                            if (reason == null) pages.forEach { (page, name) ->
+                                val key = WidgetShapeRules.stackKey(placement.slot, page, codes)
+                                val own = WidgetShapes.own(key) ?: WidgetShape.DEFAULT
+                                Text(name, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                SwatchGrid(Modifier.testTag("widget-stack-shape-${placement.slot}-$page")) {
+                                    WidgetShape.entries.forEach { shape ->
+                                        SwatchTile(shape.label, own == shape, "widget-stack-shape-${shape.name.lowercase()}-${placement.slot}-$page",
+                                            { WidgetShapes.set(shapeContext, key, shape) }, it) { ShapeSample(shape) }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if (onStyle != null || inflatable) GlassButton(onClick = {
                         onStyle?.invoke(null); WidgetShapes.set(lookContext, placement.slot, null); com.jake.duolauncher.widgets.WidgetLooks.clear(lookContext, placement.slot)
                     }, modifier = Modifier.fillMaxWidth().testTag("widget-reset-look-${placement.slot}")) { Text(stringResource(com.jake.duolauncher.R.string.customize_reset_look)) }

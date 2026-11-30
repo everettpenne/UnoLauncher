@@ -147,6 +147,21 @@ internal object WidgetShapeRules {
     fun resolve(own: WidgetShape?, id: Int, stacked: Boolean, shapesAllowed: Boolean, square: Boolean = true): WidgetShape =
         if (own == null || !shapesAllowed || stacked || !square || !eligible(id)) WidgetShape.DEFAULT else own
 
+    /** Where a stack keeps the shape of the widget on its [page]: the stack's own slot for its first widget, and for each widget stacked on
+     *  it that widget's own code (below every slot, so the two never meet). Each widget of a stack so has a shape of its own. */
+    fun stackKey(slot: Int, page: Int, members: List<Int>): Int = if (page <= 0) slot else members.getOrElse(page - 1) { slot }
+
+    /** The widget on a stack's [page], as [eligible] knows widgets: the base's id, an Uno member's own id, or an app widget's (never eligible). */
+    fun stackWidgetId(id: Int, page: Int, members: List<Int>): Int {
+        val code = if (page <= 0) return id else members.getOrElse(page - 1) { return id }
+        return if (StackRules.isUno(code)) StackRules.unoWidgetId(code) else code
+    }
+
+    /** The shape of the widget on a stack's [page]: that widget's own, by the rules every widget's shape follows. An app's widget in the
+     *  stack has none, so turning to it morphs the stack back to the rounded square. */
+    fun resolveInStack(own: WidgetShape?, id: Int, page: Int, members: List<Int>, shapesAllowed: Boolean, square: Boolean): WidgetShape =
+        resolve(own, stackWidgetId(id, page, members), stacked = false, shapesAllowed = shapesAllowed, square = square)
+
     /** The content's box is exactly the square inside the dips' circle. (At 1.1 a corner of it, where a widget's first and last lines start, crossed a dip.) */
     const val ROOM = 1f
 

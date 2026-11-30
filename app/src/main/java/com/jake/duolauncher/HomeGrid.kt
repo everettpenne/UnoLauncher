@@ -692,24 +692,29 @@ internal fun AppTile(app: AppEntry, size: Float, labels: Boolean, modifier: Modi
     }
 }
 
-/** An icon's name on Home: plain white with a soft shadow, as iOS's are. Over a bright part of the wallpaper (where white alone measured about
- * 2:1) a soft dark halo is blurred behind the letters to darken the wallpaper locally; over a dark part there is none. It used to be there
- * everywhere, a dark smudge behind every name. The halo copy is hidden from screen readers.
+/** An icon's name on Home: white with a soft shadow over a dark part of the wallpaper, as iOS's are; over a bright part, dark with a soft
+ * light halo blurred behind the letters. Each name reads the wallpaper under itself, so both can be on one page. The halo copy is hidden
+ * from screen readers.
  */
 @Composable
 internal fun HomeLabel(text: String, modifier: Modifier = Modifier) {
     // The same wallpaper reading as the glass ink: dark ink means a bright wallpaper behind this label.
     val behind = rememberAdaptiveInk(Color.Transparent, 0f)
-    val halo by animateFloatAsState(if (behind.color.luminance() < .5f) .5f else 0f, label = "label halo")
+    // Over a bright wallpaper the name is dark with a soft light halo; over a dark one it is white with a little shadow. It used to be white
+    // everywhere, with a dark halo on bright wallpapers, which on a pale wallpaper (cream, pastel) left white letters in a grey smudge.
+    val bright by animateFloatAsState(if (behind.color.luminance() < .5f) 1f else 0f, label = "label ink")
     Box(modifier.padding(top = 4.dp).then(behind.track), contentAlignment = Alignment.Center) {
-        if (halo > .01f) Text(text, color = Color.Black.copy(alpha = halo), fontSize = LABEL_SP.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+        if (bright > .01f) Text(text, color = Color.White.copy(alpha = .6f * bright), fontSize = LABEL_SP.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1,
             overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
             modifier = Modifier.blur(4.dp, BlurredEdgeTreatment.Unbounded).clearAndSetSemantics { })
-        Text(text, color = Color.White, fontSize = LABEL_SP.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+        Text(text, color = androidx.compose.ui.graphics.lerp(Color.White, HomeLabelDark, bright), fontSize = LABEL_SP.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1,
             overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-            style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = .45f), Offset(0f, 1f), 4f)))
+            style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = .45f * (1f - bright)), Offset(0f, 1f), 4f)))
     }
 }
+
+/** An icon's name over a bright wallpaper. */
+private val HomeLabelDark = Color(0xFF15171B)
 
 /** Icon names are 12 sp (they were 11) and medium weight, which carries better over a busy wallpaper. */
 internal const val LABEL_SP = 12

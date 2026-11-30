@@ -363,9 +363,13 @@ internal fun Modifier.liquidGlass(
             direct = true,
             onDrawBehind = {
                 val radii = corners.of(shape, size, this, layoutDirection)
-                if (radii != null) with(shared) {
+                // The picture is read here, as it is drawn, not taken from the composition above: the backdrop modifier keeps the first
+                // draw block it is given, so a block that held the picture went on drawing the old wallpaper after a new one was set
+                // (the dock and widgets kept the previous wallpaper's colours until Uno was restarted).
+                val picture = shared.image
+                if (radii != null && picture != null) with(shared) {
                     val lens = GlassLensSize.of(settings, size.minDimension / density)
-                    drawLens(sharedImage, origin.x, origin.y, radii,
+                    drawLens(picture, origin.x, origin.y, radii,
                         refractionHeight = lens.heightDp.dp.toPx(),
                         refractionAmount = lens.amountDp.dp.toPx(),
                         chromatic = lens.chromatic, colorFilter = colorFilter)

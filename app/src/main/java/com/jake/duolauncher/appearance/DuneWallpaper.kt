@@ -64,9 +64,14 @@ internal fun DuneWallpaper(modifier: Modifier = Modifier) {
         }
     }
     val initial = remember(revision) { LauncherBackgroundCache.bitmap?.takeUnless { it.isRecycled } }
-    val photo = produceState(initialValue = initial, key1 = context, key2 = revision) {
-        value = withContext(Dispatchers.IO) { loadLauncherBackground(context) }
-    }.value
+    // Keyed on the revision so a new wallpaper is drawn from the cache at once. produceState keeps its old value when only its keys change,
+    // so the old picture stayed up until the new one had been read back from disk; the dock's and the widgets' blurred copy of the
+    // wallpaper (SharedGlass, FrostedGlass) is taken 450 ms after a change, and so was taken of the old picture and kept until a restart.
+    val photo = androidx.compose.runtime.key(revision) {
+        produceState(initialValue = initial, key1 = context) {
+            value = withContext(Dispatchers.IO) { loadLauncherBackground(context) }
+        }.value
+    }
     // Read here, in composition, so a scene finishing redraws this even if the drawing's own watch of it were missed.
     val sceneVersion = DuneSceneCache.version.intValue
     Canvas(Modifier.fillMaxSize().then(modifier)) { if (sceneVersion >= 0) drawLauncherBackground(photo?.asImageBitmap(), palette.dark) }

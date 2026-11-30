@@ -139,4 +139,57 @@ class BlobRulesTest {
         assertEquals(com.jake.duolauncher.widgets.BlobColourSource.OWN, com.jake.duolauncher.widgets.BlobColourSource.of("nonsense"))
         assertEquals(com.jake.duolauncher.widgets.BlobColourSource.MATERIAL, com.jake.duolauncher.widgets.BlobColourSource.of("MATERIAL"))
     }
+
+    @Test fun theQuickSumsAreCloseEnoughForAPictureOfFiveColours() {
+        val r = com.jake.duolauncher.widgets.BlobRaster
+        var worstSin = 0f; var worstAsin = 0f; var worstAtan = 0f
+        for (i in -2000..2000) {
+            val x = i / 100f
+            worstSin = maxOf(worstSin, kotlin.math.abs(r.tsin(x) - kotlin.math.sin(x)))
+            val u = i / 2000f
+            worstAsin = maxOf(worstAsin, kotlin.math.abs(r.fastAsin(u) - kotlin.math.asin(u)))
+        }
+        for (a in 0 until 720) { val y = kotlin.math.sin(a * .00873f); val x = kotlin.math.cos(a * .00873f)
+            worstAtan = maxOf(worstAtan, kotlin.math.abs(r.fastAtan2(y, x) - kotlin.math.atan2(y, x))) }
+        assertTrue("sin $worstSin", worstSin < .01f); assertTrue("asin $worstAsin", worstAsin < .002f); assertTrue("atan2 $worstAtan", worstAtan < .01f)
+    }
+
+    @Test fun thePictureHasABodyInTheMiddleClearCornersAndDarkEyesWhenTheyOpen() {
+        val m = BlobMotion(); val raster = com.jake.duolauncher.widgets.BlobRaster(); val n = com.jake.duolauncher.widgets.BlobRaster.SIZE
+        repeat(90) { m.step(1f / 30f, it / 30f, BlobPose(BlobMood.IDLE, false)) }
+        raster.render(m, 3f)
+        fun at(x: Int, y: Int) = raster.pixels[y * n + x]
+        assertEquals("clear corner", 0, at(0, 0)); assertEquals(0, at(n - 1, n - 1))
+        assertEquals("solid middle", 0xFF, at(n / 2, n / 2) ushr 24)
+        val solid = raster.pixels.count { it ushr 24 == 0xFF }
+        assertTrue("a body, not a full square: $solid", solid in n * n / 5..n * n * 3 / 4)
+        // Only the mood's own colours are used: the picture is dithered, not blended.
+        val allowed = (1..5).map { BlobMood.IDLE.palette[it] }.toSet() + 0
+        assertTrue(raster.pixels.all { it in allowed })
+        val dark = BlobMood.IDLE.palette[0]
+        assertEquals("eyes shut: no eye colour", 0, raster.pixels.count { it == dark })
+        repeat(90) { m.step(1f / 30f, 3f + it / 30f, BlobPose(BlobMood.IDLE, true)) }
+        raster.render(m, 6.5f)
+        assertTrue("eyes open", raster.pixels.count { it == dark } >= 12)
+    }
+
+    @Test fun itIsRedrawnOnlyAsOftenAsItsPoseNeeds() {
+        fun fps(mood: BlobMood, eyes: Boolean = false, settling: Boolean = false) = BlobRules.framesPerSecond(BlobPose(mood, eyes), settling)
+        assertEquals(1, fps(BlobMood.SLEEPY)); assertEquals(3, fps(BlobMood.IDLE)); assertTrue(fps(BlobMood.IDLE, eyes = true) <= 4)
+        assertEquals(BlobRules.BUSY_FPS, fps(BlobMood.THINKING)); assertEquals(BlobRules.BUSY_FPS, fps(BlobMood.TALKING))
+        assertTrue("stopped with its eyes open it needs little", fps(BlobMood.HAPPY, eyes = true) <= 6)
+        assertEquals("changing pose is drawn at the busy rate", BlobRules.BUSY_FPS, fps(BlobMood.SLEEPY, settling = true))
+        BlobMood.entries.forEach { assertTrue(fps(it) in 1..BlobRules.BUSY_FPS && fps(it, eyes = true) in 1..BlobRules.BUSY_FPS) }
+    }
+
+    @Test fun atAFrameASecondItStillTurnsAWholeSecondsWorth() {
+        val slow = BlobMotion(); val fast = BlobMotion()
+        val pose = BlobPose(BlobMood.IDLE, false)
+        slow.step(.01f, 0f, pose); fast.step(.01f, 0f, pose)
+        val from = slow.phase
+        repeat(3) { slow.step(1f, 1f + it, pose) }
+        repeat(90) { fast.step(1f / 30f, 1f + it / 30f, pose) }
+        assertEquals(fast.phase - from, slow.phase - from, .05f)
+        assertTrue(BlobRules.LONGEST_STEP >= 1f)
+    }
 }

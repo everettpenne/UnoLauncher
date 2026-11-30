@@ -3,8 +3,15 @@ package com.jake.duolauncher.widgets
 import com.jake.duolauncher.search.AssistantSession
 import com.jake.duolauncher.search.agent.AgentState
 import kotlin.math.abs
+import kotlin.math.asin
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /** The faces the blob can open its eyes with. The order is the number the shader is given. */
 internal enum class BlobEyes { NEUTRAL, HAPPY, CURIOUS, SURPRISED, SLEEPY }
@@ -112,6 +119,26 @@ internal object BlobRules {
 
     fun night(hour: Int): Boolean = hour >= 23 || hour < 6
 
+    /**
+     * How many times a second the blob is redrawn. Measured on a Pixel 10a, every redraw of Home costs the phone about the same (some
+     * 20 ms of its drawing thread) however little has changed, so the number of redraws is what the widget costs. Its picture is coarse
+     * and dithered, and reads well as stop-motion: one frame a second asleep, three at rest (its ridges tick round like a slow clock),
+     * and fifteen only while it is busy, turning to you, or changing from one pose to another ([settling]).
+     */
+    fun framesPerSecond(pose: BlobPose, settling: Boolean): Int = when {
+        settling -> BUSY_FPS
+        pose.mood == BlobMood.SLEEPY -> if (pose.eyes) 2 else 1
+        pose.mood == BlobMood.IDLE -> if (pose.eyes) 4 else 3
+        pose.mood == BlobMood.LISTENING -> 8
+        // Stopped with its eyes open and nothing changing (a finished task waiting to be seen): the blink and the bob need little.
+        pose.eyes -> 6
+        else -> BUSY_FPS
+    }
+    const val BUSY_FPS = 15
+
+    /** The longest step of the motion, in seconds: at a frame a second it must still turn by a whole second's worth. */
+    const val LONGEST_STEP = 1.2f
+
     /** What a screen reader is told. */
     fun describe(pose: BlobPose): String = "Assistant, ${pose.mood.label}"
 }
@@ -138,13 +165,18 @@ internal class BlobMotion {
     var lookX = 0f; private set
     var lookY = 0f; private set
     private var seeded = false
+    /** Whether it is still easing from one pose to another (eyes opening or shutting, colours drifting): drawn at the busy rate until it is not. */
+    var settling = false; private set
 
     /** Moves [dt] seconds toward [pose] at time [t] (seconds, any origin). [shake] is a number in -1..1 for the alarmed jitter. */
     fun step(dt: Float, t: Float, pose: BlobPose, shake: Float = 0f, palette: IntArray = pose.mood.palette) {
         val mood = pose.mood
         if (!seeded) { seeded = true; setColours(palette, 1f); glow = mood.glow; spin = mood.spin; ridges = mood.ridges }
         if (pose.eyes) face = mood.face
-        eye += ((if (pose.eyes) 1f else 0f) - eye) * min(1f, dt * 4f)
+        val eyeTo = if (pose.eyes) 1f else 0f
+        val colourGap = (0 until 3).maxOf { abs(colours[9 + it] - (palette[3] shr (16 - 8 * it) and 0xFF) / 255f) }
+        settling = abs(eyeTo - eye) > .03f || colourGap > .03f || abs(mood.glow - glow) > .03f
+        eye += (eyeTo - eye) * min(1f, dt * 4f)
         val calm = 1f - eye
         spin += (mood.spin * calm - spin) * min(1f, dt * 3.5f)
         ridges += (mood.ridges * (1f - eye) - ridges) * min(1f, dt * 3.5f)
@@ -175,4 +207,147 @@ internal class BlobMotion {
     }
 
     private companion object { const val TAU = 6.2831855f }
+}
+
+/**
+ * The blob's picture: [SIZE] by [SIZE] pixels, worked out a pixel at a time and drawn scaled up with its pixels left square. For each
+ * pixel a line of sight is stepped forward until it meets the body (a ball whose ridges wrap it on a tilted axis and turn with
+ * [BlobMotion.phase]); the spot is lit from the upper left and given one of five colours through an ordered dither, and the eyes are set
+ * over it. About three thousand pixels, so a frame is a millisecond or two of one core: it was a GPU program first, which did this sum for
+ * every screen pixel of the widget (forty times as many) and kept the phone's drawing thread busy. Pure, so it is unit-tested.
+ */
+internal class BlobRaster {
+    val pixels = IntArray(SIZE * SIZE)
+    private var cp = 1f; private var sp = 0f; private var amp = 0f; private var sharp = 1f; private var tt = 0f
+    private var crest = 0f
+    private val crests = FloatArray(TABLE)
+    private val depth = FloatArray(SIZE * SIZE)
+    private val crestAt = FloatArray(SIZE * SIZE)
+    private val gap = FloatArray(SIZE * SIZE)
+
+    /** How far the body's surface is from its centre in the direction of (x, y, z); leaves how near a ridge's crest that is in [crest]. */
+    private fun radius(x: Float, y: Float, z: Float): Float {
+        val l = max(sqrt(x * x + y * y + z * z), 1e-6f)
+        var qx = x / l; var qy = y / l; var qz = z / l
+        var a = qx * CTZ + qy * STZ; var b = -qx * STZ + qy * CTZ; qx = a; qy = b
+        a = qy * CTX + qz * STX; b = -qy * STX + qz * CTX; qy = a; qz = b
+        a = qx * cp + qz * sp; b = -qx * sp + qz * cp; qx = a; qz = b
+        // Latitude and longitude by short polynomials, and every sine from a table: this sum is done some thousands of times a frame. The
+        // picture is five colours on a coarse grid; it cannot show the difference.
+        val lat = fastAsin(qy.coerceIn(-1f, 1f)); val lon = fastAtan2(qz, qx)
+        crest = crests[(abs(tsin(7f * lat + 2f * lon)) * (TABLE - 1)).toInt()]
+        val lump = .05f * tsin(3f * lon + 2f * lat + tt * .6f) + .035f * tsin(2f * lon - 3f * lat + 1.7f)
+        return R + lump + amp * crest * (.25f + .75f * tsin(lat + HALF_PI))
+    }
+
+    /** 0 nothing, 1 the dark of an eye, 2 its glint. */
+    private fun eyes(m: BlobMotion, x: Float, y: Float): Int {
+        if (m.eye < .05f) return 0
+        var k = 0
+        for (side in 0..1) {
+            val s = if (side == 0) -1f else 1f
+            val dx = x - (s * .21f + m.lookX); val dy = y - (-.06f + m.lookY)
+            if (m.face == BlobEyes.HAPPY) {
+                val d = sqrt(dx * dx + (dy - .05f) * (dy - .05f))
+                if (d > .07f && d < .07f + .055f * m.eye && dy < .04f) k = 1
+            } else {
+                val r = when (m.face) { BlobEyes.CURIOUS -> if (s < 0f) .065f else .11f; BlobEyes.SURPRISED -> .115f; else -> .085f }
+                val sleepy = m.face == BlobEyes.SLEEPY
+                val ry = max(.004f, r * 1.25f * m.eye * m.blink * (if (sleepy) .8f else 1f))
+                if ((dx / r) * (dx / r) + (dy / ry) * (dy / ry) < 1f && !(sleepy && dy < -.005f)) {
+                    k = 1
+                    val gx = dx + r * .3f; val gy = dy + r * .45f
+                    if (m.eye > .7f && m.blink > .5f && !sleepy && sqrt(gx * gx + gy * gy) < r * .33f) k = 2
+                }
+            }
+        }
+        return k
+    }
+
+    /** Draws [m] at time [t] (seconds) into [pixels]: ARGB, clear where there is no blob. */
+    fun render(m: BlobMotion, t: Float) {
+        cp = cos(m.phase); sp = sin(m.phase); amp = m.amp; sharp = m.sharp; tt = t
+        // A ridge's profile for this frame's sharpness, by how far from its crest (|sin| of the ridge's angle).
+        for (i in 0 until TABLE) crests[i] = (1f - i / (TABLE - 1f)).pow(sharp)
+        val c = m.colours
+        val argb = IntArray(6) { i -> (0xFF shl 24) or ((c[i * 3] * 255f + .5f).toInt().coerceIn(0, 255) shl 16) or
+            ((c[i * 3 + 1] * 255f + .5f).toInt().coerceIn(0, 255) shl 8) or (c[i * 3 + 2] * 255f + .5f).toInt().coerceIn(0, 255) }
+        val glow = m.glow; val reach = R + amp + .1f
+        // First, where each pixel's line of sight meets the body: the surface's distance from the centre depends on the direction, and the
+        // direction on where the line meets it, so the two are settled against each other in a few rounds (it was stepped along the line
+        // until it met, twenty-odd sums a pixel where this is four). A pixel that misses keeps how far outside the outline it is.
+        for (py in 0 until SIZE) for (px in 0 until SIZE) {
+            val i = py * SIZE + px
+            val x = (px + .5f) / SIZE * 2f - 1f - m.offsetX
+            val y = (py + .5f) / SIZE * 2f - 1f - m.offsetY - .03f
+            val rr = x * x + y * y
+            if (rr >= reach * reach) { depth[i] = MISS; gap[i] = sqrt(rr) - reach + .1f; continue }
+            var rho = R + amp * .5f
+            var z = if (rr < rho * rho) -sqrt(rho * rho - rr) else 0f
+            var found = rho
+            for (round in 0 until ROUNDS) {
+                found = radius(x, y, z)
+                rho += (found - rho) * .8f
+                z = if (rr < rho * rho) -sqrt(rho * rho - rr) else 0f
+            }
+            if (rr < found * found && rr < rho * rho) { depth[i] = z; crestAt[i] = crest } else { depth[i] = MISS; gap[i] = max(0f, sqrt(rr) - found) }
+        }
+        // Then its light, from how the depth changes to the pixels beside and below (no more sums of the body), and its colour.
+        val step = 2f / SIZE
+        for (py in 0 until SIZE) for (px in 0 until SIZE) {
+            val i = py * SIZE + px
+            val th = BAYER[(py and 3) * 4 + (px and 3)]
+            val z = depth[i]
+            var colour = 0
+            if (z != MISS) {
+                val x = (px + .5f) / SIZE * 2f - 1f - m.offsetX
+                val y = (py + .5f) / SIZE * 2f - 1f - m.offsetY - .03f
+                val left = if (px > 0) depth[i - 1] else MISS; val right = if (px < SIZE - 1) depth[i + 1] else MISS
+                val up = if (py > 0) depth[i - SIZE] else MISS; val down = if (py < SIZE - 1) depth[i + SIZE] else MISS
+                // At the outline a neighbour is missing: the body turns away there, as steeply as a pixel can show.
+                val zx = when { left != MISS && right != MISS -> (right - left) / (2f * step); right != MISS -> (right - z) / step
+                    left != MISS -> (z - left) / step; else -> 0f }
+                val zy = when { up != MISS && down != MISS -> (down - up) / (2f * step); down != MISS -> (down - z) / step
+                    up != MISS -> (z - up) / step; else -> 0f }
+                var nx = zx; var ny = zy; var nz = -1f
+                if (left == MISS) nx -= EDGE; if (right == MISS) nx += EDGE; if (up == MISS) ny -= EDGE; if (down == MISS) ny += EDGE
+                val nl = sqrt(nx * nx + ny * ny + nz * nz); nx /= nl; ny /= nl; nz /= nl
+                val lam = max(0f, -.5f * nx - .58f * ny - .64f * nz)
+                val rim = (1f + nz).pow(3) * .25f
+                val v = (.06f + .5f * lam + .34f * crestAt[i] * (.35f + .65f * lam) * (1f - .7f * m.eye) + rim) * (.5f + .7f * glow)
+                colour = argb[(1 + floor(v * 5f + th - .25f).toInt()).coerceIn(1, 5)]
+                when (eyes(m, x, y)) { 1 -> colour = argb[0]; 2 -> colour = argb[5] }
+            } else if (th < (1f - gap[i] / (.05f + .16f * glow)) * .6f * glow) colour = argb[2]
+            pixels[i] = colour
+        }
+    }
+
+    companion object {
+        const val SIZE = 56
+        private const val ROUNDS = 4
+        private const val MISS = 9f
+        private const val EDGE = 2.5f
+        private const val R = .62f
+        private val CTX = cos(.5f); private val STX = sin(.5f); private val CTZ = cos(.35f); private val STZ = sin(.35f)
+        private const val TABLE = 256
+        private const val HALF_PI = 1.5707964f
+        private const val TAU = 6.2831855f
+        private const val SINES = 1024
+        private val SINE = FloatArray(SINES + 1) { sin(it * TAU / SINES) }
+        /** A sine from the table, good to about 0.006. */
+        fun tsin(x: Float): Float { val u = x * (SINES / TAU); val i = floor(u).toInt(); return SINE[i and (SINES - 1)] }
+        /** asin, good to about 0.0007 radians. */
+        fun fastAsin(x: Float): Float { val a = abs(x); val r = HALF_PI - sqrt(1f - a) * (1.5707288f + a * (-.2121144f + a * (.0742610f - .0187293f * a))); return if (x < 0f) -r else r }
+        /** atan2, good to about 0.005 radians. */
+        fun fastAtan2(y: Float, x: Float): Float {
+            val ax = abs(x); val ay = abs(y); val hi = max(ax, ay)
+            if (hi < 1e-9f) return 0f
+            val a = min(ax, ay) / hi; val q = a * a
+            var r = ((-.0464964749f * q + .15931422f) * q - .327622764f) * q * a + a
+            if (ay > ax) r = HALF_PI - r
+            if (x < 0f) r = 3.1415927f - r
+            return if (y < 0f) -r else r
+        }
+        private val BAYER = floatArrayOf(0f, 8f, 2f, 10f, 12f, 4f, 14f, 6f, 3f, 11f, 1f, 9f, 15f, 7f, 13f, 5f).map { (it + .5f) / 16f }.toFloatArray()
+    }
 }

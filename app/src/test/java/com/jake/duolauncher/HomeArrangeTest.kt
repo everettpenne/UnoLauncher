@@ -124,4 +124,37 @@ class HomeArrangeTest {
         val long = FolderEntry(fid, "A folder with a very long name indeed", listOf("m", "n"))
         assertEquals(false, HomeResizeRules.fitsLarge(long))
     }
+
+    @Test fun ungroupingPutsTheAppsBackFromTheFoldersCellOn() {
+        val layout = home(null, "x", fid, null, null, null)
+        val out = HomeResizeRules.ungroupFolder(layout, fid)
+        assertNull(out.folder(fid))
+        assertEquals(listOf(null, "x", "m", "n", "o", "p", "q"), out.slots.take(7))
+    }
+
+    @Test fun ungroupingSkipsWidgetsAndWrapsToTheStartOfThePage() {
+        // The folder is in the last row's first cell (24); the row above (20 to 23) is a widget.
+        val widget = WidgetPlacement(1, CLOCK_WIDGET, 0, 0, 5, 4, 1)
+        val layout = HomeLayout(List(24) { null } + listOf(fid), List(4) { null }, widgetPlacements = listOf(widget), folders = listOf(folder))
+        val out = HomeResizeRules.ungroupFolder(layout, fid)
+        assertEquals(listOf("m", "n", "o", "p"), (24..27).map { out.slotAt(it) })
+        // The page's end reached, the last app goes back to its start, not under the widget.
+        assertEquals("q", out.slotAt(0))
+        assertTrue((20..23).all { out.slotAt(it) == null })
+    }
+
+    @Test fun removingAFolderLeavesItsAppsOffHome() {
+        val out = HomeResizeRules.removeFolder(home(fid, "x"), fid)
+        assertNull(out.folder(fid))
+        assertEquals(listOf(null, "x"), out.slots.take(2))
+        assertTrue(listOf("m", "n").none { it in out.slots })
+    }
+
+    @Test fun ungroupingALargeFolderTakesItsCorner() {
+        val layout = HomeLayout(listOf("x"), List(4) { null }, widgetPlacements = listOf(WidgetPlacement(5, FOLDER_WIDGET, 0, 1, 2, 2, 2)))
+        val out = HomeResizeRules.ungroupLargeFolder(layout, 5, listOf("a", "b", "x"))
+        assertNull(out.placement(5))
+        assertEquals("a", out.slotAt(9)); assertEquals("b", out.slotAt(10))
+        assertEquals(1, out.slots.count { it == "x" })
+    }
 }

@@ -58,8 +58,14 @@ class LargeFolderRulesTest {
     }
 
     @Test fun aTwoByTwoFaceHasFourPlacesAndARowHasSeveral() {
-        assertEquals(2 to 2, LargeFolderRules.grid(121f, 107f))
-        assertEquals(6 to 1, LargeFolderRules.grid(330f, 60f))
-        assertEquals(1 to 1, LargeFolderRules.grid(20f, 20f))
+        // A 2 by 2 folder on a phone: inside, one cell (87) and an icon (60) across, one row (95) and an icon down.
+        assertEquals(2 to 2, LargeFolderRules.grid(147f, 155f, 60f))
+        assertEquals(60f, LargeFolderRules.iconFor(147f, 155f, 2, 2, 60f))
+        // A 4 by 1 row: six across, smaller icons that do not touch.
+        assertEquals(6 to 1, LargeFolderRules.grid(321f, 60f, 60f))
+        assertTrue(LargeFolderRules.iconFor(321f, 60f, 6, 1, 60f) < 321f / 6)
+        // A 1 by 4 column, and a face too small for more than one.
+        assertEquals(1, LargeFolderRules.grid(60f, 345f, 60f).first)
+        assertEquals(1 to 1, LargeFolderRules.grid(20f, 20f, 60f))
     }
 }

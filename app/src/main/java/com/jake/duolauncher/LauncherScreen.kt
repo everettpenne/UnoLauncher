@@ -628,10 +628,13 @@ internal fun LauncherScreen(
     // Resizing by the corner (HomeResize). The id the folder will have if a large folder is dragged down to one cell, and the slot a folder
     // will take as a large folder: both fixed for one gesture, so the preview does not change identity under the finger.
     val resizeFolderId = remember { mutableStateOf(newFolderId()) }
-    fun installedOnly(ids: List<String>) = ids.filter { it in appsById }
+    // Everything the corner resize decides is read from the model as it is now, never from this composition's copy of it: the gesture's
+    // callbacks outlive the composition that made them, and a copy taken a few drops ago put apps back on Home and lost a folder's apps.
+    fun installedOnly(ids: List<String>): List<String> { val installed = model.state.value.apps.mapTo(HashSet()) { it.id }; return ids.filter { it in installed } }
     /** The smallest and largest size [subject] can take, or null when it cannot be resized here. */
     fun resizeLimits(subject: ResizeSubject): Pair<WidgetSpan, WidgetSpan>? = when (subject) {
-        is ResizeSubject.Folder -> state.layout.folder(subject.id)?.takeIf(HomeResizeRules::fitsLarge)?.let { WidgetSpan(1, 1) to WidgetSpan(GRID_COLUMNS, GRID_ROWS) }
+        // The model's layout, not this composition's copy: a folder made a moment ago is drawn (and asked about) before this screen recomposes.
+        is ResizeSubject.Folder -> model.folder(subject.id)?.takeIf(HomeResizeRules::fitsLarge)?.let { WidgetSpan(1, 1) to WidgetSpan(GRID_COLUMNS, GRID_ROWS) }
         is ResizeSubject.Widget -> model.placement(subject.slot)?.takeIf { it.page >= -1 && it.row in 0 until GRID_ROWS }?.let { p ->
             if (p.id == FOLDER_WIDGET) WidgetSpan(1, 1) to WidgetSpan(GRID_COLUMNS, GRID_ROWS)
             else {
@@ -648,7 +651,7 @@ internal fun LauncherScreen(
     fun resizeTo(subject: ResizeSubject, askedW: Int, askedH: Int) {
         val (min, max) = resizeLimits(subject) ?: return
         var w = askedW.coerceIn(min.width, maxOf(min.width, max.width)); var h = askedH.coerceIn(min.height, maxOf(min.height, max.height))
-        val base = state.layout
+        val base = model.state.value.layout
         val next: LiveResize? = when (subject) {
             is ResizeSubject.Folder -> {
                 val folder = base.folder(subject.id) ?: return
@@ -687,13 +690,11 @@ internal fun LauncherScreen(
     fun endResize(keep: Boolean) {
         val live = liveResize ?: return
         liveResize = null
-        val previewed = LargeFolders.previewing
         LargeFolders.previewing = emptyMap()
         resizeFolderId.value = newFolderId()
         if (!keep) return
         val changed = when (val subject = live.subject) {
-            is ResizeSubject.Folder -> live.spanX * live.spanY > 1 && model.enlargeFolder(subject.id, live.spanX, live.spanY,
-                previewed.values.firstOrNull()?.appIds) != null
+            is ResizeSubject.Folder -> live.spanX * live.spanY > 1 && model.enlargeFolder(subject.id, live.spanX, live.spanY) != null
             is ResizeSubject.Widget -> {
                 val p = model.placement(subject.slot)
                 when {
@@ -824,6 +825,7 @@ internal fun LauncherScreen(
 
     Box(Modifier.fillMaxSize().testTag("launcher-root").homeDragInput(drag,
         enabled = sheet.isEmpty() && !showFirstRun && selectedId == null && resizeSlot == null && pager.currentPage >= 0,
+
         page = pager.currentPage, eligiblePages = eligibleDragPages, instant = homeEditing, onStart = {
             focus.clearFocus(); keyboard?.hide(); UnoFeedback.play(Cue.LONG_PRESS, haptic)
             if (drag.source?.folderId != null) openFolderId = null
@@ -1981,7 +1983,15 @@ internal fun LauncherScreen(
             val red = Color(0xFFFF453A)
             // Closing the menu ends the resize frame that came with it.
             val close = { holdMenu = null; resizeSlot = null }
-            val items = if (hold.widgetSlot != null) {
+            // A folder, small or large, has the reference's folder menu: Rename, Edit, Ungroup apps and Remove folder.
+            val largeHeld = hold.widgetSlot?.let { model.placement(it) }?.takeIf { it.id == FOLDER_WIDGET }
+            val items = if (largeHeld != null) listOf(
+                HoldMenuItem(Icons.Rounded.Edit, stringResource(R.string.hold_rename_folder), "hold-rename-folder") { widgetSlot = largeHeld.slot; sheet = "largeFolder"; close() },
+                HoldMenuItem(Icons.Rounded.Tune, stringResource(R.string.hold_edit_folder), "hold-edit-folder") { widgetSlot = largeHeld.slot; sheet = "largeFolder"; close() },
+                HoldMenuItem(Icons.Rounded.GridView, stringResource(R.string.hold_ungroup_folder), "hold-ungroup-folder") {
+                    model.ungroupLargeFolder(largeHeld.slot, installedOnly(LargeFolders.of(largeHeld.slot).appIds)); close() },
+                HoldMenuItem(Icons.Rounded.RemoveCircleOutline, stringResource(R.string.hold_remove_folder), "hold-remove-folder", red) { editActions.removeWidget(largeHeld.slot); close() },
+            ) else if (hold.widgetSlot != null) {
                 val held = model.placement(hold.widgetSlot)
                 listOfNotNull(
                     // As Pixel's widget menu: Customize, this app's other widgets, the app's own settings for it, then Home's and Remove.
@@ -2002,9 +2012,10 @@ internal fun LauncherScreen(
                     HoldMenuItem(Icons.Rounded.RemoveCircleOutline, stringResource(R.string.hold_remove_widget), "hold-remove-widget", red) { editActions.removeWidget(hold.widgetSlot); close() },
                 )
             } else listOf(
-                HoldMenuItem(Icons.Rounded.FolderOpen, stringResource(R.string.hold_open_folder), "hold-open-folder") { openFolderId = hold.folderId; close() },
                 HoldMenuItem(Icons.Rounded.Edit, stringResource(R.string.hold_rename_folder), "hold-rename-folder") { openFolderId = hold.folderId; close() },
-                HoldMenuItem(Icons.Rounded.Smartphone, stringResource(R.string.edit_home_screen), "hold-edit-home") { homeEditing = true; close() },
+                HoldMenuItem(Icons.Rounded.Tune, stringResource(R.string.hold_edit_folder), "hold-edit-folder") { openFolderId = hold.folderId; close() },
+                HoldMenuItem(Icons.Rounded.GridView, stringResource(R.string.hold_ungroup_folder), "hold-ungroup-folder") { hold.folderId?.let(model::ungroupFolder); close() },
+                HoldMenuItem(Icons.Rounded.RemoveCircleOutline, stringResource(R.string.hold_remove_folder), "hold-remove-folder", red) { hold.folderId?.let(model::removeFolder); close() },
             )
             // The window in the dim has the held widget's own outline: its Material shape if it has one (a rounded square round a cookie left a bright square).
             HoldMenu(hold.anchor, controlGlass, items, hold.widgetSlot?.let { slot -> model.placement(slot)?.let { WidgetShapes.outlineOf(it) } ?: Corner.widget }

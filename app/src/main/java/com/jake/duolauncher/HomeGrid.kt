@@ -499,12 +499,23 @@ internal fun SharedHomeGrid(
                 // A widget scales with the icons beside it (Icon Size): it grows or shrinks about its own centre by the same amount an icon grows out of
                 // its box, so its top and bottom still meet the icons' and a square widget stays square.
                 val grow = -iconInset
+                // A large folder is drawn on the icons' own grid, as an iPhone's is: its tile frames the places where icons would sit (its
+                // top-left icon exactly where an app's would be), a little margin round them, and its name goes under it like an app's label.
+                val largeFolder = placement.id == FOLDER_WIDGET && placement.page >= -1
+                val folderPad = iconSize * LargeFolderRules.PAD_FRACTION
+                val frameX = if (largeFolder) cellWidth * placement.column + (cellWidth - iconSize.dp) / 2 - folderPad.dp
+                    else cellWidth * placement.column + (geometry.widgetGapX / 2f - grow).dp
+                val frameW = if (largeFolder) cellWidth * (placement.spanX - 1) + (iconSize + 2f * folderPad).dp
+                    else (cellWidth * placement.spanX - (geometry.widgetGapX - 2f * grow).dp).coerceAtLeast(1.dp)
+                val frameY = if (largeFolder) rowTop(placement.row) + iconInset - folderPad else rowTop(placement.row) - grow
+                val frameH = if (largeFolder) rowTop(placement.row + placement.spanY - 1) - rowTop(placement.row) + iconSize + 2f * folderPad
+                    else (rowTop(placement.row + placement.spanY) - rowTop(placement.row) - gapY + 2f * grow).coerceAtLeast(48f)
                 // Where the widget goes glides there, and so does its size, so it re-flows with the icons when Home is rearranged or resized.
-                val x by animateDpAsState(cellWidth * placement.column + (geometry.widgetGapX / 2f - grow).dp, HomeMotion.dp, label = "widget x")
-                val width by animateDpAsState((cellWidth * placement.spanX - (geometry.widgetGapX - 2f * grow).dp).coerceAtLeast(1.dp), HomeMotion.dp, label = "widget w")
-                val yDp by animateDpAsState((rowTop(placement.row) - grow).dp, HomeMotion.dp, label = "widget y")
-                val heightDp by animateDpAsState((rowTop(placement.row + placement.spanY) - rowTop(placement.row) - gapY + 2f * grow).coerceAtLeast(48f).dp,
-                    HomeMotion.dp, label = "widget h")
+                val x by animateDpAsState(frameX, HomeMotion.dp, label = "widget x")
+                val width by animateDpAsState(frameW, HomeMotion.dp, label = "widget w")
+                val yDp by animateDpAsState(frameY.dp, HomeMotion.dp, label = "widget y")
+                val heightDp by animateDpAsState(frameH.dp, HomeMotion.dp, label = "widget h")
+                if (largeFolder) SideEffect { LargeFolderRules.homeIconDp = iconSize }
                 val y = yDp.value
                 val height = heightDp.value
                 if (placement == pending) Surface(Modifier.offset(x = x, y = y.dp).width(width).height(height.dp)
@@ -523,10 +534,15 @@ internal fun SharedHomeGrid(
                     MovableWidget(placement.id, placement.slot, widgets, drag, target,
                         Modifier.offset(x = x, y = y.dp).width(width).height(height.dp).homeWiggle(!widgetStill, placement.slot * 31 + 7, scale = .45f),
                         page = page, square = placement.spanX == placement.spanY) { onWidget(placement.slot) }
+                    // Its name sits where the last row's app labels do: just under the tile, in the label room the row already has.
+                    if (largeFolder && labels) Box(Modifier.offset(x = x, y = (y + height - folderPad * .5f).dp).width(width)
+                        .alpha(if (drag.source?.target == DropTarget.Widget(placement.slot)) .3f else 1f), contentAlignment = Alignment.TopCenter) {
+                        HomeLabel(LargeFolders.of(placement.slot).title)
+                    }
                     if (editing && !drag.active) RemoveBadge(widgetLabel(placement.id, widgets),
                         Modifier.offset(x = x - 14.dp, y = (y - 10f).dp)) { editActions?.removeWidget?.invoke(placement.slot) }
                     val subject = if (live?.shownSlot == placement.slot) live.subject else ResizeSubject.Widget(placement.slot)
-                    arcs += ArcFrame(subject, widgetLabel(placement.id, widgets), x, y.dp, width, height.dp, 24.dp,
+                    arcs += ArcFrame(subject, widgetLabel(placement.id, widgets), x, y.dp, width, height.dp, if (largeFolder) (iconSize * .3f).dp else 24.dp,
                         placement.spanX, placement.spanY, placement.column, placement.row)
                 }
             }

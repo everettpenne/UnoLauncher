@@ -493,9 +493,15 @@ class LauncherModel(application: Application) : AndroidViewModel(application) {
         val slot = nextWidgetSlot()
         if (!commitLayout(HomeResizeRules.enlargeFolder(mutable.value.layout, folderId, slot, spanX, spanY))) return null
         // After the widget is placed, so the large folders' tidy-up (which drops contents with no widget) never sees the contents alone.
-        com.jake.duolauncher.folders.LargeFolders.put(slot, HomeResizeRules.asLarge(folder.copy(appIds = apps ?: folder.appIds)))
+        // Its apps are the folder's own as the model has them now (installed ones, in order): never an empty or stale list from elsewhere.
+        val installed = mutable.value.apps.mapTo(HashSet()) { it.id }
+        com.jake.duolauncher.folders.LargeFolders.put(slot, HomeResizeRules.asLarge(folder.copy(appIds = (apps ?: folder.appIds).filter { it in installed }
+            .ifEmpty { folder.appIds })))
         return slot
     }
+    fun ungroupFolder(folderId: String) = commitLayout(HomeResizeRules.ungroupFolder(mutable.value.layout, folderId))
+    fun removeFolder(folderId: String) = commitLayout(HomeResizeRules.removeFolder(mutable.value.layout, folderId))
+    fun ungroupLargeFolder(slot: Int, apps: List<String>) = commitLayout(HomeResizeRules.ungroupLargeFolder(mutable.value.layout, slot, apps))
     /** Makes the large folder in [slot] a one-cell folder again, with [apps] (its installed apps, in order). The new folder's id, or null. */
     fun shrinkLargeFolder(slot: Int, apps: List<String>): String? {
         val large = com.jake.duolauncher.folders.LargeFolders.of(slot)

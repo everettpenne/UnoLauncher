@@ -21,6 +21,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -85,11 +89,28 @@ internal fun Modifier.homeWiggle(active: Boolean, seed: Int, scale: Float = 1f):
     return graphicsLayer { rotationZ = HomeEditLogic.wiggleAngle(phase.value, seed) * scale }
 }
 
-/** The small round "minus" on an icon's corner. The touch target is bigger than the circle. */
+/** The small round "minus" on an icon's corner. The touch target is bigger than the circle but centred on it, so it reaches only a little way
+ *  into the icon; it used to hang down and right from the circle, over the icon's top-left quarter, and a drag that began there took the app
+ *  off Home instead of picking it up. Only a tap removes: a press that moves is a drag, and is left to the icon. */
 @Composable
 internal fun RemoveBadge(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(modifier.size(44.dp).clickable(onClick = onClick).semantics { contentDescription = "Remove $label from Home" }, contentAlignment = Alignment.TopStart) {
-        Box(Modifier.padding(4.dp).size(22.dp).background(Color(0xFF3A3A3C), CircleShape).border(1.5.dp, Color.White.copy(alpha = .9f), CircleShape),
+    val click by rememberUpdatedState(onClick)
+    // The circle sits where it always has (4 dp in from the corner the caller gives); the 36 dp target is centred on it.
+    Box(modifier.offset(x = (-3).dp, y = (-3).dp).size(36.dp)
+        .pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                var moved = false
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop || change.isConsumed) moved = true
+                    if (!change.pressed) { if (!moved) { change.consume(); click() }; break }
+                }
+            }
+        }
+        .semantics { contentDescription = "Remove $label from Home"; onClick { click(); true } }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(22.dp).background(Color(0xFF3A3A3C), CircleShape).border(1.5.dp, Color.White.copy(alpha = .9f), CircleShape),
             contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.Remove, null, tint = Color.White, modifier = Modifier.size(14.dp))
         }

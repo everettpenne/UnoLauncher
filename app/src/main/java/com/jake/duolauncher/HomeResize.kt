@@ -136,6 +136,50 @@ internal object HomeResizeRules {
         }
     }
 
+    /** Home with [apps] put back on it one per free cell, from [start] on: the rest of its page first, then the start of that page, then the
+     *  pages after. Cells under a widget are skipped. An app already on Home or in a folder is left where it is. */
+    fun spill(layout: HomeLayout, apps: List<String>, start: Int): HomeLayout {
+        val covered = layout.widgetPlacements.flatMapTo(mutableSetOf()) { it.coveredIndices() }
+        var next = layout
+        val page = homeCellPage(start).coerceAtLeast(-1)
+        val order = sequence {
+            val first = homeCellIndex(page, 0)
+            yieldAll(start until first + HOME_CELLS); yieldAll(first until start)
+            for (p in maxOf(page + 1, 0) until MAX_HOME_PAGES) yieldAll(homeCellIndex(p, 0) until homeCellIndex(p, 0) + HOME_CELLS)
+        }.iterator()
+        for (id in apps.distinct()) {
+            if (next.indexOfShortcut(id) != null || next.folders.any { id in it.appIds }) continue
+            while (order.hasNext()) {
+                val cell = order.next()
+                if (cell !in covered && next.slotAt(cell) == null) { next = next.withSlot(cell, id); break }
+            }
+        }
+        return next
+    }
+
+    /** "Ungroup apps": the folder goes and its apps take its cell and the free cells after it. */
+    fun ungroupFolder(layout: HomeLayout, folderId: String): HomeLayout {
+        val folder = layout.folder(folderId) ?: return layout
+        val cell = folderCell(layout, folderId) ?: return layout
+        val without = layout.withSlot(cell, null).copy(folders = layout.folders - folder)
+        return spill(without, folder.appIds, cell)
+    }
+
+    /** "Ungroup apps" for a large folder: it goes and its apps take its top-left cell and the free cells after it. */
+    fun ungroupLargeFolder(layout: HomeLayout, slot: Int, apps: List<String>): HomeLayout {
+        val placement = layout.placement(slot)?.takeIf { it.id == FOLDER_WIDGET } ?: return layout
+        val without = layout.copy(widgetPlacements = layout.widgetPlacements.filterNot { it.slot == slot })
+        return spill(without, apps, homeCellIndex(placement.page, placement.row * GRID_COLUMNS + placement.column))
+    }
+
+    /** "Remove folder": the folder leaves Home; its apps stay in the App Library. */
+    fun removeFolder(layout: HomeLayout, folderId: String): HomeLayout {
+        val folder = layout.folder(folderId) ?: return layout
+        val cell = folderCell(layout, folderId)
+        return (if (cell != null) layout.withSlot(cell, null) else layout).copy(folders = layout.folders - folder,
+            dock = layout.dock.map { it?.takeUnless(folderId::equals) })
+    }
+
     /** Whether a folder can become a large folder without losing anything: a large folder keeps at most [LargeFolderRules.MAX_APPS] apps
      *  and a name of [LargeFolderRules.MAX_TITLE] letters, where an ordinary folder has no such limits. */
     fun fitsLarge(folder: FolderEntry) = folder.appIds.size <= com.jake.duolauncher.folders.LargeFolderRules.MAX_APPS &&

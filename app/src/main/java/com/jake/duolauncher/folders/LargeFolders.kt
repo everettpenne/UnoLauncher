@@ -82,11 +82,32 @@ internal object LargeFolderRules {
         if (minOf(widthDp, heightDp) < 130f) Metrics(32f, 40f, 40f, false)
         else Metrics(44f, 56f, 62f, heightDp >= 130f)
 
-    /** The columns and rows of places on a face [widthDp] by [heightDp] (inside its padding): about one place per [PLACE_DP], at least one.
-     *  A 2 by 2 folder (about 120 dp inside) gets four places, as an iPhone's large folder does. */
-    fun grid(widthDp: Float, heightDp: Float): Pair<Int, Int> =
-        (widthDp / PLACE_DP).toInt().coerceIn(1, 8) to (heightDp / PLACE_DP).toInt().coerceIn(1, 8)
-    const val PLACE_DP = 52f
+    /** A large folder's corner: an icon's corner grown by its margin, so the tile's curve runs parallel to its icons'. */
+    fun shape() = ContinuousShape((homeIconDp * (.23f + PAD_FRACTION)).dp)
+
+    /** The margin round a large folder's places, as a share of Home's icon size. */
+    const val PAD_FRACTION = .12f
+    /** Home's icon size, set by the grid, so a large folder's icons are Home's own size. */
+    var homeIconDp = 60f
+
+    /** The columns and rows of places on a face whose inside (within its margin) is [widthDp] by [heightDp], for icons of [iconDp]: as many
+     *  as fit with a fifth of an icon between them. A 2 by 2 folder, whose inside spans one cell and an icon each way, gets two by two, its
+     *  icons where Home's would be; a 4 by 1 row gets five or so, as the iPhone packs a row. */
+    fun grid(widthDp: Float, heightDp: Float, iconDp: Float = 52f): Pair<Int, Int> {
+        val pitch = iconDp * 1.2f
+        // A single row or column is packed closer, with smaller icons, as the iPhone packs a 4 by 1 folder (six across).
+        val line = iconDp * .88f
+        return when {
+            heightDp < iconDp * 1.6f -> ((widthDp + iconDp * .15f) / line).toInt().coerceIn(1, 8) to 1
+            widthDp < iconDp * 1.6f -> 1 to ((heightDp + iconDp * .15f) / line).toInt().coerceIn(1, 8)
+            else -> ((widthDp + iconDp * .2f) / pitch).toInt().coerceIn(1, 8) to ((heightDp + iconDp * .2f) / pitch).toInt().coerceIn(1, 8)
+        }
+    }
+
+    /** The size of each icon on a face with [columns] by [rows] places in an inside of [widthDp] by [heightDp]: Home's own when there is
+     *  room, smaller in a packed row or column, so neighbours never touch. */
+    fun iconFor(widthDp: Float, heightDp: Float, columns: Int, rows: Int, homeIconDp: Float): Float =
+        minOf(homeIconDp, widthDp / columns * (if (columns > 2) .82f else 1f), heightDp / rows * (if (rows > 2) .82f else 1f))
 
     /** The columns and how many app icons fit on a face of this size. */
     fun capacity(widthDp: Float, heightDp: Float): Pair<Int, Int> {
@@ -165,52 +186,49 @@ internal fun LargeFolderFace(slot: Int, onOpenOptions: () -> Unit) {
     val dark = DuoAppearanceRuntime.dark
     val glass = LocalPageGlass.current
     // The same frosted glass as a folder's small tile (the blurred wallpaper, a faint tint and a fine bright rim), so a folder grown large
-    // reads as the same folder, bigger. The apps share the space evenly at Home's icon size or less; the name sits along the bottom.
+    // reads as the same folder, bigger. Its icons are Home's size; its name is drawn under the tile by the grid, as an app's label is.
     Box(Modifier.fillMaxSize().testTag("large-folder-$slot")
-        .frostedGlass(Corner.large, if (dark) Color.Black.copy(alpha = .22f) else Color.White.copy(alpha = .26f), elevated = false, card = false) {
-            this.then(if (glass != null) Modifier.clip(Corner.large).background(GlassFinish.tint(glass.tint.copy(alpha = GlassKind.CLEAR.tintAlpha)))
-                .background(GlassFinish.Sheen) else Modifier.clip(Corner.large).background(Glass.copy(alpha = .62f)))
+        .frostedGlass(LargeFolderRules.shape(), if (dark) Color.Black.copy(alpha = .22f) else Color.White.copy(alpha = .26f), elevated = false, card = false) {
+            this.then(if (glass != null) Modifier.clip(LargeFolderRules.shape()).background(GlassFinish.tint(glass.tint.copy(alpha = GlassKind.CLEAR.tintAlpha)))
+                .background(GlassFinish.Sheen) else Modifier.clip(LargeFolderRules.shape()).background(Glass.copy(alpha = .62f)))
         }
         .border(.75.dp, androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color.White.copy(alpha = .6f), Color.White.copy(alpha = .08f),
-            Color.White.copy(alpha = .28f))), Corner.large)
+            Color.White.copy(alpha = .28f))), LargeFolderRules.shape())
         .clickable(onClick = onOpenOptions)) {
-        BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 10.dp)) {
-            val titled = maxHeight.value >= 120f
-            val titleRoom = if (titled) 14f else 0f
-            val (columns, rows) = LargeFolderRules.grid(maxWidth.value, maxHeight.value - titleRoom)
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            // Home's icon size, and the same margin the grid gave the tile round its places, so the top-left icon is where an app's would be.
+            val homeIcon = LargeFolderRules.homeIconDp
+            val pad = (homeIcon * LargeFolderRules.PAD_FRACTION).coerceAtMost(minOf(maxWidth.value, maxHeight.value) / 4f)
+            val innerW = maxWidth.value - 2 * pad; val innerH = maxHeight.value - 2 * pad
+            val (columns, rows) = LargeFolderRules.grid(innerW, innerH, homeIcon)
             val capacity = columns * rows
-            val cellW = maxWidth.value / columns
-            val cellH = (maxHeight.value - titleRoom) / rows
-            val icon = (minOf(cellW, cellH) * .82f).coerceAtMost(64f)
+            val icon = LargeFolderRules.iconFor(innerW, innerH, columns, rows, homeIcon)
             val all = folder.appIds.mapNotNull(apps::get)
-            // More apps than room: the last place holds a little grid of the next four, as an ordinary folder's tile does.
+            // More apps than room: the last place holds a little grid of the next four, as an iPhone's large folder does.
             val overflow = all.size > capacity && capacity > 1
             val shown = all.take(if (overflow) capacity - 1 else capacity)
             val rest = if (overflow) all.drop(capacity - 1).take(4) else emptyList()
-            Column(Modifier.fillMaxSize()) {
-                if (shown.isEmpty()) Text(stringResource(com.jake.duolauncher.R.string.large_folder_choose_apps), color = Color.White.copy(alpha = .8f), style = UnoType.caption1, modifier = Modifier.padding(4.dp))
-                val places: List<Any> = shown + (if (rest.isNotEmpty()) listOf(rest) else emptyList())
-                places.chunked(columns).forEach { row ->
-                    Row(Modifier.fillMaxWidth().height(cellH.dp)) {
-                        row.forEach { place ->
-                            Box(Modifier.width(cellW.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                                if (place is List<*>) {
-                                    @Suppress("UNCHECKED_CAST") MiniCluster(place as List<AppEntry>, icon)
-                                } else {
-                                    val app = place as AppEntry
-                                    Image(app.image, null, Modifier.size(icon.dp).clip(Corner.icon)
-                                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                                            HomeAppsBridge.launch(app, null)
-                                        }.semantics { contentDescription = app.label }.testTag("large-folder-app-${app.id}"))
-                                }
-                            }
-                        }
+            if (shown.isEmpty()) Text(stringResource(com.jake.duolauncher.R.string.large_folder_choose_apps), color = Color.White.copy(alpha = .8f),
+                style = UnoType.caption1, modifier = Modifier.padding(pad.dp))
+            val places: List<Any> = shown + (if (rest.isNotEmpty()) listOf(rest) else emptyList())
+            // Places spread evenly from the first icon's spot to the last's, so on a 2 by 2 folder they sit on Home's own columns and rows.
+            val stepX = if (columns > 1) (innerW - icon) / (columns - 1) else 0f
+            val stepY = if (rows > 1) (innerH - icon) / (rows - 1) else 0f
+            places.forEachIndexed { i, place ->
+                val cx = pad + (i % columns) * stepX + (if (columns == 1) (innerW - icon) / 2 else 0f)
+                val cy = pad + (i / columns) * stepY + (if (rows == 1) (innerH - icon) / 2 else 0f)
+                Box(Modifier.offset(cx.dp, cy.dp).size(icon.dp), contentAlignment = Alignment.Center) {
+                    if (place is List<*>) {
+                        @Suppress("UNCHECKED_CAST") MiniCluster(place as List<AppEntry>, icon)
+                    } else {
+                        val app = place as AppEntry
+                        Image(app.image, null, Modifier.size(icon.dp).clip(Corner.icon)
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                                HomeAppsBridge.launch(app, null)
+                            }.semantics { contentDescription = app.label }.testTag("large-folder-app-${app.id}"))
                     }
                 }
             }
-            if (titled) Text(folder.title, color = Color.White, style = UnoType.caption1, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().testTag("large-folder-title"))
         }
     }
 }

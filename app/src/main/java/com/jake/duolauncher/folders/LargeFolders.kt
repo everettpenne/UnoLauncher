@@ -88,7 +88,7 @@ internal object LargeFolderRules {
     /** The margin round a large folder's places, as a share of Home's icon size. */
     const val PAD_FRACTION = .12f
     /** Home's icon size, set by the grid, so a large folder's icons are Home's own size. */
-    var homeIconDp = 60f
+    var homeIconDp by mutableFloatStateOf(60f)
 
     /** The columns and rows of places on a face whose inside (within its margin) is [widthDp] by [heightDp], for icons of [iconDp]: as many
      *  as fit with a fifth of an icon between them. A 2 by 2 folder, whose inside spans one cell and an icon each way, gets two by two, its

@@ -707,14 +707,9 @@ internal fun LauncherScreen(
         }
         if (changed) UnoFeedback.play(Cue.TICK, haptic)
     }
-    // Made again only when the resize under way changes, so the Home pages that read it are not recomposed with every frame of the screen.
-    val resizeLimitsNow = rememberUpdatedState(::resizeLimits)
-    val resizeToNow = rememberUpdatedState(::resizeTo)
-    val endResizeNow = rememberUpdatedState(::endResize)
-    val resizeActions = remember(liveResize) {
-        HomeResizeActions(liveResize, canResize = { resizeLimitsNow.value(it) != null }, drag = { s, w, h -> resizeToNow.value(s, w, h) },
-            end = { endResizeNow.value(it) })
-    }
+    // Made with each composition of the screen, so its callbacks always see this composition's values (a remembered copy held an old one).
+    val resizeActions = HomeResizeActions(liveResize, canResize = { resizeLimits(it) != null }, drag = { s, w, h -> resizeTo(s, w, h) },
+        end = { endResize(it) })
     fun finishDrag(cancelled: Boolean) {
         val source = drag.source ?: return
         val stackOnto = if (drag.moved && !cancelled && source.target is DropTarget.Widget) drag.stackIntentSlot else null

@@ -90,8 +90,8 @@ internal fun Modifier.homeWiggle(active: Boolean, seed: Int, scale: Float = 1f):
 }
 
 /** The small round "minus" on an icon's corner. The touch target is bigger than the circle but centred on it, so it reaches only a little way
- *  into the icon; it used to hang down and right from the circle, over the icon's top-left quarter, and a drag that began there took the app
- *  off Home instead of picking it up. Only a tap removes: a press that moves is a drag, and is left to the icon. */
+ *  into the icon; it used to hang down and right from the circle almost to the icon's middle, so a touch a little left of the middle took the
+ *  app off Home. Only a tap removes: a press that moves is a drag, and is left to the icon. */
 @Composable
 internal fun RemoveBadge(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val click by rememberUpdatedState(onClick)

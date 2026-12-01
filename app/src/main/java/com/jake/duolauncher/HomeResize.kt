@@ -91,6 +91,7 @@ internal object HomeResizeRules {
     fun enlargeFolder(layout: HomeLayout, folderId: String, slot: Int, spanX: Int, spanY: Int): HomeLayout {
         if (spanX * spanY < 2) return layout
         val folder = layout.folder(folderId) ?: return layout
+        if (!fitsLarge(folder)) return layout
         val index = folderCell(layout, folderId) ?: return layout
         val local = homeCellLocal(index)
         val column = local % GRID_COLUMNS; val row = local / GRID_COLUMNS
@@ -134,6 +135,11 @@ internal object HomeResizeRules {
             cleared.copy(slots = cells.dropLastWhile { it == null }, folders = cleared.folders + folder.copy(appIds = kept))
         }
     }
+
+    /** Whether a folder can become a large folder without losing anything: a large folder keeps at most [LargeFolderRules.MAX_APPS] apps
+     *  and a name of [LargeFolderRules.MAX_TITLE] letters, where an ordinary folder has no such limits. */
+    fun fitsLarge(folder: FolderEntry) = folder.appIds.size <= com.jake.duolauncher.folders.LargeFolderRules.MAX_APPS &&
+        folder.title.length <= com.jake.duolauncher.folders.LargeFolderRules.MAX_TITLE
 
     /** The large folder a folder becomes, and back. */
     fun asLarge(folder: FolderEntry) = LargeFolder(folder.title, folder.appIds)

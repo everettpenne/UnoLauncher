@@ -56,7 +56,9 @@ internal class HomeDragState {
     fun destination(point: Offset, pages: Set<Int>): DragRegion? {
         regions[DropTarget.Remove]?.takeIf { source?.target !is DropTarget.Library && it.bounds.contains(point) }?.let { return it }
         val found = direct(point, pages) ?: nearestHomeCell(point, pages)
-        val hit = DragHysteresis.keep(heldCell?.let { regions[it.target] ?: it }, found, point)
+        // The cell held must still be on screen, on a page the drag can reach: once the page has turned it no longer counts.
+        val held = heldCell?.let { regions[it.target] }?.takeIf { (it.page == null || it.page in pages) && it.scope == activeSourceScope }
+        val hit = DragHysteresis.keep(held, found, point)
         heldCell = hit?.takeIf { it.target is DropTarget.Home }
         return folderCellAsFolder(hit, point, source) ?: hit
     }
@@ -310,7 +312,7 @@ internal object DragHysteresis {
     fun keep(previous: DragRegion?, found: DragRegion?, point: Offset): DragRegion? {
         if (previous == null || found == null || found.target == previous.target) return found
         // Only one Home cell against another: a folder, the dock, Remove or a widget always answers at once.
-        if (previous.target !is DropTarget.Home || found.target !is DropTarget.Home || previous.scope != found.scope) return found
+        if (previous.target !is DropTarget.Home || found.target !is DropTarget.Home || previous.scope != found.scope || previous.page != found.page) return found
         val b = previous.bounds
         if (b.isEmpty) return found
         val grown = Rect(b.left - b.width * MARGIN, b.top - b.height * MARGIN, b.right + b.width * MARGIN, b.bottom + b.height * MARGIN)

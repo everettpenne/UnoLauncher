@@ -109,4 +109,19 @@ class HomeArrangeTest {
         assertEquals(1, HomeResizeRules.spanDown(2, 0, -500f, top))
         assertEquals(GRID_ROWS, HomeResizeRules.spanDown(2, 0, 5000f, top))
     }
+
+    @Test fun aHeldCellOnAnotherPageNoLongerCounts() {
+        val here = DragRegion(DropTarget.Home(4), Rect(0f, 0f, 100f, 120f), null, 0)
+        val there = DragRegion(DropTarget.Home(32), Rect(0f, 0f, 100f, 120f), null, 1)
+        // The page turned under the finger: the cell found on the new page answers, even at the same spot.
+        assertSame(there, DragHysteresis.keep(here, there, Offset(50f, 60f)))
+    }
+
+    @Test fun aFolderTooBigForALargeFolderStaysAFolder() {
+        val many = FolderEntry(fid, "Work", (1..30).map { "app$it" })
+        val layout = HomeLayout(listOf(fid), List(4) { null }, folders = listOf(many))
+        assertEquals(layout, HomeResizeRules.enlargeFolder(layout, fid, 3, 2, 2))
+        val long = FolderEntry(fid, "A folder with a very long name indeed", listOf("m", "n"))
+        assertEquals(false, HomeResizeRules.fitsLarge(long))
+    }
 }

@@ -193,6 +193,8 @@ internal fun LauncherScreen(
     var resizeSlot by remember { mutableStateOf<Int?>(null) }
     // A widget's or folder's corner being dragged in Edit Home (see HomeResize): Home is shown at the size the finger points at until it lifts.
     var liveResize by remember { mutableStateOf<LiveResize?>(null) }
+    // The layout's revision just after two widgets were stacked (see the Edit Home Undo button).
+    var stackedAtRevision by remember { mutableStateOf<Int?>(null) }
     var resizeWidth by rememberSaveable { mutableIntStateOf(1) }
     var resizeHeight by rememberSaveable { mutableIntStateOf(1) }
     var resizeConstraints by remember { mutableStateOf<WidgetSpanConstraints?>(null) }
@@ -610,8 +612,9 @@ internal fun LauncherScreen(
     // removed (so it is not unbound); an Uno widget joins under a code that keeps its slot, so its saved data goes with it.
     fun mergeWidgetIntoStack(baseSlot: Int, otherSlot: Int): Boolean {
         val other = model.placement(otherSlot) ?: return false
-        return if (other.id >= 0) WidgetStacks.add(baseSlot, other.id).also { if (it) widgets.remove(other.slot) }
-        else WidgetStacks.add(baseSlot, StackRules.unoCode(other.id, other.slot)).also { if (it) model.removePlacement(DropTarget.Widget(other.slot)) }
+        return (if (other.id >= 0) WidgetStacks.add(baseSlot, other.id).also { if (it) widgets.remove(other.slot) }
+        else WidgetStacks.add(baseSlot, StackRules.unoCode(other.id, other.slot)).also { if (it) model.removePlacement(DropTarget.Widget(other.slot)) })
+            .also { if (it) stackedAtRevision = model.state.value.editRevision }
     }
     /** The sizes a placed widget can take: a large folder's own, an app widget's from its provider, none for Uno's (any size that fits). */
     fun constraintsFor(placement: WidgetPlacement): WidgetSpanConstraints? = if (placement.id == FOLDER_WIDGET) FOLDER_SPAN_CONSTRAINTS
@@ -628,7 +631,7 @@ internal fun LauncherScreen(
     fun installedOnly(ids: List<String>) = ids.filter { it in appsById }
     /** The smallest and largest size [subject] can take, or null when it cannot be resized here. */
     fun resizeLimits(subject: ResizeSubject): Pair<WidgetSpan, WidgetSpan>? = when (subject) {
-        is ResizeSubject.Folder -> state.layout.folder(subject.id)?.let { WidgetSpan(1, 1) to WidgetSpan(GRID_COLUMNS, GRID_ROWS) }
+        is ResizeSubject.Folder -> state.layout.folder(subject.id)?.takeIf(HomeResizeRules::fitsLarge)?.let { WidgetSpan(1, 1) to WidgetSpan(GRID_COLUMNS, GRID_ROWS) }
         is ResizeSubject.Widget -> model.placement(subject.slot)?.takeIf { it.page >= -1 && it.row in 0 until GRID_ROWS }?.let { p ->
             if (p.id == FOLDER_WIDGET) WidgetSpan(1, 1) to WidgetSpan(GRID_COLUMNS, GRID_ROWS)
             else {
@@ -703,7 +706,14 @@ internal fun LauncherScreen(
         }
         if (changed) UnoFeedback.play(Cue.TICK, haptic)
     }
-    val resizeActions = HomeResizeActions(liveResize, canResize = { resizeLimits(it) != null }, drag = ::resizeTo, end = ::endResize)
+    // Made again only when the resize under way changes, so the Home pages that read it are not recomposed with every frame of the screen.
+    val resizeLimitsNow = rememberUpdatedState(::resizeLimits)
+    val resizeToNow = rememberUpdatedState(::resizeTo)
+    val endResizeNow = rememberUpdatedState(::endResize)
+    val resizeActions = remember(liveResize) {
+        HomeResizeActions(liveResize, canResize = { resizeLimitsNow.value(it) != null }, drag = { s, w, h -> resizeToNow.value(s, w, h) },
+            end = { endResizeNow.value(it) })
+    }
     fun finishDrag(cancelled: Boolean) {
         val source = drag.source ?: return
         val stackOnto = if (drag.moved && !cancelled && source.target is DropTarget.Widget) drag.stackIntentSlot else null
@@ -900,7 +910,8 @@ internal fun LauncherScreen(
                     onMovePageLater = pager.currentPage.takeIf { it in 0 until homePages - 1 }?.let { page ->
                         { if (model.moveHomePage(page, 1)) scope.launch { pager.animateScrollToPage(page + 1) }; Unit }
                     },
-                    onUndo = if (state.canUndoEdit) {{ model.undoEdit(); UnoFeedback.play(Cue.TICK, haptic) }} else null,
+                    // Not straight after two widgets were stacked: Undo puts the layout back but not the stack, which would show one widget twice.
+                    onUndo = if (state.canUndoEdit && state.editRevision != stackedAtRevision) {{ model.undoEdit(); UnoFeedback.play(Cue.TICK, haptic) }} else null,
                     onDone = { homeEditing = false }, modifier = barModifier)
         }
         // The iOS layout keeps the status bar's room even while the bar is hidden (in jiggle mode), so Home does not jump up as editing starts.

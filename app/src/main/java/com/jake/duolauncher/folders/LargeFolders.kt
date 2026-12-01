@@ -10,6 +10,8 @@ import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -80,6 +82,12 @@ internal object LargeFolderRules {
         if (minOf(widthDp, heightDp) < 130f) Metrics(32f, 40f, 40f, false)
         else Metrics(44f, 56f, 62f, heightDp >= 130f)
 
+    /** The columns and rows of places on a face [widthDp] by [heightDp] (inside its padding): about one place per [PLACE_DP], at least one.
+     *  A 2 by 2 folder (about 120 dp inside) gets four places, as an iPhone's large folder does. */
+    fun grid(widthDp: Float, heightDp: Float): Pair<Int, Int> =
+        (widthDp / PLACE_DP).toInt().coerceIn(1, 8) to (heightDp / PLACE_DP).toInt().coerceIn(1, 8)
+    const val PLACE_DP = 52f
+
     /** The columns and how many app icons fit on a face of this size. */
     fun capacity(widthDp: Float, heightDp: Float): Pair<Int, Int> {
         val m = metrics(widthDp, heightDp)
@@ -102,7 +110,17 @@ internal object LargeFolders {
     /** Re-reads everything (after a settings restore). */
     fun reload() { folders = LargeFolderRules.parse(runCatching { prefs?.getString("folders", null) }.getOrNull()) }
 
-    fun of(slot: Int): LargeFolder = folders[slot] ?: LargeFolder()
+    /** A large folder Home is only showing for now: a folder whose corner is being dragged out, before the finger lifts. Never saved. */
+    var previewing by mutableStateOf<Map<Int, LargeFolder>>(emptyMap())
+
+    fun of(slot: Int): LargeFolder = folders[slot] ?: previewing[slot] ?: LargeFolder()
+
+    /** Sets a large folder's contents outright (a folder grown into one). */
+    fun put(slot: Int, folder: LargeFolder) = commit(folders + (slot to folder))
+
+    /** Large folders whose widget went away just now, with where that widget was: Undo puts the widget back in the same place, and its apps
+     *  come back with it. Kept in memory only, and only for a widget restored to exactly that frame. */
+    private val stash = mutableMapOf<Int, Pair<String, LargeFolder>>()
 
     /** Puts the app in, if it is not there and there is room. True when it is in afterwards. */
     fun add(slot: Int, appId: String): Boolean {
@@ -113,10 +131,17 @@ internal object LargeFolders {
 
     fun toggle(slot: Int, appId: String) { LargeFolderRules.toggle(of(slot), appId)?.let { commit(folders + (slot to it)) } }
     fun rename(slot: Int, title: String) { commit(folders + (slot to LargeFolderRules.rename(of(slot), title))) }
-    fun prune(placedSlots: Set<Int>) {
-        val next = LargeFolderRules.prune(folders, placedSlots)
+    /** [placed] is each large folder widget's slot and a signature of its frame (page, cell and size). */
+    fun prune(placed: Map<Int, String>) {
+        val restored = placed.filter { (slot, frame) -> slot !in folders && stash[slot]?.first == frame }.mapValues { stash.getValue(it.key).second }
+        val kept = LargeFolderRules.prune(folders, placed.keys)
+        (folders.keys - kept.keys).forEach { slot -> stash[slot] = (lastFrames[slot] ?: "") to folders.getValue(slot) }
+        lastFrames.clear(); lastFrames.putAll(placed)
+        val next = kept + restored
+        restored.keys.forEach(stash::remove)
         if (next != folders) commit(next)
     }
+    private val lastFrames = mutableMapOf<Int, String>()
 
     private fun commit(next: Map<Int, LargeFolder>) {
         folders = next
@@ -137,30 +162,55 @@ internal object HomeAppsBridge {
 internal fun LargeFolderFace(slot: Int, onOpenOptions: () -> Unit) {
     val folder = LargeFolders.of(slot)
     val apps = HomeAppsBridge.apps
-    Surface(Modifier.fillMaxSize().testTag("large-folder-$slot").clickable(onClick = onOpenOptions),
-        color = Glass.copy(alpha = .62f), shape = Corner.large, border = BorderStroke(1.dp, Color.White.copy(alpha = .5f))) {
-        BoxWithConstraints(Modifier.padding(8.dp)) {
-            val m = LargeFolderRules.metrics(maxWidth.value + 16f, maxHeight.value + 16f)
-            val (columns, capacity) = LargeFolderRules.capacity(maxWidth.value + 16f, maxHeight.value + 16f)
-            val shown = folder.appIds.mapNotNull(apps::get).take(capacity)
+    val dark = DuoAppearanceRuntime.dark
+    val glass = LocalPageGlass.current
+    // The same frosted glass as a folder's small tile (the blurred wallpaper, a faint tint and a fine bright rim), so a folder grown large
+    // reads as the same folder, bigger. The apps share the space evenly at Home's icon size or less; the name sits along the bottom.
+    Box(Modifier.fillMaxSize().testTag("large-folder-$slot")
+        .frostedGlass(Corner.large, if (dark) Color.Black.copy(alpha = .22f) else Color.White.copy(alpha = .26f), elevated = false, card = false) {
+            this.then(if (glass != null) Modifier.clip(Corner.large).background(GlassFinish.tint(glass.tint.copy(alpha = GlassKind.CLEAR.tintAlpha)))
+                .background(GlassFinish.Sheen) else Modifier.clip(Corner.large).background(Glass.copy(alpha = .62f)))
+        }
+        .border(.75.dp, androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color.White.copy(alpha = .6f), Color.White.copy(alpha = .08f),
+            Color.White.copy(alpha = .28f))), Corner.large)
+        .clickable(onClick = onOpenOptions)) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 10.dp)) {
+            val titled = maxHeight.value >= 120f
+            val titleRoom = if (titled) 14f else 0f
+            val (columns, rows) = LargeFolderRules.grid(maxWidth.value, maxHeight.value - titleRoom)
+            val capacity = columns * rows
+            val cellW = maxWidth.value / columns
+            val cellH = (maxHeight.value - titleRoom) / rows
+            val icon = (minOf(cellW, cellH) * .82f).coerceAtMost(64f)
+            val all = folder.appIds.mapNotNull(apps::get)
+            // More apps than room: the last place holds a little grid of the next four, as an ordinary folder's tile does.
+            val overflow = all.size > capacity && capacity > 1
+            val shown = all.take(if (overflow) capacity - 1 else capacity)
+            val rest = if (overflow) all.drop(capacity - 1).take(4) else emptyList()
             Column(Modifier.fillMaxSize()) {
-                if (m.titled) Text(folder.title, color = Color.White, style = UnoType.caption1, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 6.dp).testTag("large-folder-title"))
-                if (shown.isEmpty()) Text(if (m.titled) "Tap to choose apps" else "Tap", color = Color.White.copy(alpha = .75f), style = UnoType.caption1,
-                    modifier = Modifier.padding(4.dp))
-                shown.chunked(columns).forEach { row ->
-                    Row(Modifier.fillMaxWidth()) {
-                        row.forEach { app ->
-                            Box(Modifier.width(m.cellW.dp).height(m.cellH.dp), contentAlignment = Alignment.TopCenter) {
-                                Image(app.image, null, Modifier.size(m.icon.dp).clip(Corner.icon)
-                                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                                        HomeAppsBridge.launch(app, null)
-                                    }.semantics { contentDescription = app.label }.testTag("large-folder-app-${app.id}"))
+                if (shown.isEmpty()) Text(stringResource(com.jake.duolauncher.R.string.large_folder_choose_apps), color = Color.White.copy(alpha = .8f), style = UnoType.caption1, modifier = Modifier.padding(4.dp))
+                val places: List<Any> = shown + (if (rest.isNotEmpty()) listOf(rest) else emptyList())
+                places.chunked(columns).forEach { row ->
+                    Row(Modifier.fillMaxWidth().height(cellH.dp)) {
+                        row.forEach { place ->
+                            Box(Modifier.width(cellW.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                                if (place is List<*>) {
+                                    @Suppress("UNCHECKED_CAST") MiniCluster(place as List<AppEntry>, icon)
+                                } else {
+                                    val app = place as AppEntry
+                                    Image(app.image, null, Modifier.size(icon.dp).clip(Corner.icon)
+                                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                                            HomeAppsBridge.launch(app, null)
+                                        }.semantics { contentDescription = app.label }.testTag("large-folder-app-${app.id}"))
+                                }
                             }
                         }
                     }
                 }
             }
+            if (titled) Text(folder.title, color = Color.White, style = UnoType.caption1, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().testTag("large-folder-title"))
         }
     }
 }
@@ -193,3 +243,18 @@ internal fun LargeFolderEditor(slot: Int, apps: List<AppEntry>, onClose: () -> U
         }
     }
 }
+
+/** Four apps small in the space of one icon: what is left of a large folder that has more apps than room. */
+@Composable
+private fun MiniCluster(apps: List<AppEntry>, iconDp: Float) {
+    val gap = iconDp * .08f
+    val small = (iconDp - gap) / 2f
+    Column(Modifier.size(iconDp.dp).testTag("large-folder-more"), verticalArrangement = Arrangement.spacedBy(gap.dp)) {
+        apps.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(gap.dp)) {
+                pair.forEach { app -> Image(app.image, app.label, Modifier.size(small.dp).clip(Corner.icon)) }
+            }
+        }
+    }
+}
+

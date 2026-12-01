@@ -486,6 +486,23 @@ class LauncherModel(application: Application) : AndroidViewModel(application) {
     fun resizeWidget(slot: Int, spanX: Int, spanY: Int) = commitLayout(resizeWidget(mutable.value.layout, slot, spanX, spanY))
     fun reframeWidget(slot: Int, column: Int, row: Int, spanX: Int, spanY: Int) = commitLayout(reframeWidget(mutable.value.layout, slot, column, row, spanX, spanY))
     fun placeWidget(placement: WidgetPlacement) = commitLayout(placeWidget(mutable.value.layout, placement))
+    /** Grows the folder [folderId] into a large folder of [spanX] by [spanY] cells from its own cell, keeping its name and its apps in order
+     *  ([apps], when given, are the ones shown while it was being grown). The widget's slot, or null when there was no room. */
+    fun enlargeFolder(folderId: String, spanX: Int, spanY: Int, apps: List<String>? = null): Int? {
+        val folder = folder(folderId) ?: return null
+        val slot = nextWidgetSlot()
+        if (!commitLayout(HomeResizeRules.enlargeFolder(mutable.value.layout, folderId, slot, spanX, spanY))) return null
+        // After the widget is placed, so the large folders' tidy-up (which drops contents with no widget) never sees the contents alone.
+        com.jake.duolauncher.folders.LargeFolders.put(slot, HomeResizeRules.asLarge(folder.copy(appIds = apps ?: folder.appIds)))
+        return slot
+    }
+    /** Makes the large folder in [slot] a one-cell folder again, with [apps] (its installed apps, in order). The new folder's id, or null. */
+    fun shrinkLargeFolder(slot: Int, apps: List<String>): String? {
+        val large = com.jake.duolauncher.folders.LargeFolders.of(slot)
+        val id = newFolderId()
+        return id.takeIf { commitLayout(HomeResizeRules.shrinkLargeFolder(mutable.value.layout, slot,
+            HomeResizeRules.asFolder(id, large.copy(appIds = apps)))) }
+    }
     fun placement(slot: Int) = mutable.value.layout.placement(slot)
     /** A slot nobody uses: past every placed widget and every Uno widget stacked behind one (it still owns that slot's saved data). */
     fun nextWidgetSlot(): Int {

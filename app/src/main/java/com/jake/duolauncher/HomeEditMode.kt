@@ -100,7 +100,9 @@ internal fun RemoveBadge(label: String, modifier: Modifier = Modifier, onClick: 
  * the left whose menu adds a widget or apps, customizes the look and edits the pages, and a "Done" capsule on the right, both clear glass. */
 @Composable
 internal fun HomeEditBar(glass: PageGlass?, onAddApps: () -> Unit, onAddWidget: () -> Unit, onAddPage: () -> Unit, onRemovePage: (() -> Unit)?, onMovePageEarlier: (() -> Unit)?, onMovePageLater: (() -> Unit)?, onDone: () -> Unit, modifier: Modifier = Modifier,
-    ios: Boolean = false, onCustomize: (() -> Unit)? = null) {
+    ios: Boolean = false, onCustomize: (() -> Unit)? = null,
+    /** Takes back the last change to Home, shown once there is one (as the reference launcher's Undo capsule is). */
+    onUndo: (() -> Unit)? = null) {
     var menu by remember { mutableStateOf(false) }
     // On the iOS layout the two capsules take the status bar's row, which is hidden while editing (as an iPhone does), rather than sitting
     // below it over the top of the grid. The caller draws it across the whole window, so the row starts at the window's top.
@@ -109,6 +111,7 @@ internal fun HomeEditBar(glass: PageGlass?, onAddApps: () -> Unit, onAddWidget: 
     Row(modifier.fillMaxWidth().then(if (ios) Modifier.height(maxOf(statusTop, 44.dp)).padding(horizontal = 12.dp)
             else Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)),
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box {
             // iOS's left button is a plain "+" in a glass circle, not a word.
             if (ios) PlusButton(glass, Modifier.testTag("home-edit-add")) { menu = true }
@@ -126,6 +129,12 @@ internal fun HomeEditBar(glass: PageGlass?, onAddApps: () -> Unit, onAddWidget: 
                 if (onMovePageLater != null) GlassMenuItem(text = { Text(stringResource(com.jake.duolauncher.R.string.move_page_later)) }, onClick = { menu = false; onMovePageLater() }, modifier = Modifier.testTag("home-edit-page-later"))
                 if (onRemovePage != null) GlassMenuItem(text = { Text(stringResource(com.jake.duolauncher.R.string.remove_empty_page)) }, onClick = { menu = false; onRemovePage() }, modifier = Modifier.testTag("home-edit-remove-page"))
             }
+        }
+        androidx.compose.animation.AnimatedVisibility(onUndo != null, enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(initialScale = .8f),
+            exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(targetScale = .8f)) {
+            if (ios) EditCapsule(stringResource(com.jake.duolauncher.R.string.undo), glass, Modifier.testTag("home-edit-undo"), onClick = { onUndo?.invoke() })
+            else GlassButton(onClick = { onUndo?.invoke() }, Modifier.heightIn(min = 48.dp).testTag("home-edit-undo")) { Text(stringResource(com.jake.duolauncher.R.string.undo)) }
+        }
         }
         if (ios) EditCapsule(stringResource(com.jake.duolauncher.R.string.done), glass, Modifier.testTag("home-edit-done"), strong = true, onClick = onDone)
         else GlassButton(onClick = onDone, Modifier.heightIn(min = 48.dp).testTag("home-edit-done")) { Text(stringResource(com.jake.duolauncher.R.string.done)) }

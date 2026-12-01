@@ -56,4 +56,10 @@ class LargeFolderRulesTest {
         assertTrue("2 x 1 holds at least 3 icons", LargeFolderRules.capacity(165f, 85f).second >= 3)
         assertTrue("1 x 2 holds at least 3 icons", LargeFolderRules.capacity(80f, 190f).second >= 3)
     }
+
+    @Test fun aTwoByTwoFaceHasFourPlacesAndARowHasSeveral() {
+        assertEquals(2 to 2, LargeFolderRules.grid(121f, 107f))
+        assertEquals(6 to 1, LargeFolderRules.grid(330f, 60f))
+        assertEquals(1 to 1, LargeFolderRules.grid(20f, 20f))
+    }
 }

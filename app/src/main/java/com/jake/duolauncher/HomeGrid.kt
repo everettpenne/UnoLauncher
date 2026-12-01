@@ -442,7 +442,7 @@ internal fun SharedHomeGrid(
                 val row = localIndex / GRID_COLUMNS
                 val animatedOffset by animateIntOffsetAsState(
                     IntOffset(((localIndex % GRID_COLUMNS) * cellWidthPx).roundToInt(), with(density) { rowTop(row).dp.toPx() }.roundToInt()),
-                    label = "home insertion $id",
+                    HomeMotion.offset, label = "home insertion $id",
                 )
                 val visible = previewIndex in pageRange && renderIndex != hiddenIndex
                 val opacity by animateFloatAsState(
@@ -464,27 +464,49 @@ internal fun SharedHomeGrid(
                 }
             }
         }
-        folders.forEach { folder ->
-            val savedIndex = savedIndexOf(folder.id) ?: -1
+        val resize = LocalHomeResize.current
+        val live = resize?.live
+        // Folders as Home shows them now: a large folder being dragged down to one cell is already a folder here.
+        val shownFolders = LocalPreviewFolders.current ?: folders
+        // Each resizable thing on this page, for the corner arcs drawn over everything else below.
+        class ArcFrame(val subject: ResizeSubject, val label: String, val x: Dp, val y: Dp, val w: Dp, val h: Dp, val corner: Dp,
+            val spanX: Int, val spanY: Int, val column: Int, val row: Int)
+        val arcs = mutableListOf<ArcFrame>()
+        shownFolders.forEach { folder ->
+            // A folder Home no longer shows anywhere (it has just become a large folder) is not drawn at its old cell.
             val previewIndex = previewIndexOf(folder.id) ?: -1
-            val renderIndex = previewIndex.takeIf { it in pageRange } ?: savedIndex.takeIf { it in pageRange } ?: return@forEach
-            val localIndex = renderIndex - pageStart
-            val row = localIndex / GRID_COLUMNS
-            val x = cellWidth * (localIndex % GRID_COLUMNS)
-            val y = rowTop(row).dp
-            FolderTile(folder, appsById, iconSize, labels, drag, page,
-                Modifier.offset(x = x, y = y + iconInset.dp).width(cellWidth).height(rowHeight.dp)
-                    .testTag("home-folder-${folder.id}"), onClick = { onFolder(folder.id) })
+            if (previewIndex < 0) return@forEach
+            val renderIndex = previewIndex.takeIf { it in pageRange } ?: return@forEach
+            key("folder-${folder.id}") {
+                val localIndex = renderIndex - pageStart
+                val row = localIndex / GRID_COLUMNS
+                val place by animateIntOffsetAsState(
+                    IntOffset(((localIndex % GRID_COLUMNS) * cellWidthPx).roundToInt(), with(density) { (rowTop(row) + iconInset).dp.toPx() }.roundToInt()),
+                    HomeMotion.offset, label = "home folder ${folder.id}")
+                FolderTile(folder, appsById, iconSize, labels, drag, page,
+                    // While it is being carried its tile is in the finger's hand (the ghost), so its place is left clear.
+                    Modifier.offset { place }.width(cellWidth).height(rowHeight.dp)
+                        .alpha(if (drag.active && drag.moved && drag.source?.appId == folder.id) 0f else 1f)
+                        .homeWiggle(editing && !drag.active && live?.shownFolderId != folder.id, folder.id.hashCode())
+                        .testTag("home-folder-${folder.id}"), onClick = { onFolder(folder.id) })
+                val subject = if (live?.shownFolderId == folder.id) live.subject else ResizeSubject.Folder(folder.id)
+                arcs += ArcFrame(subject, folder.title, with(density) { place.x.toDp() } + (cellWidth - iconSize.dp) / 2, with(density) { place.y.toDp() },
+                    iconSize.dp, iconSize.dp, (iconSize * .24f).dp, 1, 1, localIndex % GRID_COLUMNS, row)
+            }
         }
         pageWidgets.forEach { placement ->
             key("widget-${placement.slot}") {
                 // A widget scales with the icons beside it (Icon Size): it grows or shrinks about its own centre by the same amount an icon grows out of
                 // its box, so its top and bottom still meet the icons' and a square widget stays square.
                 val grow = -iconInset
-                val x = cellWidth * placement.column + (geometry.widgetGapX / 2f - grow).dp
-                val width = (cellWidth * placement.spanX - (geometry.widgetGapX - 2f * grow).dp).coerceAtLeast(1.dp)
-                val y = rowTop(placement.row) - grow
-                val height = (rowTop(placement.row + placement.spanY) - rowTop(placement.row) - gapY + 2f * grow).coerceAtLeast(48f)
+                // Where the widget goes glides there, and so does its size, so it re-flows with the icons when Home is rearranged or resized.
+                val x by animateDpAsState(cellWidth * placement.column + (geometry.widgetGapX / 2f - grow).dp, HomeMotion.dp, label = "widget x")
+                val width by animateDpAsState((cellWidth * placement.spanX - (geometry.widgetGapX - 2f * grow).dp).coerceAtLeast(1.dp), HomeMotion.dp, label = "widget w")
+                val yDp by animateDpAsState((rowTop(placement.row) - grow).dp, HomeMotion.dp, label = "widget y")
+                val heightDp by animateDpAsState((rowTop(placement.row + placement.spanY) - rowTop(placement.row) - gapY + 2f * grow).coerceAtLeast(48f).dp,
+                    HomeMotion.dp, label = "widget h")
+                val y = yDp.value
+                val height = heightDp.value
                 if (placement == pending) Surface(Modifier.offset(x = x, y = y.dp).width(width).height(height.dp)
                     .testTag("widget-pending-${placement.slot}").semantics(mergeDescendants = true) {
                         contentDescription = "Pending ${widgets.pendingProvider?.shortClassName ?: "widget"}"
@@ -497,13 +519,24 @@ internal fun SharedHomeGrid(
                     }
                 } else {
                     // Jiggle mode: widgets wiggle with the icons (a little less, being bigger) and carry the same remove badge, as on iOS.
-                    val widgetStill = !editing || drag.source?.target == DropTarget.Widget(placement.slot)
+                    val widgetStill = !editing || drag.source?.target == DropTarget.Widget(placement.slot) || live?.shownSlot == placement.slot
                     MovableWidget(placement.id, placement.slot, widgets, drag, target,
                         Modifier.offset(x = x, y = y.dp).width(width).height(height.dp).homeWiggle(!widgetStill, placement.slot * 31 + 7, scale = .45f),
                         page = page, square = placement.spanX == placement.spanY) { onWidget(placement.slot) }
                     if (editing && !drag.active) RemoveBadge(widgetLabel(placement.id, widgets),
                         Modifier.offset(x = x - 14.dp, y = (y - 10f).dp)) { editActions?.removeWidget?.invoke(placement.slot) }
+                    val subject = if (live?.shownSlot == placement.slot) live.subject else ResizeSubject.Widget(placement.slot)
+                    arcs += ArcFrame(subject, widgetLabel(placement.id, widgets), x, y.dp, width, height.dp, 24.dp,
+                        placement.spanX, placement.spanY, placement.column, placement.row)
                 }
+            }
+        }
+        // The corner arcs, over everything on the page, in Edit Home (and through a resize already under way). Keyed by what is resized, so the
+        // arc under the finger stays the same one while a folder becomes a large folder under it.
+        if (resize != null && editing && !drag.active) arcs.forEach { arc ->
+            key(arc.subject.key) {
+                if (resize.canResize(arc.subject)) ResizeArc(arc.subject, arc.label, arc.x, arc.y, arc.w, arc.h, arc.corner, arc.spanX, arc.spanY,
+                    arc.column, arc.row, cellWidthPx, { with(density) { rowTop(it).dp.toPx() } }, resize)
             }
         }
     }

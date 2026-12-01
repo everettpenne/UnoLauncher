@@ -484,7 +484,8 @@ private class FrostedCardShader {
 @Composable
 internal fun Modifier.hyperFrostedCard(shape: Shape, image: ImageBitmap, shade: Color, elevated: Boolean, drifts: Boolean = true,
     /** Whether what is on the card (its words and icons) is split into colour too. Off for a panel of text: a settings page's small print
-     *  fringed red and blue was hard to read, so a panel keeps the grain, the fill and the border, and only Home's chrome splits. */
+     *  fringed red and blue was hard to read, so a panel keeps the grain, the fill and the border, and only Home's chrome splits: the dock,
+     *  its widgets, and the two pages beside it (My feed and the App Library). */
     split: Boolean = false): Modifier {
     val root = LocalWindowInfo.current.containerSize
     var origin by remember { mutableStateOf(Offset.Zero) }

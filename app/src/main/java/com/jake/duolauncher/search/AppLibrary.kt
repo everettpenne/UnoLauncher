@@ -111,7 +111,7 @@ internal fun AppLibrary(
     // A big panel that moves with the page is frosted glass (the wallpaper blurred once, see FrostedGlass), not live glass redone every frame.
     // The same panel as My feed on the other side of Home: a floating container (Corner.xlarge), a page title, and its count under the
     // title as the feed's "Updated" line is. It was a 24 dp corner, a sheet title and a bare number at the right.
-    Surface(modifier.then(if (liquid != null) Modifier.frostedGlass(Corner.xlarge, liquid.tint.copy(alpha = GlassKind.REGULAR.tintAlpha)) {
+    Surface(modifier.then(if (liquid != null) Modifier.frostedGlass(Corner.xlarge, liquid.tint.copy(alpha = GlassKind.REGULAR.tintAlpha), split = true) {
             liquidGlass(liquid.backdrop, Corner.xlarge, liquid.tint, kind = GlassKind.REGULAR, settings = liquid.settings) } else Modifier),
         shape = Corner.xlarge,
         color = if (liquid != null) Color.Transparent else if (glass) Glass.copy(alpha = .48f) else MaterialTheme.colorScheme.surface,

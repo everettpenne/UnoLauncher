@@ -106,7 +106,10 @@ internal object FrostedBlur {
  * ready yet, or glass is off, it is [fallback] (the live glass it replaces).
  */
 @Composable
-internal fun Modifier.frostedGlass(shape: Shape, tint: Color, elevated: Boolean = true, card: Boolean = true, fallback: @Composable Modifier.() -> Modifier): Modifier {
+internal fun Modifier.frostedGlass(shape: Shape, tint: Color, elevated: Boolean = true, card: Boolean = true,
+    /** Under hyper glass, whether what is on the panel is split into colour too, as on the dock and Home's widgets. My feed and the App
+     *  Library ask for it: they are pages of Home, whose colours part as the pages move. */
+    split: Boolean = false, fallback: @Composable Modifier.() -> Modifier): Modifier {
     // A panel that holds text follows the look: a plain card under Standard (or Reduce Transparency), as every other panel is.
     if (card && UnoAesthetic.material(GlassKind.REGULAR) == SurfaceMaterial.CARD) return cardSurface(shape, tint, elevated)
     val frosted = LocalFrostedWallpaper.current
@@ -114,7 +117,7 @@ internal fun Modifier.frostedGlass(shape: Shape, tint: Color, elevated: Boolean 
     // Hyper glass cards (see HyperGlassCards): the same blurred picture, nearly bare, with grain. A third of the tint is kept to hold the ink up.
     // Only for a panel that holds text ([card]): a folder's small tile on Home stays frosted.
     if (card && HyperGlassCards.on && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU)
-        return hyperFrostedCard(shape, image, tint.copy(alpha = tint.alpha * HyperGlassCards.SHADE_SHARE), elevated)
+        return hyperFrostedCard(shape, image, tint.copy(alpha = tint.alpha * HyperGlassCards.SHADE_SHARE), elevated, split = split)
     val root = LocalWindowInfo.current.containerSize
     var origin by remember { mutableStateOf(Offset.Zero) }
     val dark = DuoAppearanceRuntime.dark

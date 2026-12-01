@@ -72,7 +72,7 @@ internal fun FeedPage(
 ) {
     if (glassBackdrop != null) {
         Box(modifier.fillMaxSize().testTag("feed-page")
-            .frostedGlass(Corner.xlarge, glassTint.copy(alpha = GlassKind.REGULAR.tintAlpha)) {
+            .frostedGlass(Corner.xlarge, glassTint.copy(alpha = GlassKind.REGULAR.tintAlpha), split = true) {
                 liquidGlass(glassBackdrop, Corner.xlarge, glassTint, kind = GlassKind.REGULAR, settings = settings) }) {
             // Glass over the wallpaper is dark in both themes, so text on it uses the light ink the
             // other glass panels use; Material's default content color is dark in the light theme.

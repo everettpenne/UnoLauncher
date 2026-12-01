@@ -1,0 +1,112 @@
+package com.jake.duolauncher
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import com.jake.duolauncher.folders.FolderEntry
+import com.jake.duolauncher.folders.LargeFolder
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Arranging Home: a drag that cannot ping-pong two icons, and resizing folders and widgets by the corner. */
+class HomeArrangeTest {
+    private fun cell(index: Int, left: Float) = DragRegion(DropTarget.Home(index), Rect(left, 0f, left + 100f, 120f), null, 0)
+    private val a = cell(4, 0f)
+    private val b = cell(5, 100f)
+
+    @Test fun aFingerOnTheLineBetweenTwoCellsKeepsTheCellItWasOver() {
+        // Just over the line into b, but within the margin of a: still a.
+        assertSame(a, DragHysteresis.keep(a, b, Offset(110f, 60f)))
+        // Well inside b: b.
+        assertSame(b, DragHysteresis.keep(a, b, Offset(150f, 60f)))
+        // And back again the same way: the answer does not flick with each small movement.
+        assertSame(b, DragHysteresis.keep(b, a, Offset(92f, 60f)))
+    }
+
+    @Test fun onlyHomeCellsAreSticky() {
+        val dock = DragRegion(DropTarget.Dock(0), Rect(100f, 0f, 200f, 120f), null, null)
+        assertSame(dock, DragHysteresis.keep(a, dock, Offset(105f, 60f)))
+        val remove = DragRegion(DropTarget.Remove, Rect(100f, 0f, 200f, 120f), null, null)
+        assertSame(remove, DragHysteresis.keep(a, remove, Offset(105f, 60f)))
+        assertSame(b, DragHysteresis.keep(null, b, Offset(105f, 60f)))
+        assertNull(DragHysteresis.keep(a, null, Offset(105f, 60f)))
+    }
+
+    @Test fun theMiddleOfAnAppIsHardToEnterAndHardToLeave() {
+        val occupied = DragRegion(DropTarget.Home(3), Rect(0f, 0f, 100f, 120f), "b", 0)
+        val source = DragRegion(DropTarget.Home(1), Rect(200f, 0f, 300f, 120f), "a", 0)
+        // 35 % out from the middle: not yet a folder when coming in...
+        assertNull(folderDropTarget(occupied, Offset(85f, 60f), source, { false }))
+        // ...but still one once it is (so a finger resting on that line does not flick the app away and back).
+        assertEquals("b", folderDropTarget(occupied, Offset(85f, 60f), source, { false }, held = "b"))
+        assertEquals("b", folderDropTarget(occupied, Offset(70f, 60f), source, { false }))
+        assertNull(folderDropTarget(occupied, Offset(95f, 60f), source, { false }, held = "b"))
+    }
+
+    @Test fun theSameFingerGivesTheSameArrangement() {
+        val layout = HomeLayout(listOf("a", "b", null, null), List(4) { null }, widgetPlacements = emptyList())
+        assertEquals(dropApp(layout, "a", DropTarget.Home(1)), dropApp(layout, "a", DropTarget.Home(1)))
+    }
+
+    private val fid = "folder:" + java.util.UUID(0, 9)
+    private val folder = FolderEntry(fid, "Work", listOf("m", "n", "o", "p", "q"))
+    private fun home(vararg cells: String?) = HomeLayout(cells.toList(), List(4) { null }, widgetPlacements = emptyList(), folders = listOf(folder))
+
+    @Test fun aFolderGrowsIntoALargeFolderFromItsOwnCell() {
+        val layout = home(null, null, null, null, null, null, null, null, fid, "x")
+        val grown = HomeResizeRules.enlargeFolder(layout, fid, 7, 2, 2)
+        val placement = grown.placement(7)!!
+        assertEquals(FOLDER_WIDGET, placement.id)
+        assertEquals(listOf(0, 2, 0, 2, 2), listOf(placement.page, placement.row, placement.column, placement.spanX, placement.spanY))
+        assertNull(grown.folder(fid))
+        assertTrue(fid !in grown.slots)
+        // The app that was in the way stepped aside rather than vanishing.
+        assertTrue("x" in grown.slots)
+    }
+
+    @Test fun aFolderCannotGrowPastTheGridOrToOneCell() {
+        val layout = home(null, null, null, fid)
+        assertEquals(layout, HomeResizeRules.enlargeFolder(layout, fid, 7, 2, 2))
+        assertEquals(layout, HomeResizeRules.enlargeFolder(layout, fid, 7, 1, 1))
+        assertEquals(layout, HomeResizeRules.enlargeFolder(layout, "folder:none", 7, 2, 2))
+    }
+
+    @Test fun largeAndBackKeepsTheAppsAndTheirOrder() {
+        val layout = home(null, null, null, null, fid)
+        val grown = HomeResizeRules.enlargeFolder(layout, fid, 3, 4, 2)
+        val large: LargeFolder = HomeResizeRules.asLarge(folder)
+        val back = HomeResizeRules.shrinkLargeFolder(grown, 3, HomeResizeRules.asFolder(fid, large))
+        assertEquals(folder, back.folder(fid))
+        assertEquals(4, back.slots.indexOf(fid))
+        assertNull(back.placement(3))
+    }
+
+    @Test fun aShrunkFolderTakesItsAppsOffHomeButNotOutOfOtherFolders() {
+        val other = FolderEntry("folder:" + java.util.UUID(0, 3), "Other", listOf("n", "z"))
+        val layout = HomeLayout(listOf("m", null, null, null), List(4) { null }, folders = listOf(other),
+            widgetPlacements = listOf(WidgetPlacement(5, FOLDER_WIDGET, 0, 0, 2, 2, 2)))
+        val back = HomeResizeRules.shrinkLargeFolder(layout, 5, FolderEntry(fid, "Work", listOf("m", "n", "o")))
+        assertEquals(listOf("m", "o"), back.folder(fid)!!.appIds)
+        assertEquals(listOf("n", "z"), back.folder(other.id)!!.appIds)
+        assertTrue("m" !in back.slots)
+        assertEquals(8, back.slots.indexOf(fid))
+        // Fewer than two apps left to make a folder: it stays large.
+        assertEquals(layout, HomeResizeRules.shrinkLargeFolder(layout, 5, FolderEntry(fid, "Work", listOf("n", "o"))))
+    }
+
+    @Test fun theCornerSnapsToWholeCellsAndRowLines() {
+        assertEquals(3, HomeResizeRules.spanAcross(2, 0, 60f, 100f))
+        assertEquals(2, HomeResizeRules.spanAcross(2, 0, 40f, 100f))
+        assertEquals(4, HomeResizeRules.spanAcross(2, 0, 900f, 100f))
+        assertEquals(2, HomeResizeRules.spanAcross(2, 2, 900f, 100f))
+        assertEquals(1, HomeResizeRules.spanAcross(2, 0, -400f, 100f))
+        // Rows of different heights: the widget band's half rows are 80, the app rows 110.
+        val top = { row: Int -> if (row <= 2) row * 80f else 160f + (row - 2) * 110f }
+        assertEquals(3, HomeResizeRules.spanDown(2, 0, 100f, top))
+        assertEquals(2, HomeResizeRules.spanDown(2, 0, 30f, top))
+        assertEquals(1, HomeResizeRules.spanDown(2, 0, -500f, top))
+        assertEquals(GRID_ROWS, HomeResizeRules.spanDown(2, 0, 5000f, top))
+    }
+}

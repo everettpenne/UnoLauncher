@@ -43,6 +43,11 @@ internal class HomeDragState {
     var folderIntentApp by mutableStateOf<String?>(null)
     /** The widget slot a dragged widget would stack onto if dropped now (held over its middle for a moment), for the ring around it. */
     var stackIntentSlot by mutableStateOf<Int?>(null)
+    /** The app the last answer said a drop would make a folder with (see [folderDropTarget]'s held). A memory of the last answer only. */
+    var folderHeld: String? = null
+    /** The Home cell the finger was last over, kept while the finger is still near it (see [DragHysteresis]). Not a snapshot state: it is a
+     *  memory of the last answer, read and written only by [destination]. */
+    private var heldCell: DragRegion? = null
     val active get() = source != null
     fun hit(point: Offset, pages: Set<Int>) = regions.values
         .filter { (it.page == null || it.page in pages) && it.bounds.contains(point) &&
@@ -50,7 +55,9 @@ internal class HomeDragState {
         .maxByOrNull(::dragRegionPriority)
     fun destination(point: Offset, pages: Set<Int>): DragRegion? {
         regions[DropTarget.Remove]?.takeIf { source?.target !is DropTarget.Library && it.bounds.contains(point) }?.let { return it }
-        val hit = direct(point, pages) ?: nearestHomeCell(point, pages)
+        val found = direct(point, pages) ?: nearestHomeCell(point, pages)
+        val hit = DragHysteresis.keep(heldCell?.let { regions[it.target] ?: it }, found, point)
+        heldCell = hit?.takeIf { it.target is DropTarget.Home }
         return folderCellAsFolder(hit, point, source) ?: hit
     }
 
@@ -77,7 +84,7 @@ internal class HomeDragState {
             }
         }.maxByOrNull(::dragRegionPriority)
     }
-    fun clear() { source = null; moved = false }
+    fun clear() { source = null; moved = false; heldCell = null; folderHeld = null }
 
     fun register(owner: Any, region: DragRegion) {
         regionOwners[region.target] = owner
@@ -204,6 +211,8 @@ internal fun Modifier.homeDragInput(
             val down = awaitFirstDown(requireUnconsumed = false)
             if (!currentEnabled) return@awaitEachGesture
             val point = down.position + drag.rootOrigin
+            // A resize arc's corner belongs to the arc: the thing under it is resized, not carried.
+            if (ResizeArcBounds.contains(point)) return@awaitEachGesture
             val region = drag.hit(point, currentEligiblePages)?.takeIf { it.movable } ?: return@awaitEachGesture
             // While editing Home a drag starts as soon as the finger moves, as in iOS's jiggle mode; otherwise it takes a long press.
             val started = if (currentInstant) {
@@ -253,7 +262,10 @@ internal fun Modifier.homeDragInput(
  * Only a plain app (not a folder, not a widget) dropped on a Home cell holding a different plain app qualifies, and only
  * when the pointer is in the middle of the cell: within 35% of its width and 42% of its height of the centre.
  */
-internal fun folderDropTarget(region: DragRegion?, point: Offset, source: DragRegion?, isFolder: (String) -> Boolean): String? {
+internal fun folderDropTarget(region: DragRegion?, point: Offset, source: DragRegion?, isFolder: (String) -> Boolean,
+    /** The app a drop would already make a folder with: its middle reaches further out, so a finger on the edge of the middle does not
+     *  flick in and out of it (each flick used to send the app under it away and back). */
+    held: String? = null): String? {
     if (region == null || source == null || region.target !is DropTarget.Home) return null
     val dragged = source.appId ?: return null
     if (source.target is DropTarget.Widget || isFolder(dragged)) return null
@@ -263,7 +275,8 @@ internal fun folderDropTarget(region: DragRegion?, point: Offset, source: DragRe
     if (b.isEmpty) return null
     val dx = kotlin.math.abs(point.x - b.center.x) / b.width
     val dy = kotlin.math.abs(point.y - b.center.y) / b.height
-    return occupant.takeIf { dx <= .35f && dy <= .42f }
+    val keep = occupant == held
+    return occupant.takeIf { dx <= (if (keep) .42f else .30f) && dy <= (if (keep) .48f else .38f) }
 }
 
 /**
@@ -284,3 +297,26 @@ internal fun folderCellAsFolder(region: DragRegion?, point: Offset, source: Drag
     if (kotlin.math.abs(point.x - b.center.x) / b.width > .4f || kotlin.math.abs(point.y - b.center.y) / b.height > .45f) return null
     return DragRegion(DropTarget.Folder(occupant), b, occupant, region.page, region.widgetId, occupant, region.scope)
 }
+
+/**
+ * Which Home cell a drag is over, with a little stickiness. The cell under the finger changes only once the finger is well inside the new
+ * one: while it is still within [MARGIN] of a cell's size of the cell it was over, that cell is kept. Without it, a finger resting on the
+ * line between two cells flicked from one to the other with each tiny movement, and the icons beside it slid back and forth to match.
+ * Pure, so it is unit-tested.
+ */
+internal object DragHysteresis {
+    const val MARGIN = .18f
+
+    fun keep(previous: DragRegion?, found: DragRegion?, point: Offset): DragRegion? {
+        if (previous == null || found == null || found.target == previous.target) return found
+        // Only one Home cell against another: a folder, the dock, Remove or a widget always answers at once.
+        if (previous.target !is DropTarget.Home || found.target !is DropTarget.Home || previous.scope != found.scope) return found
+        val b = previous.bounds
+        if (b.isEmpty) return found
+        val grown = Rect(b.left - b.width * MARGIN, b.top - b.height * MARGIN, b.right + b.width * MARGIN, b.bottom + b.height * MARGIN)
+        return if (grown.contains(point)) previous else found
+    }
+}
+
+/** How long a finger rests over a Home cell before the icons move to make room there. */
+internal const val REFLOW_DWELL_MS = 140L

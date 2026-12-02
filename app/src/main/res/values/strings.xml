@@ -462,7 +462,7 @@
     <string name="whats_new_title">What\'s new in Uno %1$s</string>
     <string name="whats_new_done">Got it</string>
     <string name="whats_new_1">Fixed: in Edit Home, a tap on a folder near its lower right corner did nothing. Leaving the launcher now ends Edit Home.</string>
-    <string name="whats_new_2">Glass widgets in a Material shape have the same edge, shadow and wash as the square ones, and a resized shaped widget goes straight to its new outline.</string>
+    <string name="whats_new_2">Glass widgets in a Material shape have the square widget\'s edge, shadow and wash; wide and tall Hyper Glass widgets have its colour fringe on every edge.</string>
     <string name="whats_new_3">Holding a widget or folder steps Home back the same way holding an app does. Small text in Month, World Clock, Media Player and other widgets is larger.</string>
     <string name="whats_new_4">Tidier cards: segment labels no longer cut off (Frosted), one hairline for dividers, matching corners in panels.</string>
     <!-- Island theme sharing as text -->

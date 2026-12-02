@@ -261,9 +261,12 @@ uniform shader content;
 uniform float2 size;
 uniform float split;
 uniform float side;
+uniform float even;
 
 half4 main(float2 coord) {
-    float2 q = (coord - size * 0.5) / (max(size.x, size.y) * 0.5);
+    // Measured from the middle to the long side's edge, the short sides' edges get less than the full amount (half, on a tile twice as
+    // wide as tall). With [even] each axis is measured to its own edge, so every edge has what a square's has.
+    float2 q = (coord - size * 0.5) / mix(float2(max(size.x, size.y) * 0.5), size * 0.5, even);
     float2 apart = q * split + float2(split * side, 0.0);
     float2 lo = float2(0.5);
     float2 hi = size - float2(0.5);
@@ -278,7 +281,7 @@ half4 main(float2 coord) {
 
 /** The aberration as a layer's effect, made again only when its amount changes (a render effect keeps the numbers it was made with). */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private class SplitEffect {
+private class SplitEffect(private val even: Boolean = false) {
     private val shader = android.graphics.RuntimeShader(SPLIT_AGSL)
     private var made: androidx.compose.ui.graphics.RenderEffect? = null
     private var w = 0f; private var h = 0f; private var amount = -1f
@@ -289,6 +292,7 @@ private class SplitEffect {
         shader.setFloatUniform("size", width, height)
         shader.setFloatUniform("split", splitPx)
         shader.setFloatUniform("side", HyperGlassCards.SPLIT_FLOOR)
+        shader.setFloatUniform("even", if (even) 1f else 0f)
         w = width; h = height; amount = splitPx
         return android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect().also { made = it }
     }
@@ -297,8 +301,8 @@ private class SplitEffect {
 /** Everything drawn after this in the chain, and the card's own content, through the aberration. */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
-private fun Modifier.hyperSplit(): Modifier {
-    val effect = remember { SplitEffect() }
+private fun Modifier.hyperSplit(even: Boolean = false): Modifier {
+    val effect = remember(even) { SplitEffect(even) }
     return graphicsLayer {
         renderEffect = effect.of(size.width, size.height, HyperGlassCards.splitDp(HyperGlassCards.kick.value).dp.toPx())
     }
@@ -504,7 +508,8 @@ internal fun Modifier.hyperFrostedCard(shape: Shape, image: ImageBitmap, shade: 
         .then(if (!elevated) Modifier else Modifier.shadow(16.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = if (dark) .26f else .10f),
             spotColor = Color.Black.copy(alpha = if (dark) .34f else .16f)))
         .hyperBorder(shape)
-        .then(if (split) Modifier.hyperSplit() else Modifier)
+        // A widget ([drifts] false) splits evenly: every edge of a wide or tall one has what the square widget's edges have.
+        .then(if (split) Modifier.hyperSplit(even = !drifts) else Modifier)
         .onGloballyPositioned {
             origin = it.positionInRoot()
             // A widget ([drifts] false) does not run the drift's clock: it is on Home at rest, where nothing should be redrawn.

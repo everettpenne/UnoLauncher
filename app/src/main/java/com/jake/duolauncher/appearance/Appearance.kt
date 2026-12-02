@@ -165,7 +165,9 @@ class AppearanceStore(private val context: Context) {
     }
 }
 
-object DuoAppearanceRuntime { @Volatile var dark: Boolean = false }
+/** Whether the launcher is dark now. Snapshot state, so what reads it while drawing (the widget card, a folder's tile, card ink) is redrawn
+ *  when Light and Dark change: as a plain field, cards with Reduce Transparency on kept the old fill until something else redrew them. */
+object DuoAppearanceRuntime { var dark: Boolean by androidx.compose.runtime.mutableStateOf(false) }
 
 data class DuoPalette(val ink: androidx.compose.ui.graphics.Color, val glass: androidx.compose.ui.graphics.Color,
     val backgroundTop: androidx.compose.ui.graphics.Color, val backgroundBottom: androidx.compose.ui.graphics.Color, val dark: Boolean)

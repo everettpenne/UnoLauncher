@@ -305,6 +305,9 @@ internal object Corner {
     /** A shape concentric with a container of radius [outer] that is inset by [inset]. */
     fun inside(outer: Dp, inset: Dp): CornerBasedShape = ContinuousShape(insideRadius(outer, inset))
     fun insideRadius(outer: Dp, inset: Dp): Dp = (outer - inset).coerceAtLeast(4.dp)
+    /** A card or row nested in an [xlarge] panel with [Space.L] padding (rows in a glass dialog, the control panel's tiles, the App
+     *  Library's and widget picker's lists): concentric with the panel, 16 dp. One token, so those surfaces cannot drift apart. */
+    val inPanel: CornerBasedShape = inside(XLARGE_DP.dp, Space.L.dp)
 
     /** A sheet that floats [inset] in from the sides and bottom of the screen: its top corners are [SHEET_DP], and its bottom corners are
      *  concentric with the display's own corners (the display's radius less [inset]), as iOS 26's sheets are. Where the display reports no

@@ -53,7 +53,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.Color
@@ -323,7 +322,7 @@ internal fun LauncherScreen(
         drag.clear(); widgetSession = null; sheet = ""; widgetPackage = null
         HomeScrollRegistry.toTop()
         widgetExactTarget = false; widgetPlacementMessage = null; selectedId = null; appMoveMenu = false
-        openFolderId = null; createFolderFirstId = null
+        openFolderId = null; createFolderFirstId = null; homeEditing = false
         focus.clearFocus(); keyboard?.hide()
         pager.animateScrollToPage(page)
     } }
@@ -427,7 +426,9 @@ internal fun LauncherScreen(
         com.jake.duolauncher.appearance.HyperGlassHome.moving = { nativePager.isScrollInProgress }
     }
     LaunchedEffect(iconStyleNow, themedDarkNow, accentKey, iconPackNow, iconLightingNow, iconShapeNow, iconAccentNow) { if (iconsSeeded) model.refresh() else iconsSeeded = true }
-    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { controlPanelOpen = false }
+    // Leaving the launcher (an app opened, the screen off) ends Edit Home, as leaving Home ends the jiggle on an iPhone: it used to be still
+    // on at the next visit, where a tap on an app does nothing.
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { controlPanelOpen = false; homeEditing = false; holdMenu = null }
     BackHandler(enabled = controlPanelOpen) { controlPanelOpen = false }
     BackHandler(enabled = sheet == "widgets") { widgetPickerBack() }
     BackHandler(enabled = sheet.isEmpty()) { if (drag.active) {
@@ -525,7 +526,7 @@ internal fun LauncherScreen(
         if (folderTargetApp != null) {
             delay(FOLDER_DWELL_MS)
             folderIntent = folderTargetApp
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            UnoFeedback.play(Cue.TICK, haptic)   // through UnoFeedback, so the Haptics switch turns it off as it does every other
         }
     }
     SideEffect { drag.folderIntentApp = folderIntent }
@@ -537,7 +538,7 @@ internal fun LauncherScreen(
         if (stackCandidate != null) {
             delay(STACK_DWELL_MS)
             stackIntent = stackCandidate
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            UnoFeedback.play(Cue.TICK, haptic)   // through UnoFeedback, so the Haptics switch turns it off as it does every other
         }
     }
     SideEffect { drag.stackIntentSlot = stackIntent }
@@ -846,7 +847,9 @@ internal fun LauncherScreen(
             if (wallpaperAccent != null) androidx.compose.ui.graphics.lerp(base, wallpaperAccent.glass, .6f) else base
         }
         // The wallpaper blurred once, for the big panels that move with a page (see FrostedGlass); rebuilt when the wallpaper or the theme changes.
-        val frostedWallpaper = rememberFrostedWallpaper(homeBackdrop.wallpaper.graphicsLayer, Triple(appearance.dark, LauncherBackgroundCache.revision.intValue, glassEnabled))
+        val frostedWallpaper = rememberFrostedWallpaper(homeBackdrop.wallpaper.graphicsLayer,
+            // As the shared glass picture below: also a new dune scene and a new window size, or frosted tiles kept the old picture.
+            listOf(appearance.dark, LauncherBackgroundCache.revision.intValue, glassEnabled, DuneSceneCache.version.intValue, androidx.compose.ui.platform.LocalWindowInfo.current.containerSize))
         val pageGlass = remember(glassEnabled, homeBackdrop, glassTint, glassSettings, appearance.widgetStyle) {
             if (glassEnabled) PageGlass(homeBackdrop.wallpaper, glassTint, glassSettings, appearance.widgetStyle) else null
         }
@@ -1944,9 +1947,20 @@ internal fun LauncherScreen(
                 HoldMenuItem(Icons.Rounded.GridView, stringResource(R.string.hold_ungroup_folder), "hold-ungroup-folder") { hold.folderId?.let(model::ungroupFolder); close() },
                 HoldMenuItem(Icons.Rounded.RemoveCircleOutline, stringResource(R.string.hold_remove_folder), "hold-remove-folder", red) { hold.folderId?.let(model::removeFolder); close() },
             )
+            // The held thing's corner arc, drawn again over the veil: a widget's frame is what was held; a folder's is its tile, at the top
+            // middle of the cell that was held.
+            val heldSubject = hold.widgetSlot?.let { ResizeSubject.Widget(it) } ?: hold.folderId?.let { ResizeSubject.Folder(it) }
+            val heldResizable = heldSubject != null && resizeLimits(heldSubject) != null
+            val holdDensity = LocalDensity.current
+            val heldArcFrame = if (!heldResizable) null else if (hold.folderId == null) hold.anchor else with(holdDensity) {
+                val icon = geometry.iconSize.dp.toPx(); val top = hold.anchor.top + geometry.iconInset.dp.toPx()
+                Rect(hold.anchor.center.x - icon / 2f, top, hold.anchor.center.x + icon / 2f, top + icon)
+            }
+            val heldArcCorner = if (hold.folderId != null) (geometry.iconSize * .24f).dp else if (largeHeld != null) (geometry.iconSize * .3f).dp else 24.dp
             // The window in the dim has the held widget's own outline: its Material shape if it has one (a rounded square round a cookie left a bright square).
             HoldMenu(hold.anchor, controlGlass, items, hold.widgetSlot?.let { slot -> model.placement(slot)?.let { WidgetShapes.outlineOf(it) } ?: Corner.widget }
-                ?: Corner.icon, onResized = { holdMenu = null; homeEditing = true }, onDismiss = close)
+                ?: Corner.icon, onResized = { holdMenu = null; homeEditing = true },
+                arcFrame = heldArcFrame, arcCorner = heldArcCorner, onDismiss = close)
         }
         appsById[selectedId]?.takeIf { menuAnchor != null && !menuMore }?.let { app ->
             val pinnedNow = state.layout.indexOfShortcut(app.id) != null

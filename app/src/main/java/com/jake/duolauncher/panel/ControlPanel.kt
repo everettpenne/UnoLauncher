@@ -159,10 +159,10 @@ internal fun ControlPanel(
             .then(if (glass != null) Modifier.liquidGlass(glass.backdrop, shape, surface, GlassKind.REGULAR, glass.settings, exportedBackdrop = panelBackdrop)
             else Modifier.background(MaterialTheme.colorScheme.surface, shape))
             .padding(16.dp).testTag("control-panel"),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            verticalArrangement = Arrangement.spacedBy(Space.M.dp)) {
             val rows = PanelLayout.rows(PanelLayout.visible(extras.tileOrder, extras.hiddenTiles))
             rows.forEach { row ->
-                if (row.size == 2) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (row.size == 2) Row(horizontalArrangement = Arrangement.spacedBy(Space.M.dp)) {
                     row.forEach { tile -> PanelTileView(tile, Modifier.weight(if (tile == PanelTile.RINGER) 3f else 1f)) }
                 } else PanelTileView(row.first(), Modifier)
             }
@@ -171,7 +171,7 @@ internal fun ControlPanel(
 }
 
 /** Tiles nest in the panel: its 32 dp corner less the 16 dp they sit in from its edge. */
-private val TileShape: Shape = Corner.inside(32.dp, 16.dp)
+private val TileShape: Shape = Corner.inPanel
 
 /** The corner of a tile that can be on or off, for Appearance › Style. Calm and Balanced: the panel's own tile corner either way. Expressive:
  *  a capsule while off and a tight rounded square while on, as Pixel's quick settings tiles are. */

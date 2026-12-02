@@ -384,6 +384,9 @@ internal object CardEdgeMaps {
 @Composable
 private fun rememberCardEdgeMap(shape: Shape): CardEdgeMap? {
     if (shape is androidx.compose.foundation.shape.CornerBasedShape) return null
+    // An outline on its way from one shape to another is a new shape every frame: a map for each was built and kept for good (megabytes per
+    // change of shape). It is drawn unbent until it lands, as a finished shape is until its map is ready.
+    if (shape is MorphingShape) return null
     // Held per shape: a widget changed from one shape to another must not keep the first one's map (produceState keeps its value across keys).
     val map = remember(shape) { mutableStateOf(CardEdgeMaps.cached(shape)) }
     LaunchedEffect(shape) {

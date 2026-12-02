@@ -132,7 +132,12 @@ private fun WidgetSlotBody(id: Int, slot: Int, controller: WidgetController, mod
     var lastLobed by remember { mutableStateOf(restLobed) }
     var morphPair by remember { mutableStateOf<Pair<com.jake.duolauncher.appearance.LobedShape?, com.jake.duolauncher.appearance.LobedShape?>?>(null) }
     val morph = remember { androidx.compose.animation.core.Animatable(1f) }
-    LaunchedEffect(restLobed) {
+    // A resize that makes the widget square, or stops it being square, turns its shape on or off: that is a change of size, not of shape,
+    // and the outline goes straight to the new one. Morphing there drew the widget as a centred square with plain glass for a second before
+    // it jumped to its new size, each time a corner passed through a square size.
+    var lastSquare by remember { mutableStateOf(square) }
+    LaunchedEffect(restLobed, square) {
+        if (square != lastSquare) { lastSquare = square; lastLobed = restLobed; morphPair = null; return@LaunchedEffect }
         if (restLobed === lastLobed) return@LaunchedEffect
         morphPair = lastLobed to restLobed
         lastLobed = restLobed
@@ -158,9 +163,10 @@ private fun WidgetSlotBody(id: Int, slot: Int, controller: WidgetController, mod
         else if (shaped && style == WidgetStyle.CARD) Modifier.widgetCard(tileShape)
         // Hyper glass in a Material shape: bent, grained and lit along that outline; its plain glass until the wallpaper's picture is ready.
         else if (shaped && style == WidgetStyle.HYPER && glass != null) Modifier.hyperWidget(tileShape, glass.tint) {
-            shapedGlass(glass, tileShape, lobed?.takeIf { it.bends }, surface = GlassFinish.tint(glass.tint.copy(alpha = GlassKind.CLEAR.tintAlpha))) }
+            shapedGlass(glass, tileShape, lobed?.takeIf { it.bends }, surface = GlassFinish.tint(glass.tint.copy(alpha = GlassKind.CLEAR.tintAlpha)), widget = true) }
+        // Glass in a Material shape: finished as the rounded square's glass is (its edge, shadow and wash), which is the reference.
         else if (shaped && glass != null) Modifier.shapedGlass(glass, tileShape, lobed?.takeIf { it.bends },
-            surface = GlassFinish.tint(glass.tint.copy(alpha = GlassKind.CLEAR.tintAlpha)))
+            surface = GlassFinish.tint(glass.tint.copy(alpha = GlassKind.CLEAR.tintAlpha)), widget = true)
         else if (style == WidgetStyle.CARD) Modifier.widgetCard(Corner.widget)
         // Hyper glass, as the feed and the App Library are drawn with Hyper Glass Cards on; the live glass until the wallpaper's picture is ready.
         else if (style == WidgetStyle.HYPER && glass != null) Modifier.hyperWidget(Corner.widget, glass.tint) {
@@ -169,7 +175,8 @@ private fun WidgetSlotBody(id: Int, slot: Int, controller: WidgetController, mod
             glass.tint, kind = GlassKind.CLEAR, settings = glass.settings, fixed = true)
         // No glass (Reduce Transparency): every tile but No tile is the card, never bare.
         else Modifier.widgetCard(tileShape))
-        .clip(tileShape)
+        // A large folder has its own outline (its corner follows the icon size): the widget corner here cut its rim and its glass shadow.
+        .then(if (id == FOLDER_WIDGET && members.isEmpty()) Modifier else Modifier.clip(tileShape))
         .onGloballyPositioned {
             windowTopLeft = it.boundsInWindow().topLeft
             if (members.isNotEmpty()) StackBodyRegistry.bounds[bodyKey] = it.boundsInRoot()
@@ -477,7 +484,7 @@ internal fun UnoWidgetFace(faceId: Int, faceSlot: Int, onAdd: () -> Unit, open: 
             val library = UnoWidgets.byId(faceId)
             if (library != null) library.face(faceSlot, open(faceId))
             else Surface(Modifier.fillMaxSize().clickable(onClick = onAdd), color = Glass.copy(alpha = .18f),
-                shape = Corner.large, border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .25f))) {
+                shape = Corner.widget, border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .25f))) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Rounded.Add, null, tint = Color.White)
                     Text(if (faceId >= 0) "Widget unavailable" else "Add widget", color = Color.White, fontSize = 12.sp)

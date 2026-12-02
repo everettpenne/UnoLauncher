@@ -70,8 +70,9 @@ internal val LocalHomeResize = compositionLocalOf<HomeResizeActions?> { null }
 internal val LocalPreviewFolders = compositionLocalOf<List<FolderEntry>?> { null }
 
 /** An arc's resize, run in whichever pointer scope got the touch: [down] is the press, and the second argument turns that scope's positions
- *  into root coordinates. Returns when the finger lifts or the gesture is cancelled. */
-internal typealias ArcGrab = suspend androidx.compose.ui.input.pointer.AwaitPointerEventScope.(androidx.compose.ui.input.pointer.PointerInputChange, (Offset) -> Offset) -> Unit
+ *  into root coordinates. Returns when the finger lifts or the gesture is cancelled: true if the corner was dragged, false if the finger only
+ *  tapped it (it never left the touch slop), which resizes nothing. */
+internal typealias ArcGrab = suspend androidx.compose.ui.input.pointer.AwaitPointerEventScope.(androidx.compose.ui.input.pointer.PointerInputChange, (Offset) -> Offset) -> Boolean
 
 /** Where the resize arcs are on screen (root coordinates), so the Home drag leaves a touch there to the arc. */
 internal object ResizeArcBounds {
@@ -299,8 +300,14 @@ internal object HomeResizeRules {
  */
 @Composable
 internal fun ResizeArc(subject: ResizeSubject, label: String, frameX: Dp, frameY: Dp, width: Dp, height: Dp, cornerRadius: Dp,
-    startSpanX: Int, startSpanY: Int, column: Int, row: Int, cellWidthPx: Float, rowTopPx: (Int) -> Float, actions: HomeResizeActions) {
-    val touch = 44.dp
+    startSpanX: Int, startSpanY: Int, column: Int, row: Int, cellWidthPx: Float, rowTopPx: (Int) -> Float, actions: HomeResizeActions,
+    /** A tap on the arc that drags nothing goes to the thing under it (a small folder opens): the arc's touch area lies over its corner. */
+    onTap: (() -> Unit)? = null) {
+    val touch = ResizeArcBox
+    // The touch area sits mostly outside the corner: centred on the arc it reached almost to the middle of a one-cell folder, and took the
+    // taps meant to open it.
+    val outward = 12.dp
+    val tap = rememberUpdatedState(onTap)
     val active = actions.live?.subject == subject
     val lift by animateFloatAsState(if (active) 1f else 0f, spring(.7f, Spring.StiffnessMedium), label = "resize arc")
     val origin = remember { floatArrayOf(0f, 0f) }
@@ -315,19 +322,23 @@ internal fun ResizeArc(subject: ResizeSubject, label: String, frameX: Dp, frameY
         val start = toRoot(down.position)
         var last = sx to sy
         var ended = false
+        var dragged = false
         ResizeStretch.pull = ResizePull(subject.key, sx, sy, Offset.Zero)
         while (!ended) {
             val event = awaitPointerEvent(PointerEventPass.Initial)
             val change = event.changes.firstOrNull { it.id == down.id } ?: break
-            if (!change.pressed) { ResizeStretch.pull = null; act.value.end(true); ended = true; break }
+            if (!change.pressed) { change.consume(); ResizeStretch.pull = null; act.value.end(dragged); ended = true; break }
             if (change.positionChange() != Offset.Zero) change.consume()
             val now = toRoot(change.position)
+            if (!dragged && (now - start).getDistance() > viewConfiguration.touchSlop) dragged = true
+            if (!dragged) continue
             ResizeStretch.pull = ResizePull(subject.key, sx, sy, now - start)
             val w = HomeResizeRules.spanAcross(sx, c, now.x - start.x, pitch.value)
             val h = HomeResizeRules.spanDown(sy, r, now.y - start.y, rows.value)
             if (w to h != last) { last = w to h; act.value.drag(subject, w, h) }
         }
         if (!ended) { ResizeStretch.pull = null; act.value.end(false) }
+        dragged
     } }
     // A screen reader resizes a step at a time, in place of the drag.
     val wider = androidx.compose.ui.res.stringResource(R.string.resize_wider); val narrower = androidx.compose.ui.res.stringResource(R.string.resize_narrower)
@@ -339,8 +350,10 @@ internal fun ResizeArc(subject: ResizeSubject, label: String, frameX: Dp, frameY
         act.value.drag(subject, w, h); act.value.end(true); return true
     }
     androidx.compose.runtime.DisposableEffect(subject.key) { onDispose { ResizeArcBounds.set(subject.key, null) } }
+    val arcAt = resizeArcOrigin(frameX + width, frameY + height, cornerRadius)
+    val arcX = arcAt.x; val arcY = arcAt.y
     Box(Modifier
-        .offset(x = frameX + width - touch / 2 - cornerRadius * .29f, y = frameY + height - touch / 2 - cornerRadius * .29f)
+        .offset(x = arcX + outward, y = arcY + outward)
         .size(touch)
         .onGloballyPositioned { val p = it.positionInRoot(); origin[0] = p.x; origin[1] = p.y
             ResizeArcBounds.set(subject.key, androidx.compose.ui.geometry.Rect(p, Size(it.size.width.toFloat(), it.size.height.toFloat())), grab) }
@@ -354,21 +367,32 @@ internal fun ResizeArc(subject: ResizeSubject, label: String, frameX: Dp, frameY
         .pointerInput(subject) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
-                grab(down) { Offset(origin[0] + it.x, origin[1] + it.y) }
+                if (!grab(down) { Offset(origin[0] + it.x, origin[1] + it.y) }) tap.value?.invoke()
             }
-        }) {
-        Canvas(Modifier.size(touch).graphicsLayer { val s = 1f + .18f * lift; scaleX = s; scaleY = s }) {
-            // A quarter of a circle following the corner: from the right edge round to the bottom edge, just outside the frame.
-            // The corner's own circle is centred .71 of its radius up and left of the arc's middle (the corner's 45° point); the arc is drawn
-            // round the same centre a little wider, so it hugs the corner from outside.
-            val corner = cornerRadius.toPx().coerceIn(12.dp.toPx(), 30.dp.toPx())
-            val r = corner + 5.dp.toPx()
-            val centre = Offset(size.width / 2 - corner * .71f, size.height / 2 - corner * .71f)
-            // White, with a thin dark edge under it on the same path, so it reads on any wallpaper: a translucent white went grey on a pale one.
-            drawArc(Color.Black.copy(alpha = .35f), 5f, 80f, false, Offset(centre.x - r, centre.y - r), Size(r * 2, r * 2),
-                style = Stroke(6.dp.toPx(), cap = StrokeCap.Round))
-            drawArc(Color.White, 5f, 80f, false, Offset(centre.x - r, centre.y - r), Size(r * 2, r * 2),
-                style = Stroke(4.dp.toPx(), cap = StrokeCap.Round))
-        }
+        })
+    Box(Modifier.offset(x = arcX, y = arcY).size(touch)) {
+        Canvas(Modifier.size(touch).graphicsLayer { val s = 1f + .18f * lift; scaleX = s; scaleY = s }) { drawResizeArc(cornerRadius) }
     }
+}
+
+/** The side of the square a resize arc is drawn in (and of its touch area): the arc's middle is at the square's centre. */
+internal val ResizeArcBox = 44.dp
+
+/** Where the square of a resize arc goes for a frame whose bottom-right corner is at ([right], [bottom]) with [cornerRadius]: its top left. */
+internal fun resizeArcOrigin(right: Dp, bottom: Dp, cornerRadius: Dp) =
+    androidx.compose.ui.unit.DpOffset(right - ResizeArcBox / 2 - cornerRadius * .29f, bottom - ResizeArcBox / 2 - cornerRadius * .29f)
+
+/** The resize arc itself, in a [ResizeArcBox] square: Home draws it at a thing's corner, and the hold menu draws it again over its veil. */
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawResizeArc(cornerRadius: Dp) {
+    // A quarter of a circle following the corner: from the right edge round to the bottom edge, just outside the frame.
+    // The corner's own circle is centred .71 of its radius up and left of the arc's middle (the corner's 45° point); the arc is drawn
+    // round the same centre a little wider, so it hugs the corner from outside.
+    val corner = cornerRadius.toPx().coerceIn(12.dp.toPx(), 30.dp.toPx())
+    val r = corner + 5.dp.toPx()
+    val centre = Offset(size.width / 2 - corner * .71f, size.height / 2 - corner * .71f)
+    // White, with a thin dark edge under it on the same path, so it reads on any wallpaper: a translucent white went grey on a pale one.
+    drawArc(Color.Black.copy(alpha = .35f), 5f, 80f, false, Offset(centre.x - r, centre.y - r), Size(r * 2, r * 2),
+        style = Stroke(6.dp.toPx(), cap = StrokeCap.Round))
+    drawArc(Color.White, 5f, 80f, false, Offset(centre.x - r, centre.y - r), Size(r * 2, r * 2),
+        style = Stroke(4.dp.toPx(), cap = StrokeCap.Round))
 }

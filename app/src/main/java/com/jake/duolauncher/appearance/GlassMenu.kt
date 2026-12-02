@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -91,6 +92,9 @@ internal fun GlassDropdownMenu(
             }
             .widthIn(min = 200.dp, max = 300.dp).width(IntrinsicSize.Max)
             .liquidGlass(shifted, shape, tint, GlassKind.REGULAR, glass.settings, hyper = true)
+            // The rows inside are clipped to the panel's corner: a pressed first or last row's highlight is a plain rectangle, and it
+            // showed past the rounded corner.
+            .clip(shape)
             .padding(vertical = 8.dp)) {
             CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, content = { content() })
         }

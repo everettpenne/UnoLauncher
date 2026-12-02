@@ -475,7 +475,7 @@ internal fun SharedHomeGrid(
         val shownFolders = LocalPreviewFolders.current ?: folders
         // Each resizable thing on this page, for the corner arcs drawn over everything else below.
         class ArcFrame(val subject: ResizeSubject, val label: String, val x: Dp, val y: Dp, val w: Dp, val h: Dp, val corner: Dp,
-            val spanX: Int, val spanY: Int, val column: Int, val row: Int)
+            val spanX: Int, val spanY: Int, val column: Int, val row: Int, val onTap: (() -> Unit)? = null)
         val arcs = mutableListOf<ArcFrame>()
         // Whether a thing's corner arc is showing (the same test that draws the arcs, below): its own name is hidden meanwhile, its place kept,
         // since the arc sits over where the name is.
@@ -502,7 +502,7 @@ internal fun SharedHomeGrid(
                         .homeWiggle(editing && !drag.active && live?.shownFolderId != folder.id, folder.id.hashCode())
                         .testTag("home-folder-${folder.id}"), onClick = { onFolder(folder.id) })
                 arcs += ArcFrame(subject, folder.title, with(density) { place.x.toDp() } + (cellWidth - iconSize.dp) / 2, with(density) { place.y.toDp() },
-                    iconSize.dp, iconSize.dp, (iconSize * .24f).dp, 1, 1, localIndex % GRID_COLUMNS, row)
+                    iconSize.dp, iconSize.dp, (iconSize * .24f).dp, 1, 1, localIndex % GRID_COLUMNS, row, onTap = { onFolder(folder.id) })
             }
         }
         pageWidgets.forEach { placement ->
@@ -585,7 +585,7 @@ internal fun SharedHomeGrid(
         if (resize != null) arcs.forEach { arc ->
             key(arc.subject.key) {
                 if (arcShown(arc.subject)) ResizeArc(arc.subject, arc.label, arc.x, arc.y, arc.w, arc.h, arc.corner, arc.spanX, arc.spanY,
-                    arc.column, arc.row, cellWidthPx, { with(density) { rowTop(it).dp.toPx() } }, resize)
+                    arc.column, arc.row, cellWidthPx, { with(density) { rowTop(it).dp.toPx() } }, resize, arc.onTap)
             }
         }
     }
@@ -660,7 +660,7 @@ internal fun DockAppColumn(
                 // Each icon is recorded on its own so a press lens can magnify it (one layer backdrop holds one layer).
                 val iconBackdrop = rememberLayerBackdrop()
                 val lensBackdrop = if (glass != null) rememberCombinedBackdrop(glass.backdrop, iconBackdrop) else null
-                val animatedOffset by animateIntOffsetAsState(slotOffset(renderIndex), label = "dock insertion $id")
+                val animatedOffset by animateIntOffsetAsState(slotOffset(renderIndex), HomeMotion.offset, label = "dock insertion $id")   // Home's own spring: the dock made room faster and stiffer than the cells beside it
                 val visible = previewIndex >= 0 && renderIndex != hiddenIndex
                 val opacity by animateFloatAsState(
                     if (!visible) 0f else if (dimDragged && id == draggedId) .28f else 1f,

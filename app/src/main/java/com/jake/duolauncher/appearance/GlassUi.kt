@@ -178,7 +178,11 @@ private fun Modifier.glassControlSurface(glass: PageGlass, press: GlassPressStat
  * [surface], a plain wash. For a badge or a small widget: it is redrawn while what is behind it moves, so not for a long list of them.
  */
 @Composable
-internal fun Modifier.shapedGlass(glass: PageGlass, shape: Shape, lobed: LobedShape? = null, tint: Color? = null, surface: Color? = null): Modifier {
+internal fun Modifier.shapedGlass(glass: PageGlass, shape: Shape, lobed: LobedShape? = null, tint: Color? = null, surface: Color? = null,
+    /** A Home widget's tile: finished as the rounded-square widget's glass is (liquidGlass, CLEAR), which is the reference every other outline
+     *  follows. That one has the Clear finish's edge, the glass shadow, and its wash and sheen laid twice (the slot's glass and the card's). A
+     *  shaped tile had the thin rim, no shadow and one coat, so a cookie beside a square looked like a different material. */
+    widget: Boolean = false): Modifier {
     val tone = rememberGlassTone()
     return drawBackdrop(
         backdrop = glass.backdrop,
@@ -193,12 +197,14 @@ internal fun Modifier.shapedGlass(glass: PageGlass, shape: Shape, lobed: LobedSh
                     lobed.centerX, lobed.centerY, lobed.outer, depthEffect = true)
             }
         },
-        highlight = { GlassRim.Light },
-        shadow = { null },
+        highlight = { if (widget && GlassFinish.clear) GlassFinish.Edge else GlassRim.Light },
+        shadow = { if (widget) GlassDepth.shadow() else null },
         onDrawSurface = {
             if (tint != null) { drawRect(tint, blendMode = BlendMode.Hue); drawRect(tint.copy(alpha = .75f)) }
-            if (surface != null) drawRect(surface)
-            if (GlassFinish.clear) drawRect(GlassFinish.Sheen)
+            repeat(if (widget) 2 else 1) {
+                if (surface != null) drawRect(surface)
+                if (GlassFinish.clear) drawRect(GlassFinish.Sheen)
+            }
         }
     )
 }
@@ -269,7 +275,7 @@ internal fun GlassSwitchRow(label: String, checked: Boolean, onChecked: (Boolean
 internal fun GlassRow(title: String, onClick: () -> Unit, modifier: Modifier = Modifier, subtitle: String? = null,
     leading: (@Composable () -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
     // Concentric with the glass dialog it sits in (32 dp, 16 dp in).
-    Row(modifier.fillMaxWidth().heightIn(min = 52.dp).clip(Corner.inside(32.dp, 16.dp)).clickable(role = Role.Button, onClick = onClick)
+    Row(modifier.fillMaxWidth().heightIn(min = 52.dp).clip(Corner.inPanel).clickable(role = Role.Button, onClick = onClick)
         .padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (leading != null) { leading(); Spacer(Modifier.width(8.dp)) }
         Column(Modifier.weight(1f)) {
@@ -286,10 +292,10 @@ internal fun GlassHeading(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier, color = GlassInkOnPanel.copy(alpha = .72f), style = UnoType.caption1.copy(fontWeight = FontWeight.SemiBold, letterSpacing = .6.sp))
 }
 
-/** A hairline between sections. */
+/** A hairline between sections: half a dp, as the settings and menu hairlines are. */
 @Composable
 internal fun GlassDivider(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(1.dp).background(GlassInkOnPanel.copy(alpha = .12f)))
+    Box(modifier.fillMaxWidth().height(0.5.dp).background(GlassInkOnPanel.copy(alpha = .12f)))
 }
 
 /** A small explanatory line under a control. */
@@ -360,7 +366,10 @@ internal val ChipMinWidth = 64.dp
 /** One choice among several. The selected one is a lit glass capsule in the wallpaper accent; the others are flat and quiet,
  *  and every one swells and glows under the finger. (A lens on every chip would be costly where a row has many.) */
 @Composable
-internal fun GlassChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+internal fun GlassChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
+    // A segmented row's chips share its width, so they pass a smaller inset: at 16 dp a side, a fourth of a narrow row left too
+    // little room and "Frosted" was cut to "Froste".
+    horizontalPadding: androidx.compose.ui.unit.Dp = 16.dp) {
     val (accent, accentInk) = accentPair()
     val ink = GlassInkOnPanel
     val shape = Corner.pill
@@ -378,7 +387,7 @@ internal fun GlassChip(selected: Boolean, onClick: () -> Unit, label: @Composabl
     // caller's width (a weight in a segmented row) still sizes the capsule.
     Box(modifier.heightIn(min = 48.dp)
         .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, interactionSource = null, indication = null, onClick = onClick)
-        .padding(vertical = (48.dp - ChipHeight) / 2).widthIn(min = ChipMinWidth).then(look).padding(horizontal = 16.dp),
+        .padding(vertical = (48.dp - ChipHeight) / 2).widthIn(min = ChipMinWidth).then(look).padding(horizontal = horizontalPadding),
         contentAlignment = Alignment.Center) {
         CompositionLocalProvider(LocalContentColor provides (if (selected) accentInk else ink)) {
             androidx.compose.material3.ProvideTextStyle(UnoType.footnote.copy(

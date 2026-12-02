@@ -278,8 +278,8 @@ private fun SeekBar(now: MediaView, playing: Boolean, tick: Long, tint: Color, s
     var width by remember { mutableIntStateOf(1) }
     val seek = { target: Float -> runCatching { now.controller?.transportControls?.seekTo(MediaWidget.seekTarget(target, duration)) }; Unit }
     Row(Modifier.fillMaxWidth().height(height), verticalAlignment = Alignment.CenterVertically) {
-        if (showTimes) Text(MediaWidget.timeLabel((duration * fraction).toLong()), color = tint.copy(alpha = .8f), fontSize = 10.sp,
-            modifier = Modifier.padding(end = 8.dp))
+        if (showTimes) Text(MediaWidget.timeLabel((duration * fraction).toLong()), color = tint.copy(alpha = .8f), fontSize = 11.sp, maxLines = 1,
+            modifier = Modifier.padding(end = 7.dp))
         Box(Modifier.weight(1f).fillMaxHeight().onSizeChanged { width = it.width }
             .pointerInput(duration, now.controller) { detectTapGestures { seek(it.x / width.coerceAtLeast(1)) } }
             .semantics {
@@ -294,8 +294,8 @@ private fun SeekBar(now: MediaView, playing: Boolean, tick: Long, tint: Color, s
                 Box(Modifier.size(9.dp).clip(CircleShape).background(tint))
             }
         }
-        if (showTimes) Text(MediaWidget.remainingLabel((duration * (1f - fraction)).toLong()), color = tint.copy(alpha = .8f), fontSize = 10.sp,
-            modifier = Modifier.padding(start = 8.dp))
+        if (showTimes) Text(MediaWidget.remainingLabel((duration * (1f - fraction)).toLong()), color = tint.copy(alpha = .8f), fontSize = 11.sp, maxLines = 1,
+            modifier = Modifier.padding(start = 7.dp))
     }
 }
 

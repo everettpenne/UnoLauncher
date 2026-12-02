@@ -226,7 +226,7 @@ private fun FolderPanelBody(
 ) {
     // A folder is a square at every size, as on iOS: the panel's height is its width (three rows of three), the apps centred in it, so a folder of two
     // apps is not a thin strip.
-    Column(Modifier.fillMaxSize().padding(horizontal = 14.dp).padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+    Column(Modifier.fillMaxSize().padding(Space.L.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         val pages = FolderPages.pageCount(folder.appIds.size)
         val pager = rememberPagerState { pages }
         HorizontalPager(pager, Modifier.fillMaxWidth().testTag("folder-pages"), beyondViewportPageCount = 1) { index ->

@@ -636,7 +636,7 @@ private fun HelpSection(icon: ImageVector, title: String, detail: String) {
                     Text(if (placement.page == -1) "Wide-screen page" else "${placement.spanX} × ${placement.spanY} · Row ${placement.row + 1}",
                         style = UnoType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
-                Text(stringResource(com.jake.duolauncher.R.string.replace), Modifier.clip(Corner.small).clickable { onWidget(placement.slot) }.padding(8.dp),
+                Text(stringResource(com.jake.duolauncher.R.string.replace), Modifier.heightIn(min = 44.dp).clip(Corner.small).clickable { onWidget(placement.slot) }.padding(8.dp).wrapContentHeight(),
                     color = SettingsAccentText)
                 IconButton(onClick = { onRemoveWidget(placement.slot) }, modifier = Modifier.semantics { contentDescription = if (placement.page == -1) "Remove widget from Wide-screen page" else "Remove widget" }) {
                     Icon(Icons.Rounded.RemoveCircle, null, tint = Color(0xFFFF3B30)) }

@@ -125,7 +125,7 @@ internal fun AppContextMenu(
             }
             .then(if (glass != null) Modifier.liquidGlass(glass.backdrop, Corner.large, tint, GlassKind.REGULAR, glass.settings, hyper = true)
                 else Modifier.background(MaterialTheme.colorScheme.surface.copy(alpha = .97f), Corner.large))
-            .padding(vertical = 6.dp)
+            .padding(vertical = com.jake.duolauncher.appearance.Space.S.dp)
         Column(panel.testTag("app-context-panel")) {
             CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
                 if (!confirming) MainItems(app, actions, onDismiss) { confirming = true }
@@ -204,7 +204,10 @@ internal class HoldMenuItem(val icon: androidx.compose.ui.graphics.vector.ImageV
  */
 @Composable
 internal fun HoldMenu(anchor: Rect, glass: PageGlass?, items: List<HoldMenuItem>, spotlightShape: androidx.compose.ui.graphics.Shape = Corner.large,
-    onResized: (() -> Unit)? = null, onDismiss: () -> Unit) {
+    onResized: (() -> Unit)? = null,
+    /** The held thing's resize arc, when it has one: its frame (root px) and corner. Home draws the arc under the veil, which blurs it, so
+     *  the menu draws it again on top, where the finger finds it. */
+    arcFrame: Rect? = null, arcCorner: androidx.compose.ui.unit.Dp = 24.dp, onDismiss: () -> Unit) {
     val density = LocalDensity.current
     var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     val appear = remember { Animatable(0f, .001f) }
@@ -219,9 +222,16 @@ internal fun HoldMenu(anchor: Rect, glass: PageGlass?, items: List<HoldMenuItem>
     val dismiss = rememberUpdatedState(onDismiss)
     Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }.testTag("hold-menu")) {
         // The dim has a window over the held thing, so it stays sharp and bright, as the held thing does on iOS.
+        // The same veil as an app's menu (see AppContextMenu): Home blurred and dimmed, not a grey sheet, so holding an app, a widget or a
+        // folder steps the rest of Home back the same way. It goes while the corner is dragged, so the resize is seen sharp.
         Box(Modifier.wholeWindow(origin).graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+            .then(if (glass != null && !resizing) Modifier.drawBackdrop(
+                backdrop = glass.backdrop, shape = { androidx.compose.ui.graphics.RectangleShape },
+                effects = { blur(9.dp.toPx() * appear.value) }, highlight = { null }, shadow = { null },
+                onDrawSurface = { }, renderScale = com.jake.duolauncher.appearance.GlassKind.REGULAR.renderScale) else Modifier)
             .drawWithContent {
-                drawRect(Color.Black.copy(alpha = if (resizing) 0f else .30f * appear.value))
+                drawContent()
+                drawRect(Color.Black.copy(alpha = if (resizing) 0f else (if (glass != null) .22f else .30f) * appear.value))
                 // The window has the held thing's own outline.
                 translate(anchor.left, anchor.top) {
                     drawOutline(spotlightShape.createOutline(anchor.size, layoutDirection, this), Color.Black,
@@ -236,8 +246,9 @@ internal fun HoldMenu(anchor: Rect, glass: PageGlass?, items: List<HoldMenuItem>
                     val grab = if (resized.value != null) ResizeArcBounds.grab(root) else null
                     if (grab != null) {
                         down.consume(); resizing = true
-                        grab(down) { androidx.compose.ui.geometry.Offset(scrimOrigin[0] + it.x, scrimOrigin[1] + it.y) }
-                        resized.value?.invoke()
+                        // A tap on the arc that drags nothing closes the menu, as a tap on the dim does.
+                        if (grab(down) { androidx.compose.ui.geometry.Offset(scrimOrigin[0] + it.x, scrimOrigin[1] + it.y) }) resized.value?.invoke()
+                        else { resizing = false; dismiss.value() }
                     } else {
                         // A touch on the dim only ever closes the menu: nothing under it is pressed or picked up.
                         down.consume()
@@ -245,6 +256,12 @@ internal fun HoldMenu(anchor: Rect, glass: PageGlass?, items: List<HoldMenuItem>
                     }
                 }
             }.testTag("hold-menu-scrim"))
+        if (arcFrame != null && !resizing) {
+            val at = with(density) { resizeArcOrigin(arcFrame.right.toDp(), arcFrame.bottom.toDp(), arcCorner) }
+            androidx.compose.foundation.Canvas(Modifier
+                .offset { IntOffset((at.x.toPx() - origin.x).roundToInt(), (at.y.toPx() - origin.y).roundToInt()) }
+                .size(ResizeArcBox).graphicsLayer { alpha = appear.value.coerceIn(0f, 1f) }) { drawResizeArc(arcCorner) }
+        }
         val panelWidthPx = with(density) { 250.dp.toPx() }   // one menu width, shared with the app menu above
         val screen = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
         val gap = with(density) { 10.dp.toPx() }
@@ -266,7 +283,7 @@ internal fun HoldMenu(anchor: Rect, glass: PageGlass?, items: List<HoldMenuItem>
             }
             .then(if (glass != null) Modifier.liquidGlass(glass.backdrop, Corner.large, tint, GlassKind.REGULAR, glass.settings, hyper = true)
                 else Modifier.background(MaterialTheme.colorScheme.surface.copy(alpha = .97f), Corner.large))
-            .padding(vertical = 6.dp)
+            .padding(vertical = com.jake.duolauncher.appearance.Space.S.dp)
         Column(panel.testTag("hold-menu-panel")) {
             CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
                 items.forEachIndexed { i, item ->

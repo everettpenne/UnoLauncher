@@ -452,8 +452,8 @@ private fun IslandLinksSetting(actions: ExtrasActions, apps: List<AppEntry>) {
     SettingsGroup(header = "Apps", footer = "Every app can use the island until you uncheck it. The time is how long its notification cards stay; tap it to change.") {
         appChecklist(open, apps, emptySet(), "island-link", count = apps.count { IslandLinks.allowed(it.packageName, s.islandMuted) },
             isOn = { IslandLinks.allowed(it.packageName, s.islandMuted) },
-            trailing = { app -> Text(PeekTimeouts.label(timeouts, app.packageName), Modifier.clip(Corner.small)
-                .clickable { actions.store.cyclePeekTimeout(app.packageName) }.padding(8.dp).testTag("island-timeout-${app.id}"), color = SettingsAccentText) }) {
+            trailing = { app -> Text(PeekTimeouts.label(timeouts, app.packageName), Modifier.heightIn(min = 44.dp).clip(Corner.small)
+                .clickable { actions.store.cyclePeekTimeout(app.packageName) }.padding(8.dp).wrapContentHeight().testTag("island-timeout-${app.id}"), color = SettingsAccentText) }) {
             actions.store.toggleIslandLink(it.packageName)
         }
     }
@@ -609,9 +609,9 @@ private fun TextReplacement() {
                         placeholder = { Text(stringResource(R.string.kb_shortcut)) })
                     val key = com.jake.duolauncher.keyboard.TextShortcuts.clean(shortcut)
                     val ready = key.isNotEmpty() && phrase.isNotBlank()
-                    Text(stringResource(R.string.kb_add), Modifier.clip(Corner.small).clickable(enabled = ready) {
+                    Text(stringResource(R.string.kb_add), Modifier.heightIn(min = 44.dp).clip(Corner.small).clickable(enabled = ready) {
                         save(LinkedHashMap(shortcuts).also { it[key] = phrase.trim() }); shortcut = ""; phrase = ""
-                    }.padding(Space.S.dp).testTag("kb-shortcut-add"), color = if (ready) SettingsAccentText else muted)
+                    }.padding(Space.S.dp).wrapContentHeight().testTag("kb-shortcut-add"), color = if (ready) SettingsAccentText else muted)
                 }
             }
         }
@@ -654,10 +654,10 @@ private fun PersonalWords(store: ExtrasStore, learning: Boolean) {
                 Row(Modifier.fillMaxWidth().padding(vertical = Space.S.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S.dp)) {
                     GlassField(draft, { draft = it }, Modifier.weight(1f).testTag("kb-add-word"), minLines = 1, maxLines = 1,
                         placeholder = { Text(stringResource(R.string.kb_add_word)) })
-                    Text(stringResource(R.string.kb_add), Modifier.clip(Corner.small).clickable {
+                    Text(stringResource(R.string.kb_add), Modifier.heightIn(min = 44.dp).clip(Corner.small).clickable {
                         com.jake.duolauncher.keyboard.PersonalStore.model.add(draft, (System.currentTimeMillis() / 86_400_000L).toInt())
                         com.jake.duolauncher.keyboard.PersonalStore.saveSoon(); draft = ""; version++
-                    }.padding(Space.S.dp).testTag("kb-add-word-button"), color = SettingsAccentText)
+                    }.padding(Space.S.dp).wrapContentHeight().testTag("kb-add-word-button"), color = SettingsAccentText)
                 }
             }
         }
@@ -669,8 +669,8 @@ private fun PersonalWords(store: ExtrasStore, learning: Boolean) {
                     Text(stringResource(R.string.kb_habits))
                     Text(summary, style = UnoType.footnote, color = muted)
                 }
-                if (!habits.isEmpty()) Text(stringResource(R.string.kb_habits_reset), Modifier.clip(Corner.small).clickable { habits.clear(); com.jake.duolauncher.keyboard.PersonalStore.saveSoon(); version++ }
-                    .padding(Space.S.dp).testTag("kb-habits-reset"), color = SettingsAccentText)
+                if (!habits.isEmpty()) Text(stringResource(R.string.kb_habits_reset), Modifier.heightIn(min = 44.dp).clip(Corner.small).clickable { habits.clear(); com.jake.duolauncher.keyboard.PersonalStore.saveSoon(); version++ }
+                    .padding(Space.S.dp).wrapContentHeight().testTag("kb-habits-reset"), color = SettingsAccentText)
             }
         }
         row { ActionRow("Forget Everything Learned", "kb-forget-everything", destructive = true) {

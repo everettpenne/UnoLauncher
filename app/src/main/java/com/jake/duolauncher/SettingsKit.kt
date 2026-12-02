@@ -97,9 +97,8 @@ internal object AccentText {
     fun luminance(c: Color): Float = .2126f * channel(c.red) + .7152f * channel(c.green) + .0722f * channel(c.blue)
     fun contrast(a: Color, b: Color): Float { val x = luminance(a); val y = luminance(b); return (maxOf(x, y) + .05f) / (minOf(x, y) + .05f) }
 
-    /** [colour], moved toward black (light theme) or white (dark theme) only as far as it takes to read on the plate. */
-    fun readable(colour: Color, dark: Boolean): Color {
-        val plate = if (dark) DARK_PLATE else LIGHT_PLATE
+    /** [colour], moved toward black (light theme) or white (dark theme) only as far as it takes to read on [plate]. */
+    fun readable(colour: Color, dark: Boolean, plate: Color = if (dark) DARK_PLATE else LIGHT_PLATE): Color {
         val toward = if (dark) Color.White else Color.Black
         var c = colour.copy(alpha = 1f)
         var step = 0
@@ -109,7 +108,12 @@ internal object AccentText {
 }
 
 /** [SettingsAccent] for words and small marks: readable on the settings plate in either theme (see [AccentText]). */
-internal val SettingsAccentText: Color @Composable get() = AccentText.readable(SettingsAccent, DuoAppearanceRuntime.dark)
+internal val SettingsAccentText: Color @Composable get() = AccentText.readable(SettingsAccent, DuoAppearanceRuntime.dark, SettingsContrastPlate)
+
+/** The plate settings words are checked against: the real one where it is opaque (the card look's dark plate is 2E2F34, lighter than
+ *  [AccentText.DARK_PLATE]); a translucent glass plate's colour depends on what shows through it, so there the fixed plates stand in. */
+internal val SettingsContrastPlate: Color @Composable get() = SettingsPlate.takeIf { it.alpha >= 1f }
+    ?: if (DuoAppearanceRuntime.dark) AccentText.DARK_PLATE else AccentText.LIGHT_PLATE
 
 /** The plate behind a group of settings rows: a calm, mostly opaque card, so rows read the same whatever wallpaper shows through the sheet. */
 internal val SettingsPlate: Color @Composable get() =
@@ -162,7 +166,7 @@ internal fun NavRow(title: String, tag: String, value: String? = null, icon: Ima
 /** A button as a row, iOS's way: the action's name in the accent (or in red, for one that removes something). */
 @Composable
 internal fun ActionRow(title: String, tag: String, enabled: Boolean = true, destructive: Boolean = false, onClick: () -> Unit) {
-    val colour = if (destructive) AccentText.readable(Color(0xFFFF3B30), DuoAppearanceRuntime.dark) else SettingsAccentText
+    val colour = if (destructive) AccentText.readable(Color(0xFFFF3B30), DuoAppearanceRuntime.dark, SettingsContrastPlate) else SettingsAccentText
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick).testTag(tag),
         verticalAlignment = Alignment.CenterVertically) {
         Text(title, color = colour.copy(alpha = if (enabled) 1f else .4f), maxLines = 1)
@@ -184,7 +188,11 @@ internal fun ValueRow(title: String, value: String, tag: String? = null) {
 internal fun <T> SegmentRow(options: List<T>, selected: T, label: (T) -> String, tag: (T) -> String, onSelect: (T) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = Space.S.dp), horizontalArrangement = Arrangement.spacedBy(Space.S.dp)) {
         options.forEach { option ->
-            GlassChip(option == selected, { onSelect(option) }, { Text(label(option), maxLines = 1) }, Modifier.weight(1f).testTag(tag(option)))
+            // Each chip gets an equal share of the row, so it keeps only an 8 dp inset, and a label that still does not fit ends in an
+            // ellipsis on one line rather than being cut mid-word.
+            GlassChip(option == selected, { onSelect(option) },
+                { Text(label(option), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                Modifier.weight(1f).testTag(tag(option)), horizontalPadding = Space.S.dp)
         }
     }
 }

@@ -58,7 +58,7 @@ internal fun ChecklistFace(slot: Int, onOptions: () -> Unit) {
                     }
                 }
                 if (items.size > Checklist.SHOWN) {
-                    Text("+${items.size - Checklist.SHOWN} more", color = ink.soft(), fontSize = 10.sp, maxLines = 1)
+                    Text("+${items.size - Checklist.SHOWN} more", color = ink.soft(), fontSize = 11.sp, maxLines = 1)
                 }
             }
         }

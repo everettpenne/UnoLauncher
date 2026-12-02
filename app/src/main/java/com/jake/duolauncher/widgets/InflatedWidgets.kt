@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
@@ -588,9 +589,12 @@ internal fun InflatedClockFace(slot: Int, palette: InflatedPalette, onOptions: (
                     drawCircle(Color.Black.copy(alpha = .5f), 4.5.dp.toPx(), c)
                     drawCircle(Color.White, 3.2.dp.toPx(), c)
                 }
-                Text(now.format(DateTimeFormatter.ofPattern("EEEE")).uppercase(), color = LocalGlassInk.current.soft(.92f), maxLines = 1,
-                    style = TextStyle(fontSize = (side.value * .045f).coerceIn(6f, 10f).sp, fontWeight = FontWeight.SemiBold, letterSpacing = .12.sp),
-                    modifier = Modifier.align(Alignment.TopStart).offset(side * .70f, side * .80f))
+                // At 11 sp the full weekday no longer fits right of the six on a small dial, so it is shortened there ("WED") and capped
+                // to the room left of the card's edge.
+                Text(now.format(DateTimeFormatter.ofPattern(if (side >= 260.dp) "EEEE" else "EEE")).uppercase(), color = LocalGlassInk.current.soft(.92f), maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    style = TextStyle(fontSize = (side.value * .045f).coerceIn(11f, 12f).sp, fontWeight = FontWeight.SemiBold, letterSpacing = .12.sp),
+                    modifier = Modifier.align(Alignment.TopStart).offset(side * .70f, side * .80f).widthIn(max = side * .27f))
             }
         }
     }

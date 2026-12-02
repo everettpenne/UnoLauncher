@@ -54,8 +54,8 @@ internal fun WorldClockFace(slot: Int, onOptions: () -> Unit) {
                     Text(row.label, color = ink.primary.copy(alpha = .85f), style = UnoType.caption1, maxLines = 1, softWrap = false,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     // "+1" or "-1": the place is a day ahead of, or behind, this phone (the full words took the room the name needs).
-                    row.dayNote?.let { Text(if (it == "Tomorrow") "+1" else "\u22121", color = ink.soft(.75f), fontSize = 10.sp, maxLines = 1,
-                        modifier = Modifier.padding(end = 5.dp).semantics { contentDescription = it }) }
+                    row.dayNote?.let { Text(if (it == "Tomorrow") "+1" else "\u22121", color = ink.soft(.75f), fontSize = 11.sp, maxLines = 1,
+                        modifier = Modifier.padding(end = 4.dp).semantics { contentDescription = it }) }
                     Text(row.time, color = ink.primary, style = UnoType.subheadline.copy(fontWeight = FontWeight.Medium), maxLines = 1)
                 }
             }

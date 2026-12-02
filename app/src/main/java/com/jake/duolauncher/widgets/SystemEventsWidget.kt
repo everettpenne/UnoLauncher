@@ -75,9 +75,9 @@ internal fun ConsoleFace(slot: Int, onOptions: () -> Unit) {
                 reverseLayout = true, contentPadding = PaddingValues(top = 2.dp, bottom = 4.dp)) {
                 itemsIndexed(events.asReversed()) { index, event ->
                     Row(Modifier.fillMaxWidth().testTag("console-line-$index"), verticalAlignment = Alignment.CenterVertically) {
-                        Text(ConsoleTime.format(event.atMs, is24, zone), color = accent, fontSize = 10.sp,
+                        Text(ConsoleTime.format(event.atMs, is24, zone), color = accent, fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace, maxLines = 1)
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(5.dp))
                         Text(event.text, color = ink.primary, style = UnoType.caption2.copy(fontFamily = FontFamily.Monospace),
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }

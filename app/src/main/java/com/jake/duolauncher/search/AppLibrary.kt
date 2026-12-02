@@ -107,6 +107,9 @@ internal fun AppLibrary(
     // On Home the library is a liquid-glass panel over the wallpaper. Heavier blur than the
     // dock keeps the long list legible; the lens still bends the panel's rim.
     val liquid = LocalPageGlass.current?.takeIf { glass }
+    // With no glass behind Home and the card material in use (Reduce Transparency), the caller has already drawn the card
+    // (libraryCardWithoutGlass), rim and all; a second translucent fill and white rim on top of it drew a double edge.
+    val cardBehind = glass && liquid == null && UnoAesthetic.material(GlassKind.REGULAR) == SurfaceMaterial.CARD
     CompositionLocalProvider(LocalKitInk provides ink) {
     // A big panel that moves with the page is frosted glass (the wallpaper blurred once, see FrostedGlass), not live glass redone every frame.
     // The same panel as My feed on the other side of Home: a floating container (Corner.xlarge), a page title, and its count under the
@@ -114,9 +117,9 @@ internal fun AppLibrary(
     Surface(modifier.then(if (liquid != null) Modifier.frostedGlass(Corner.xlarge, liquid.tint.copy(alpha = GlassKind.REGULAR.tintAlpha), split = true) {
             liquidGlass(liquid.backdrop, Corner.xlarge, liquid.tint, kind = GlassKind.REGULAR, settings = liquid.settings) } else Modifier),
         shape = Corner.xlarge,
-        color = if (liquid != null) Color.Transparent else if (glass) Glass.copy(alpha = .48f) else MaterialTheme.colorScheme.surface,
+        color = if (liquid != null || cardBehind) Color.Transparent else if (glass) Glass.copy(alpha = .48f) else MaterialTheme.colorScheme.surface,
         contentColor = ink,
-        border = if (glass && liquid == null) BorderStroke(1.dp, Color.White.copy(alpha = .38f)) else null) {
+        border = if (glass && liquid == null && !cardBehind) BorderStroke(1.dp, Color.White.copy(alpha = .38f)) else null) {
         Column(Modifier.then(if (glass) Modifier.background(GlassFinish.PanelSheen) else Modifier)
             .padding(horizontal = 16.dp).padding(top = 16.dp)) {
             Text(if (editing) "Choose home apps" else "App Library", style = if (glass && expression.displayTitles) com.jake.duolauncher.appearance.Expressive.pageTitle else MaterialTheme.typography.headlineMedium, maxLines = 1)
@@ -259,4 +262,4 @@ internal fun AppLibrary(
 }
 
 /** Rows and cards in the library nest in its panel: the panel's 32 dp corner less the 16 dp they sit in from its edge. */
-private val LibraryRowShape = Corner.inside(32.dp, 16.dp)
+private val LibraryRowShape = Corner.inPanel

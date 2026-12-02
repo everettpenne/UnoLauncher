@@ -173,7 +173,7 @@ private fun LockClockText(time: String, date: String, style: LockClock.Style, ti
                         }
                     }
                     if (withDate) Text(date, color = Color.White.copy(alpha = .92f), maxLines = 1, textAlign = TextAlign.Center,
-                        style = TextStyle(fontSize = dateSize * .9f, fontWeight = FontWeight.SemiBold, shadow = shadow))
+                        style = TextStyle(fontSize = (dateSize.value * .9f).coerceAtLeast(11f).sp, fontWeight = FontWeight.SemiBold, shadow = shadow))
                 }
             } else {
                 val wide = if (style == LockClock.Style.PIXEL) .26f else .33f

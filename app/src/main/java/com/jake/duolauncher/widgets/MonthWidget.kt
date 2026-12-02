@@ -36,10 +36,10 @@ internal fun MonthFace(slot: Int, onOptions: () -> Unit) {
             Text(month.format(DateTimeFormatter.ofPattern("MMMM")), color = ink.primary, style = UnoType.footnote.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
             Text("\u00A0${month.year}", color = ink.soft(), style = UnoType.caption2, maxLines = 1)
         }
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {
             MonthGrid.headers(first).forEach { day ->
                 val weekend = day == java.time.DayOfWeek.SATURDAY || day == java.time.DayOfWeek.SUNDAY
-                Text(day.getDisplayName(java.time.format.TextStyle.NARROW, Locale.getDefault()), color = ink.soft(if (weekend) .45f else .7f), fontSize = 9.sp,
+                Text(day.getDisplayName(java.time.format.TextStyle.NARROW, Locale.getDefault()), color = ink.soft(if (weekend) .45f else .7f), fontSize = 11.sp, maxLines = 1,
                     textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
             }
         }
@@ -52,7 +52,7 @@ internal fun MonthFace(slot: Int, onOptions: () -> Unit) {
                                 val isToday = day == today.dayOfMonth
                                 Box(Modifier.size(17.dp).then(if (isToday) Modifier.background(accent, CircleShape) else Modifier),
                                     contentAlignment = Alignment.Center) {
-                                    Text(day.toString(), color = if (isToday) androidx.compose.ui.graphics.Color.White else ink.primary, fontSize = 9.sp, lineHeight = 10.sp,
+                                    Text(day.toString(), color = if (isToday) androidx.compose.ui.graphics.Color.White else ink.primary, fontSize = 11.sp, lineHeight = 11.sp,
                                         fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
                                 }
                             }

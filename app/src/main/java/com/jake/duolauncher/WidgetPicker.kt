@@ -317,15 +317,16 @@ internal fun VisualWidgetPicker(
         val addLabel = stringResource(com.jake.duolauncher.R.string.add_to_home)
         val isSelected = selected == selectKey
         var origin by remember { mutableStateOf(Offset.Zero) }
+        val faceShape = if (isSelected) SelectedFaceShape else Corner.widget
         Column(modifier) {
             Box(Modifier.fillMaxWidth().aspectRatio(item.ratio.coerceIn(.5f, 2.2f))
                 .then(if (isSelected) Modifier.border(3.dp, launcherAccent().first, Corner.widget) else Modifier).padding(if (isSelected) 4.dp else 0.dp)) {
                 CompositionLocalProvider(LocalWidgetPreview provides true, LocalPageGlass provides previewGlass,
                     LocalWidgetStyle provides (previewGlass?.widgetStyle ?: WidgetStyle.CARD)) {
-                    Box(Modifier.fillMaxSize().clip(Corner.widget).then(item.previewTag?.takeIf { where != SUGGESTED }?.let { Modifier.testTag(it) } ?: Modifier)) { item.face() }
+                    Box(Modifier.fillMaxSize().clip(faceShape).then(item.previewTag?.takeIf { where != SUGGESTED }?.let { Modifier.testTag(it) } ?: Modifier)) { item.face() }
                 }
                 // The tap catcher sits above the face, so the face itself never sees the touch. Held, an app's widget is dragged onto Home.
-                Box(Modifier.matchParentSize().clip(Corner.widget)
+                Box(Modifier.matchParentSize().clip(faceShape)
                     .onGloballyPositioned { origin = it.boundsInRoot().topLeft }
                     .then(if (!item.fits) Modifier else Modifier.pointerInput(item.key) {
                         detectDragGesturesAfterLongPress(
@@ -378,9 +379,12 @@ internal fun VisualWidgetPicker(
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(com.jake.duolauncher.R.string.widgets), Modifier.weight(1f).padding(start = 4.dp),
                     style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Box(Modifier.size(36.dp).clip(CircleShape).background(Ink.copy(alpha = .10f)).clickable(onClick = onBack)
+                // The finger gets a 44 dp target; the eye keeps the 36 dp circle centred in it.
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onBack)
                     .semantics { contentDescription = "Close widgets" }.testTag("widget-picker-close"), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Close, null, tint = Ink.copy(alpha = .7f), modifier = Modifier.size(20.dp))
+                    Box(Modifier.size(36.dp).clip(CircleShape).background(Ink.copy(alpha = .10f)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Close, null, tint = Ink.copy(alpha = .7f), modifier = Modifier.size(20.dp))
+                    }
                 }
             }
             GlassField(query, { query = it; selected = null }, Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp)
@@ -406,7 +410,7 @@ internal fun VisualWidgetPicker(
             }
             val openGroup = apps.firstOrNull { it.key == expanded }
             val appRow: @Composable (PickApp, Boolean) -> Unit = { app, open ->
-                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(Corner.large)
+                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(Corner.inPanel)
                     .background(if (open) Ink.copy(alpha = .07f) else Color.Transparent)
                     .clickable { focusManager.clearFocus(); keyboard?.hide(); selected = null; expanded = if (open && !wide) null else app.key }
                     .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -516,3 +520,6 @@ private fun PlusBadge() {
 /** The picker's key for Uno's own widgets, where an app widget's is its package: opening the picker on it expands Uno's row. */
 internal const val UNO_WIDGET_PACKAGE = "uno:widgets"
 private const val SUGGESTED = "suggested:"
+
+/** A selected tile's face sits 4 dp inside its 3 dp ring, so its corner is concentric with the ring's rather than the same radius. */
+private val SelectedFaceShape = Corner.inside(Corner.WIDGET_DP.dp, 4.dp)

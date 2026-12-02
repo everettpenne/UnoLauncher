@@ -1885,7 +1885,8 @@ internal fun LauncherScreen(
                 launcherActivity.openSystemShade(ShadePanel.QUICK_SETTINGS)
             })
         }
-        drag.landing?.let { DropLandingGhost(it, drag, appsById, state.layout) }
+        // A carried or landing folder is made of what Home's folders are made of: the same page glass and wallpaper picture.
+        drag.landing?.let { CompositionLocalProvider(LocalPageGlass provides pageGlass, LocalFrostedWallpaper provides frostedWallpaper) { DropLandingGhost(it, drag, appsById, state.layout) } }
         if (drag.active) {
             if (drag.moved) {
                 if (pager.currentPage > 0) Box(Modifier.align(Alignment.CenterStart).width(6.dp).height(112.dp)
@@ -1893,7 +1894,9 @@ internal fun LauncherScreen(
                 if (pager.currentPage < homePages) Box(Modifier.align(Alignment.CenterEnd).width(6.dp).height(112.dp)
                     .background(Color.White.copy(alpha = if (edge > 0) .9f else .3f), Corner.pill).testTag("drag-edge-right"))
             }
-            DragGhosts(drag, appsById, state.layout, showAppGhost = menuAnchor == null || drag.moved, glassEnabled, homeBackdrop, glassTint, glassSettings, widgets)
+            CompositionLocalProvider(LocalPageGlass provides pageGlass, LocalFrostedWallpaper provides frostedWallpaper) {
+                DragGhosts(drag, appsById, state.layout, showAppGhost = menuAnchor == null || drag.moved, glassEnabled, homeBackdrop, glassTint, glassSettings, widgets)
+            }
             if (blockedDock) Surface(
                 Modifier.align(Alignment.TopCenter).statusBarsPadding()
                     .padding(top = 12.dp, start = 16.dp, end = 100.dp)

@@ -238,7 +238,11 @@ internal fun HoldMenu(anchor: Rect, glass: PageGlass?, items: List<HoldMenuItem>
                         down.consume(); resizing = true
                         grab(down) { androidx.compose.ui.geometry.Offset(scrimOrigin[0] + it.x, scrimOrigin[1] + it.y) }
                         resized.value?.invoke()
-                    } else if (waitForUpOrCancellation() != null) dismiss.value()
+                    } else {
+                        // A touch on the dim only ever closes the menu: nothing under it is pressed or picked up.
+                        down.consume()
+                        waitForUpOrCancellation()?.let { it.consume(); dismiss.value() }
+                    }
                 }
             }.testTag("hold-menu-scrim"))
         val panelWidthPx = with(density) { 250.dp.toPx() }   // one menu width, shared with the app menu above

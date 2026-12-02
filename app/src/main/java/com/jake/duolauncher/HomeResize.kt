@@ -15,6 +15,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -72,6 +73,14 @@ internal object ResizeArcBounds {
     fun contains(point: Offset) = bounds.values.any { it.contains(point) }
 }
 
+/**
+ * The corner being dragged right now: which subject, the size it had when the finger went down, and how far (root px) the finger has taken
+ * the corner since. The grid draws that subject's frame out to the finger (see [HomeResizeRules.give]), so the frame follows the finger the
+ * whole way instead of standing still until the finger is half a cell on and then jumping. Null when no corner is held.
+ */
+internal data class ResizePull(val key: String, val startSpanX: Int, val startSpanY: Int, val travel: Offset)
+internal object ResizeStretch { var pull by androidx.compose.runtime.mutableStateOf<ResizePull?>(null) }
+
 /** One spring for everything that moves on Home while it is being arranged: icons, folders and widgets glide to their places together. */
 internal object HomeMotion {
     private const val DAMPING = .82f
@@ -101,8 +110,62 @@ internal object HomeResizeRules {
             leadingSlots = layout.leadingSlots.map { it?.takeUnless(folderId::equals) },
             dock = layout.dock.map { it?.takeUnless(folderId::equals) },
             folders = layout.folders - folder)
-        val placed = placeWidget(without, WidgetPlacement(slot, FOLDER_WIDGET, homeCellPage(index), column, row, spanX, spanY))
+        val placed = placePushing(without, WidgetPlacement(slot, FOLDER_WIDGET, homeCellPage(index), column, row, spanX, spanY))
         return if (placed.placement(slot) == null) layout else placed
+    }
+
+    /**
+     * Home with [placement] put down (a widget moved or resized, a folder grown) even where other widgets or large folders are in its way: each
+     * of those goes to the nearest place on the same page where it fits, as the reference launcher shoves a neighbouring folder down a row when
+     * one grows into it, and icons step aside as they do for any widget. Unchanged when something in the way has nowhere to go.
+     */
+    fun placePushing(layout: HomeLayout, placement: WidgetPlacement): HomeLayout {
+        val direct = placeWidget(layout, placement)
+        if (direct.placement(placement.slot) == placement) return direct
+        val blocking = layout.widgetPlacements.filter { it.slot != placement.slot && it.page == placement.page && framesOverlap(it, placement) }
+        if (blocking.isEmpty()) return layout
+        var next = placeWidget(layout.copy(widgetPlacements = layout.widgetPlacements - blocking.toSet()), placement)
+        if (next.placement(placement.slot) != placement) return layout
+        for (moved in blocking.sortedWith(compareBy({ it.row }, { it.column }))) {
+            val spot = (0 until HOME_CELLS).filter { it % GRID_COLUMNS + moved.spanX <= GRID_COLUMNS && it / GRID_COLUMNS + moved.spanY <= GRID_ROWS }
+                .filter { widgetCandidate(next, moved.slot, homeCellIndex(moved.page, it), moved.spanX, moved.spanY) != null }
+                .minWithOrNull(compareBy({ cellsApart(it, moved.row * GRID_COLUMNS + moved.column) }, { it })) ?: return layout
+            next = placeWidget(next, moved.copy(column = spot % GRID_COLUMNS, row = spot / GRID_COLUMNS))
+            if (next.placement(moved.slot) == null) return layout
+        }
+        return next
+    }
+
+    private fun framesOverlap(a: WidgetPlacement, b: WidgetPlacement) = a.page == b.page &&
+        a.column < b.column + b.spanX && b.column < a.column + a.spanX && a.row < b.row + b.spanY && b.row < a.row + a.spanY
+
+    /** Squared distance in cells between two cells of a page (local indices). */
+    private fun cellsApart(a: Int, b: Int): Int {
+        val dc = a % GRID_COLUMNS - b % GRID_COLUMNS; val dr = a / GRID_COLUMNS - b / GRID_COLUMNS
+        return dc * dc + dr * dr
+    }
+
+    /**
+     * What a corner drag gets for the widget in [slot] when the finger asks for [spanX] by [spanY]: that size if it can be had (things in the
+     * way pushed aside, see [placePushing]), or else the size nearest it, between it and [fromX] by [fromY] (the size shown a moment ago), that
+     * can. So a folder pulled down and to the right into a wall still grows down. [allowed] limits the sizes tried (an iPhone widget's own). The
+     * layout and the size it has, or null when nothing in that range works.
+     */
+    fun reframeNearest(layout: HomeLayout, slot: Int, spanX: Int, spanY: Int, fromX: Int, fromY: Int,
+        allowed: (Int, Int) -> Boolean = { _, _ -> true }): Triple<HomeLayout, Int, Int>? {
+        val old = layout.placement(slot) ?: return null
+        val widths = if (spanX >= fromX) fromX..spanX else spanX..fromX
+        val heights = if (spanY >= fromY) fromY..spanY else spanY..fromY
+        val sizes = widths.flatMap { w -> heights.map { h -> w to h } }
+            .filter { (w, h) -> w >= 1 && h >= 1 && old.column + w <= GRID_COLUMNS && old.row + h <= GRID_ROWS && (old.id != FOLDER_WIDGET || w * h >= 2) }
+            .sortedWith(compareBy({ (w, h) -> abs(w - spanX) + abs(h - spanY) }, { (w, _) -> abs(w - spanX) }))
+        for ((w, h) in sizes) {
+            if (w == old.spanX && h == old.spanY) return Triple(layout, w, h)
+            if (!allowed(w, h)) continue
+            val next = placePushing(layout, old.copy(spanX = w, spanY = h))
+            if (next.placement(slot)?.let { it.spanX == w && it.spanY == h } == true) return Triple(next, w, h)
+        }
+        return null
     }
 
     /** Home with the large folder in [slot] made back into a one-cell folder ([folder], carrying the large folder's apps in order) at its
@@ -189,6 +252,22 @@ internal object HomeResizeRules {
     fun asLarge(folder: FolderEntry) = LargeFolder(folder.title, folder.appIds)
     fun asFolder(id: String, large: LargeFolder) = FolderEntry(id, large.title, large.appIds)
 
+    /**
+     * How far a frame is drawn past its snapped size along one axis, for a corner held [residual] px past the snapped corner, with cells
+     * [pitch] px apart. Within half a cell it is the finger's own distance, so the frame's edge is under the finger and stays continuous where
+     * the size steps (the snapped size grows a cell exactly as the residual drops by one). Past half a cell the size could not follow (a
+     * limit, or no room): the edge gives less and less, a rubber band that never goes a whole cell further, so the frame says "no further"
+     * instead of ignoring the finger.
+     */
+    fun give(residual: Float, pitch: Float): Float {
+        if (pitch <= 0f) return 0f
+        val half = pitch / 2f
+        val size = abs(residual)
+        if (size <= half) return residual
+        val over = size - half
+        return kotlin.math.sign(residual) * (half + half * over / (over + pitch))
+    }
+
     /** The width in cells the corner asks for: the frame's own width plus the finger's travel, to the nearest cell, kept on the grid. */
     fun spanAcross(startSpan: Int, column: Int, travel: Float, pitch: Float): Int =
         (startSpan + (travel / pitch).roundToInt()).coerceIn(1, GRID_COLUMNS - column)
@@ -234,17 +313,19 @@ internal fun ResizeArc(subject: ResizeSubject, label: String, frameX: Dp, frameY
                 val start = Offset(origin[0] + down.position.x, origin[1] + down.position.y)
                 var last = sx to sy
                 var ended = false
+                ResizeStretch.pull = ResizePull(subject.key, sx, sy, Offset.Zero)
                 while (!ended) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    if (!change.pressed) { act.value.end(true); ended = true; break }
+                    if (!change.pressed) { ResizeStretch.pull = null; act.value.end(true); ended = true; break }
                     if (change.positionChange() != Offset.Zero) change.consume()
                     val now = Offset(origin[0] + change.position.x, origin[1] + change.position.y)
+                    ResizeStretch.pull = ResizePull(subject.key, sx, sy, now - start)
                     val w = HomeResizeRules.spanAcross(sx, c, now.x - start.x, pitch.value)
                     val h = HomeResizeRules.spanDown(sy, r, now.y - start.y, rows.value)
                     if (w to h != last) { last = w to h; act.value.drag(subject, w, h) }
                 }
-                if (!ended) act.value.end(false)
+                if (!ended) { ResizeStretch.pull = null; act.value.end(false) }
             }
         }) {
         Canvas(Modifier.size(touch).graphicsLayer { val s = 1f + .18f * lift; scaleX = s; scaleY = s }) {

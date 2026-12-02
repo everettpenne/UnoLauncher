@@ -176,6 +176,10 @@ internal object HomeAppsBridge {
     var launch: (AppEntry, android.graphics.Rect?) -> Unit = { _, _ -> }
 }
 
+/** How far the frame round a large folder's face is being pulled past its size (a corner held, see HomeResize): the face lays its icons out
+ *  for the size without it, so they stay on Home's grid while the glass stretches. */
+internal val LocalFaceStretch = androidx.compose.runtime.staticCompositionLocalOf { androidx.compose.ui.unit.DpSize.Zero }
+
 /** The face of a large folder on Home: its title and as many app icons as fit, each opening its app directly. Anything that is
  * not an icon (the title, the empty space) goes to [onOpenOptions].
  */
@@ -199,7 +203,8 @@ internal fun LargeFolderFace(slot: Int, onOpenOptions: () -> Unit) {
             // Home's icon size, and the same margin the grid gave the tile round its places, so the top-left icon is where an app's would be.
             val homeIcon = LargeFolderRules.homeIconDp
             val pad = (homeIcon * LargeFolderRules.PAD_FRACTION).coerceAtMost(minOf(maxWidth.value, maxHeight.value) / 4f)
-            val innerW = maxWidth.value - 2 * pad; val innerH = maxHeight.value - 2 * pad
+            val stretch = LocalFaceStretch.current
+            val innerW = maxWidth.value - stretch.width.value - 2 * pad; val innerH = maxHeight.value - stretch.height.value - 2 * pad
             val (columns, rows) = LargeFolderRules.grid(innerW, innerH, homeIcon)
             val capacity = columns * rows
             val icon = LargeFolderRules.iconFor(innerW, innerH, columns, rows, homeIcon)
@@ -217,16 +222,22 @@ internal fun LargeFolderFace(slot: Int, onOpenOptions: () -> Unit) {
             places.forEachIndexed { i, place ->
                 val cx = pad + (i % columns) * stepX + (if (columns == 1) (innerW - icon) / 2 else 0f)
                 val cy = pad + (i / columns) * stepY + (if (rows == 1) (innerH - icon) / 2 else 0f)
-                Box(Modifier.offset(cx.dp, cy.dp).size(icon.dp), contentAlignment = Alignment.Center) {
+                // Each icon glides to its new place when the face is re-laid for another size, as Home's own icons do.
+                key(if (place is AppEntry) place.id else "more") {
+                val x by androidx.compose.animation.core.animateDpAsState(cx.dp, HomeMotion.dp, label = "folder icon x")
+                val y by androidx.compose.animation.core.animateDpAsState(cy.dp, HomeMotion.dp, label = "folder icon y")
+                val size by androidx.compose.animation.core.animateDpAsState(icon.dp, HomeMotion.dp, label = "folder icon size")
+                Box(Modifier.offset(x, y).size(size), contentAlignment = Alignment.Center) {
                     if (place is List<*>) {
                         @Suppress("UNCHECKED_CAST") MiniCluster(place as List<AppEntry>, icon)
                     } else {
                         val app = place as AppEntry
-                        Image(app.image, null, Modifier.size(icon.dp).clip(Corner.icon)
+                        Image(app.image, null, Modifier.fillMaxSize().clip(Corner.icon)
                             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                                 HomeAppsBridge.launch(app, null)
                             }.semantics { contentDescription = app.label }.testTag("large-folder-app-${app.id}"))
                     }
+                }
                 }
             }
         }

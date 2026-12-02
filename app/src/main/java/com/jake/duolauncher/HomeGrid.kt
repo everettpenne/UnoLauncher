@@ -449,8 +449,11 @@ internal fun SharedHomeGrid(
                     if (dimDragged && id == draggedId) .28f else 1f,
                     label = "home insertion visibility $id",
                 )
+                val landing = drag.landing?.id == id
                 Box(Modifier.offset { animatedOffset }.width(cellWidth).height(rowHeight.dp)
-                    .alpha(opacity).testTag("home-app-$id"), contentAlignment = Alignment.TopCenter) {
+                    .alpha(if (landing) 0f else opacity).testTag("home-app-$id"), contentAlignment = Alignment.TopCenter) {
+                    // A drop gliding here from the finger: this is where it is headed (the icon itself shows once it arrives).
+                    if (landing) Box(Modifier.offset(y = iconInset.dp).size(iconSize.dp).onGloballyPositioned { drag.landingTarget = it.boundsInRoot() })
                     if (visible) {
                         // Editing: the icon wiggles (but not the one being dragged), a tap does not open it, and its badge removes it.
                         val still = !editing || (drag.active && draggedId == id)
@@ -486,7 +489,10 @@ internal fun SharedHomeGrid(
                 FolderTile(folder, appsById, iconSize, labels, drag, page,
                     // While it is being carried its tile is in the finger's hand (the ghost), so its place is left clear.
                     Modifier.offset { place }.width(cellWidth).height(rowHeight.dp)
-                        .alpha(if (drag.active && drag.moved && drag.source?.appId == folder.id) 0f else 1f)
+                        .alpha(if ((drag.active && drag.moved && drag.source?.appId == folder.id) || drag.landing?.id == folder.id) 0f else 1f)
+                        .onGloballyPositioned { if (drag.landing?.id == folder.id) drag.landingTarget = it.boundsInRoot().let { b ->
+                            androidx.compose.ui.geometry.Rect(b.center.x - iconSize * density.density / 2f, b.top,
+                                b.center.x + iconSize * density.density / 2f, b.top + iconSize * density.density) } }
                         .homeWiggle(editing && !drag.active && live?.shownFolderId != folder.id, folder.id.hashCode())
                         .testTag("home-folder-${folder.id}"), onClick = { onFolder(folder.id) })
                 val subject = if (live?.shownFolderId == folder.id) live.subject else ResizeSubject.Folder(folder.id)
@@ -511,13 +517,30 @@ internal fun SharedHomeGrid(
                 val frameH = if (largeFolder) rowTop(placement.row + placement.spanY - 1) - rowTop(placement.row) + iconSize + 2f * folderPad
                     else (rowTop(placement.row + placement.spanY) - rowTop(placement.row) - gapY + 2f * grow).coerceAtLeast(48f)
                 // Where the widget goes glides there, and so does its size, so it re-flows with the icons when Home is rearranged or resized.
-                val x by animateDpAsState(frameX, HomeMotion.dp, label = "widget x")
-                val width by animateDpAsState(frameW, HomeMotion.dp, label = "widget w")
-                val yDp by animateDpAsState(frameY.dp, HomeMotion.dp, label = "widget y")
-                val heightDp by animateDpAsState(frameH.dp, HomeMotion.dp, label = "widget h")
+                // Its corner held: the frame is drawn out to the finger (snapped size plus the finger's distance past it, see
+                // HomeResizeRules.give), with no spring between, so it follows the finger rather than waiting and jumping a cell. Let go, the
+                // part past the snapped size springs back.
+                // Before the size first changes there is no live resize yet: the pull is this widget's own.
+                val pull = ResizeStretch.pull?.takeIf { if (live != null) live.shownSlot == placement.slot && it.key == live.subject.key
+                    else it.key == ResizeSubject.Widget(placement.slot).key }
+                val follow: androidx.compose.animation.core.AnimationSpec<Dp> = if (pull != null) androidx.compose.animation.core.snap() else HomeMotion.dp
+                val x by animateDpAsState(frameX, follow, label = "widget x")
+                val baseWidth by animateDpAsState(frameW, follow, label = "widget w")
+                val yDp by animateDpAsState(frameY.dp, follow, label = "widget y")
+                val heightDp by animateDpAsState(frameH.dp, follow, label = "widget h")
+                val rowPx = { r: Int -> with(density) { rowTop(r).dp.toPx() } }
+                // The placement drawn is the live one, so its spans are the size shown now.
+                val pullX = if (pull != null) HomeResizeRules.give(pull.travel.x - (placement.spanX - pull.startSpanX) * cellWidthPx, cellWidthPx) else 0f
+                val pullY = if (pull != null) HomeResizeRules.give(pull.travel.y - (rowPx(placement.row + placement.spanY) - rowPx(placement.row + pull.startSpanY)),
+                    rowPx(placement.row + placement.spanY) - rowPx(placement.row + placement.spanY - 1)) else 0f
+                val stretchSpec: androidx.compose.animation.core.AnimationSpec<Float> = if (pull != null) androidx.compose.animation.core.snap()
+                    else androidx.compose.animation.core.spring(.72f, androidx.compose.animation.core.Spring.StiffnessMediumLow)
+                val stretchX by animateFloatAsState(pullX, stretchSpec, label = "widget pull x")
+                val stretchY by animateFloatAsState(pullY, stretchSpec, label = "widget pull y")
                 if (largeFolder) SideEffect { LargeFolderRules.homeIconDp = iconSize }
                 val y = yDp.value
-                val height = heightDp.value
+                val height = heightDp.value + with(density) { stretchY.toDp().value }
+                val width = (baseWidth + with(density) { stretchX.toDp() }).coerceAtLeast(1.dp)
                 if (placement == pending) Surface(Modifier.offset(x = x, y = y.dp).width(width).height(height.dp)
                     .testTag("widget-pending-${placement.slot}").semantics(mergeDescendants = true) {
                         contentDescription = "Pending ${widgets.pendingProvider?.shortClassName ?: "widget"}"
@@ -531,9 +554,12 @@ internal fun SharedHomeGrid(
                 } else {
                     // Jiggle mode: widgets wiggle with the icons (a little less, being bigger) and carry the same remove badge, as on iOS.
                     val widgetStill = !editing || drag.source?.target == DropTarget.Widget(placement.slot) || live?.shownSlot == placement.slot
+                    // A large folder keeps its icons on Home's grid while its frame is pulled past its size: only the glass stretches.
+                    CompositionLocalProvider(LocalFaceStretch provides androidx.compose.ui.unit.DpSize(with(density) { stretchX.toDp() }, with(density) { stretchY.toDp() })) {
                     MovableWidget(placement.id, placement.slot, widgets, drag, target,
                         Modifier.offset(x = x, y = y.dp).width(width).height(height.dp).homeWiggle(!widgetStill, placement.slot * 31 + 7, scale = .45f),
                         page = page, square = placement.spanX == placement.spanY) { onWidget(placement.slot) }
+                    }
                     // Its name sits where the last row's app labels do: just under the tile, in the label room the row already has.
                     if (largeFolder && labels) Box(Modifier.offset(x = x, y = (y + height - folderPad * .5f).dp).width(width)
                         .alpha(if (drag.source?.target == DropTarget.Widget(placement.slot)) .3f else 1f), contentAlignment = Alignment.TopCenter) {
@@ -633,8 +659,10 @@ internal fun DockAppColumn(
                     if (!visible) 0f else if (dimDragged && id == draggedId) .28f else 1f,
                     label = "dock insertion visibility $id",
                 )
-                Box(Modifier.offset { animatedOffset }.width(slotWidth).height(rowHeight.dp).alpha(opacity)
+                val landing = drag.landing?.id == id
+                Box(Modifier.offset { animatedOffset }.width(slotWidth).height(rowHeight.dp).alpha(if (landing) 0f else opacity)
                     .testTag("dock-app-$id"), contentAlignment = Alignment.Center) {
+                    if (landing) Box(Modifier.size(iconSize.dp).onGloballyPositioned { drag.landingTarget = it.boundsInRoot() })
                     Image(app.image, null, Modifier.size(iconSize.dp).testTag("dock-icon-$id")
                         .then(if (lensBackdrop != null) Modifier.layerBackdrop(iconBackdrop) else Modifier)
                         .onGloballyPositioned { if (savedIndex >= 0) launchBounds[savedIndex].set(it.boundsInWindow().toAndroidBounds()) }

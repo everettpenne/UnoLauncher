@@ -18,6 +18,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 
+/** An app or folder just dropped: its picture glides from where the finger let it go ([from], its centre in root px, drawn [sizePx] wide) to
+ *  its new place, which keeps itself hidden until the picture arrives. [token] tells one drop from the next. */
+internal data class DropLanding(val id: String, val from: Offset, val sizePx: Float, val token: Long = System.nanoTime())
+
 internal data class DragRegion(val target: DropTarget, val bounds: Rect, val appId: String?, val page: Int?,
     val widgetId: Int? = null, val folderId: String? = null, val scope: String? = null) {
     val movable get() = appId != null || (widgetId != null && widgetId != EMPTY_WIDGET)
@@ -48,6 +52,9 @@ internal class HomeDragState {
     /** The Home cell the finger was last over, kept while the finger is still near it (see [DragHysteresis]). Not a snapshot state: it is a
      *  memory of the last answer, read and written only by [destination]. */
     private var heldCell: DragRegion? = null
+    /** The drop gliding into place (see [DropLanding]), and where its place is now (root px), reported by the place itself. */
+    var landing by mutableStateOf<DropLanding?>(null)
+    var landingTarget by mutableStateOf<Rect?>(null)
     val active get() = source != null
     fun hit(point: Offset, pages: Set<Int>) = regions.values
         .filter { (it.page == null || it.page in pages) && it.bounds.contains(point) &&
@@ -320,5 +327,16 @@ internal object DragHysteresis {
     }
 }
 
+/** Whether the finger has slowed enough over a cell for the icons to make room there: it moved [movedPx] in [ms], at [density] px a dp. */
+internal object ReflowPace {
+    const val SAMPLE_MS = 40L
+    /** Slower than this (dp a millisecond, about a fifth of a cell in a tenth of a second) is a finger looking for its place. */
+    const val SLOW_DP_PER_MS = .18f
+    fun slow(movedPx: Float, ms: Long, density: Float): Boolean = ms > 0 && density > 0f && movedPx / density / ms <= SLOW_DP_PER_MS
+}
+
 /** How long a finger rests over a Home cell before the icons move to make room there. */
-internal const val REFLOW_DWELL_MS = 140L
+internal const val REFLOW_DWELL_MS = 100L
+
+/** How long a dragged thing rests at a screen edge before the page turns. */
+internal const val EDGE_TURN_MS = 520L

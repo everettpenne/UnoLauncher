@@ -486,6 +486,9 @@ class LauncherModel(application: Application) : AndroidViewModel(application) {
     fun resizeWidget(slot: Int, spanX: Int, spanY: Int) = commitLayout(resizeWidget(mutable.value.layout, slot, spanX, spanY))
     fun reframeWidget(slot: Int, column: Int, row: Int, spanX: Int, spanY: Int) = commitLayout(reframeWidget(mutable.value.layout, slot, column, row, spanX, spanY))
     fun placeWidget(placement: WidgetPlacement) = commitLayout(placeWidget(mutable.value.layout, placement))
+    /** Resizes the widget in [slot] from its corner to [spanX] by [spanY], pushing widgets in the way aside (HomeResizeRules.reframeNearest). */
+    fun resizeFromCorner(slot: Int, spanX: Int, spanY: Int) =
+        HomeResizeRules.reframeNearest(mutable.value.layout, slot, spanX, spanY, spanX, spanY)?.let { commitLayout(it.first) } ?: false
     /** Grows the folder [folderId] into a large folder of [spanX] by [spanY] cells from its own cell, keeping its name and its apps in order
      *  ([apps], when given, are the ones shown while it was being grown). The widget's slot, or null when there was no room. */
     fun enlargeFolder(folderId: String, spanX: Int, spanY: Int, apps: List<String>? = null): Int? {

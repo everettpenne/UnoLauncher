@@ -561,8 +561,20 @@ internal fun LauncherScreen(
     // first. Anything but a Home cell (the dock, Remove) answers at once.
     var settledTarget by remember { mutableStateOf<DropTarget?>(null) }
     LaunchedEffect(drag.active) { if (!drag.active) settledTarget = null }
+    val reflowDensity = LocalDensity.current.density
     LaunchedEffect(target, drag.moved) {
-        if (target is DropTarget.Home && drag.moved && settledTarget != null) delay(REFLOW_DWELL_MS)
+        if (target is DropTarget.Home && drag.moved && settledTarget != null) {
+            delay(REFLOW_DWELL_MS)
+            // A finger still travelling (on its way past this cell to another) leaves the icons it passes where they are: they make room once
+            // it slows over a cell, so a drag across a row no longer sends each icon aside and back as it goes by.
+            var last = drag.pointer
+            while (true) {
+                delay(ReflowPace.SAMPLE_MS)
+                val now = drag.pointer
+                if (ReflowPace.slow((now - last).getDistance(), ReflowPace.SAMPLE_MS, reflowDensity)) break
+                last = now
+            }
+        }
         settledTarget = target
     }
     val insertionTarget = settledTarget.takeIf { drag.moved && it == target && !blockedDock && folderTargetApp == null && stackIntent == null }
@@ -598,7 +610,7 @@ internal fun LauncherScreen(
     val edge = edgeNow
     LaunchedEffect(edgeActive, edge) {
         if (edge != 0) while (drag.active || widgetSession?.dragging == true) {
-            delay(650)
+            delay(EDGE_TURN_MS)
             val next = (pager.currentPage + edge).coerceIn(0, homePages)
             if ((!drag.active && widgetSession?.dragging != true) || next == pager.currentPage) break
             // Do not key this effect on currentPage: it changes halfway through the
@@ -678,7 +690,14 @@ internal fun LauncherScreen(
                         HomeResizeRules.shrinkLargeFolder(base, subject.slot, folder).takeIf { it != base }?.let { LiveResize(subject, 1, 1, it, null, folder.id) }
                     }
                     w == p.spanX && h == p.spanY -> LiveResize(subject, w, h, base, subject.slot, null)
-                    else -> reframeWidget(base, subject.slot, p.column, p.row, w, h).takeIf { it != base }?.let { LiveResize(subject, w, h, it, subject.slot, null) }
+                    // Things in the way are pushed aside; where they cannot be, the nearest size that fits (the frame's rubber band shows the rest).
+                    else -> {
+                        val shown = liveResize?.takeIf { it.subject == subject }
+                        val asked = w to h
+                        HomeResizeRules.reframeNearest(base, subject.slot, w, h, shown?.spanX ?: p.spanX, shown?.spanY ?: p.spanY,
+                            allowed = if (p.id != FOLDER_WIDGET && iosLayout) { a, b -> (a to b) == asked } else { _, _ -> true })
+                            ?.let { (layout, nw, nh) -> LiveResize(subject, nw, nh, layout, subject.slot, null) }
+                    }
                 }
             }
         }
@@ -690,6 +709,7 @@ internal fun LauncherScreen(
     fun endResize(keep: Boolean) {
         val live = liveResize ?: return
         liveResize = null
+        ResizeStretch.pull = null
         LargeFolders.previewing = emptyMap()
         resizeFolderId.value = newFolderId()
         if (!keep) return
@@ -700,7 +720,7 @@ internal fun LauncherScreen(
                 when {
                     p == null -> false
                     p.id == FOLDER_WIDGET && live.spanX * live.spanY == 1 -> model.shrinkLargeFolder(subject.slot, installedOnly(LargeFolders.of(subject.slot).appIds)) != null
-                    live.spanX != p.spanX || live.spanY != p.spanY -> model.reframeWidget(subject.slot, p.column, p.row, live.spanX, live.spanY)
+                    live.spanX != p.spanX || live.spanY != p.spanY -> model.resizeFromCorner(subject.slot, live.spanX, live.spanY)
                     else -> false
                 }
             }
@@ -710,6 +730,7 @@ internal fun LauncherScreen(
     // Made with each composition of the screen, so its callbacks always see this composition's values (a remembered copy held an old one).
     val resizeActions = HomeResizeActions(liveResize, canResize = { resizeLimits(it) != null }, drag = { s, w, h -> resizeTo(s, w, h) },
         end = { endResize(it) })
+    val landingGhostPx = with(LocalDensity.current) { 66.dp.toPx() }
     fun finishDrag(cancelled: Boolean) {
         val source = drag.source ?: return
         val stackOnto = if (drag.moved && !cancelled && source.target is DropTarget.Widget) drag.stackIntentSlot else null
@@ -755,6 +776,12 @@ internal fun LauncherScreen(
             else -> false
         }
         val returnToLibrary = source.target is DropTarget.Library && source.folderId == null && !changed
+        // The picture under the finger glides into the place the app or folder now has (or back to where it was, when the drop changed
+        // nothing), as on iOS, instead of vanishing there and the icon popping up in its cell.
+        val landsOnHome = destination is DropTarget.Home || destination is DropTarget.Dock || (!changed && (source.target is DropTarget.Home || source.target is DropTarget.Dock))
+        if (moved && !cancelled && source.appId != null && source.folderId == null && madeFolderId == null && largeFolderSlot == null && landsOnHome &&
+            (appsById[source.appId] != null || state.layout.folder(source.appId) != null))
+            drag.landing = DropLanding(source.appId, drag.pointer + Offset(0f, -landingGhostPx * .15f), landingGhostPx)
         val destinationHomePage = (destination as? DropTarget.Home)?.index?.let(::homeCellPage)
         val currentWindow = pager.settledPage.coerceIn(0, visibleHomePages - 1)
         val page = when (destination) {
@@ -1864,6 +1891,36 @@ internal fun LauncherScreen(
                 controlPanelOpen = false
                 launcherActivity.openSystemShade(ShadePanel.QUICK_SETTINGS)
             })
+        }
+        drag.landing?.let { landing ->
+            val ghostPx = with(LocalDensity.current) { 66.dp.toPx() }
+            val progress = remember(landing.token) { androidx.compose.animation.core.Animatable(0f) }
+            LaunchedEffect(landing.token) {
+                drag.landingTarget = null
+                // A few frames for the new place to report itself (one on a page that is not drawn never will, and the glide is dropped).
+                var frames = 0
+                while (drag.landingTarget == null && frames < 6) { withFrameNanos { }; frames++ }
+                if (drag.landingTarget != null) progress.animateTo(1f, androidx.compose.animation.core.spring(.9f, 1400f))
+                if (drag.landing?.token == landing.token) { drag.landing = null; drag.landingTarget = null }
+            }
+            val to = drag.landingTarget
+            val landingApp = appsById[landing.id]
+            val landingFolder = state.layout.folder(landing.id)
+            Box(Modifier.offset {
+                    val t = progress.value
+                    val end = to?.center ?: landing.from
+                    val c = landing.from + (end - landing.from) * t - drag.rootOrigin
+                    IntOffset((c.x - ghostPx / 2).roundToInt(), (c.y - ghostPx / 2).roundToInt())
+                }
+                .size(66.dp)
+                .graphicsLayer {
+                    val t = progress.value
+                    val sc = 1.04f + ((to?.width ?: (ghostPx * 1.04f)) / ghostPx - 1.04f) * t
+                    scaleX = sc; scaleY = sc; shadowElevation = 14.dp.toPx() * (1f - t); shape = Corner.icon; clip = landingApp != null
+                }.testTag("drop-landing")) {
+                if (landingApp != null) Image(landingApp.image, null, Modifier.fillMaxSize())
+                else if (landingFolder != null) FolderTile(landingFolder, appsById, 66f, labels = false, drag = remember { HomeDragState() }, page = -99) { }
+            }
         }
         if (drag.active) {
             if (drag.moved) {

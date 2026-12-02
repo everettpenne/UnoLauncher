@@ -189,7 +189,6 @@ internal fun LauncherScreen(
         if (undoShown != null) { undoRevision = state.editRevision; delay(UNDO_WINDOW_MS); undoWidgetSlot = null }
         else if (undoWidgetSlot != null) { delay(120_000L); undoWidgetSlot = null }
     }
-    var emptyCellIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     // A widget's or folder's corner being dragged in Edit Home (see HomeResize): Home is shown at the size the finger points at until it lifts.
     var liveResize by remember { mutableStateOf<LiveResize?>(null) }
     // The layout's revision just after two widgets were stacked (see the Edit Home Undo button).
@@ -324,7 +323,7 @@ internal fun LauncherScreen(
         drag.clear(); widgetSession = null; sheet = ""; widgetPackage = null
         HomeScrollRegistry.toTop()
         widgetExactTarget = false; widgetPlacementMessage = null; selectedId = null; appMoveMenu = false
-        openFolderId = null; createFolderFirstId = null; emptyCellIndex = null
+        openFolderId = null; createFolderFirstId = null
         focus.clearFocus(); keyboard?.hide()
         pager.animateScrollToPage(page)
     } }
@@ -434,7 +433,7 @@ internal fun LauncherScreen(
     BackHandler(enabled = sheet.isEmpty()) { if (drag.active) {
         val destination = if (drag.source?.target is DropTarget.Library) homePages else drag.originPage.coerceAtMost(homePages - 1)
         drag.clear(); scope.launch { pager.scrollToPage(destination) }
-    } else if (holdMenu != null) holdMenu = null else if (emptyCellIndex != null) emptyCellIndex = null else if (selectedId != null) selectedId = null else { focus.clearFocus(); scope.launch { pager.animateScrollToPage(0) } } }
+    } else if (holdMenu != null) holdMenu = null else if (selectedId != null) selectedId = null else { focus.clearFocus(); scope.launch { pager.animateScrollToPage(0) } } }
     // In jiggle mode an app's badge takes it off Home, and a widget's removes the widget, as on iOS.
     // A removed widget's own style, shape and look are forgotten with it, however it was removed: its slot number is used again by the next one.
     val forgetWidgetLook: (Int) -> Unit = { slot ->
@@ -492,8 +491,7 @@ internal fun LauncherScreen(
             model.placement(slot)?.let {
                 DropTarget.Home(adjustedWidgetDropIndex(raw.index, it, drag.source!!.bounds, drag.origin))
             } ?: raw
-        } else if (raw is DropTarget.Home && drag.source?.category != null) DropTarget.Home(categoryDropIndex(raw.index, drag.source!!, drag.origin))
-        else raw
+        } else raw
         val folderApp = (if (active && drag.moved) folderDropTarget(region, drag.pointer, drag.source, ::isFolderId, drag.folderHeld) else null)
             .also { drag.folderHeld = it }
         // A widget held over the middle of another widget would stack onto it.
@@ -575,8 +573,6 @@ internal fun LauncherScreen(
     } ?: session.targetIndex?.let { widgetCandidate(state.layout, session.slot, it, session.span.width, session.span.height) } }
     val dropHomePage = if (pager.currentPage >= visibleHomePages)
         lastHomePage.coerceIn(0, homePages - 1) else pager.currentPage.coerceIn(0, homePages)
-    val categorySlot = remember(drag.source?.category) { model.nextWidgetSlot() }
-    SideEffect { drag.roomOnlySlot = categorySlot.takeIf { drag.active && drag.source?.category != null } }
     val previewLayout = remember(state.layout, drag.source, insertionTarget, drag.moved, liveResize) {
         val id = drag.source?.appId
         when {
@@ -585,9 +581,6 @@ internal fun LauncherScreen(
             id != null && insertionTarget is DropTarget.Dock -> dropApp(state.layout, id, insertionTarget)
             drag.source?.target is DropTarget.Widget && insertionTarget is DropTarget.Home ->
                 moveWidget(state.layout, (drag.source!!.target as DropTarget.Widget).index, insertionTarget.index)
-            // A category tile over Home: the icons make room for the large folder it will become.
-            drag.source?.category != null && insertionTarget is DropTarget.Home ->
-                HomeResizeRules.placeLargeFolderAt(state.layout, categorySlot, insertionTarget.index) ?: state.layout
             else -> state.layout
         }
     }
@@ -603,9 +596,7 @@ internal fun LauncherScreen(
     LaunchedEffect(edgeActive, edge) {
         if (edge != 0) while (drag.active || widgetSession?.dragging == true) {
             delay(EDGE_TURN_MS)
-            // A category tile leaving the App Library goes to the Home page last shown, as an app taken from the library does.
-            val next = if (edge < 0 && drag.source?.category != null && pager.currentPage >= homePages) lastHomePage.coerceIn(0, homePages - 1)
-                else (pager.currentPage + edge).coerceIn(0, homePages)
+            val next = (pager.currentPage + edge).coerceIn(0, homePages)
             if ((!drag.active && widgetSession?.dragging != true) || next == pager.currentPage) break
             // Do not key this effect on currentPage: it changes halfway through the
             // animation and would cancel the turn before the inner grid is visible.
@@ -730,8 +721,7 @@ internal fun LauncherScreen(
         val holdShown = holdMenu != null
         if (holdShown && (moved || cancelled)) holdMenu = null
         val rawDestination = if (moved && !cancelled) drag.destination(drag.pointer, eligibleDragPages)?.target else null
-        val destination = if (rawDestination is DropTarget.Home && source.category != null) DropTarget.Home(categoryDropIndex(rawDestination.index, source, drag.origin))
-        else if (rawDestination is DropTarget.Home && source.target is DropTarget.Widget) {
+        val destination = if (rawDestination is DropTarget.Home && source.target is DropTarget.Widget) {
             model.placement(source.target.index)?.let {
                 DropTarget.Home(adjustedWidgetDropIndex(rawDestination.index, it, source.bounds, drag.origin))
             }
@@ -746,15 +736,6 @@ internal fun LauncherScreen(
         val folderOntoApp = if (moved && !cancelled && destination is DropTarget.Home)
             folderDropTarget(drag.destination(drag.pointer, eligibleDragPages), drag.pointer, source, ::isFolderId, drag.folderHeld)?.takeIf { it == drag.folderIntentApp } else null
         val changed = when {
-            // A category tile: let go over Home it becomes a large folder of its apps there; let go in the library it keeps its new place.
-            source.category != null -> when {
-                !moved || cancelled -> false
-                destination is DropTarget.Home -> LibraryCategoryDrag.groups[source.category]?.let { apps ->
-                    model.addLargeFolder(destination.index, LargeFolder(source.category.take(LargeFolderRules.MAX_TITLE),
-                        apps.map { it.id }.take(LargeFolderRules.MAX_APPS))) != null } ?: false
-                pager.currentPage >= visibleHomePages -> { LibraryCategoryDrag.previewOrder?.let(LibraryCategoryOrder::save); false }
-                else -> false
-            }
             stackOnto != null && source.target is DropTarget.Widget -> mergeWidgetIntoStack(stackOnto, source.target.index)
             largeFolderSlot != null && source.appId != null && LargeFolders.add(largeFolderSlot, source.appId) -> {
                 if (source.target is DropTarget.Home || source.target is DropTarget.Dock) model.removePlacement(source.target)
@@ -777,7 +758,7 @@ internal fun LauncherScreen(
         }
         val returnToLibrary = source.target is DropTarget.Library && source.folderId == null && !changed
         // As on an iPhone, moving something on Home puts Home in Edit Home and leaves it there: the next thing can be moved or resized at once.
-        if (changed && source.category == null && (destination is DropTarget.Home || destination is DropTarget.Dock) && openFolderId == null && madeFolderId == null) homeEditing = true
+        if (changed && (destination is DropTarget.Home || destination is DropTarget.Dock) && openFolderId == null && madeFolderId == null) homeEditing = true
         // The picture under the finger glides into the place the app or folder now has (or back to where it was, when the drop changed
         // nothing), as on iOS, instead of vanishing there and the icon popping up in its cell.
         val landsOnHome = destination is DropTarget.Home || destination is DropTarget.Dock || (!changed && (source.target is DropTarget.Home || source.target is DropTarget.Dock))
@@ -804,7 +785,7 @@ internal fun LauncherScreen(
                 else if (source.target is DropTarget.Widget) { widgetSlot = source.target.index; sheet = "widgetActions" }
                 else if (source.appId?.let(::isFolderId) == true) openFolderId = source.appId
                 else if (source.folderId != null) drag.folderMenuRequest = source.appId
-                else if (source.folderId == null && source.category == null) {
+                else if (source.folderId == null) {
                     selectedId = source.appId
                     if (menuAnchor == null && (source.target is DropTarget.Home || source.target is DropTarget.Library || source.target is DropTarget.Dock)) menuAnchor = source.bounds
                 }
@@ -838,8 +819,8 @@ internal fun LauncherScreen(
     }
 
     LaunchedEffect(drag.moved, drag.active) {
-        // A category tile stays in the library while it is moved there (the tiles reorder); the left edge turns the page to Home.
-        if (drag.active && drag.moved && drag.source?.target is DropTarget.Library && drag.source?.category == null && pager.currentPage >= homePages) {
+        // An app taken from the App Library goes to the Home page last shown as soon as it moves.
+        if (drag.active && drag.moved && drag.source?.target is DropTarget.Library && pager.currentPage >= homePages) {
             withFrameNanos { }
             pager.scrollToPage(lastHomePage.coerceIn(0, homePages - 1))
         }
@@ -1015,7 +996,7 @@ internal fun LauncherScreen(
             var gestureOriginInWindow by remember { mutableStateOf(Offset.Zero) }
             val pagerInputEnabled = pager.currentPage in -firstHome..visibleHomePages && !drag.active &&
                 widgetSession == null && sheet.isEmpty() && !showFirstRun && selectedId == null &&
-                openFolderId == null && emptyCellIndex == null && createFolderFirstId == null &&
+                openFolderId == null && createFolderFirstId == null &&
                 launcherActivity.backups.preview == null && !launcherActivity.backups.pickerPending &&
                 !launcherActivity.backgrounds.pickerPending && widgets.setupStatus == null &&
                 widgets.reconfigureWidgetId == null && !controlPanelOpen && !spotlightOpen
@@ -2190,11 +2171,6 @@ internal fun Modifier.libraryCardWithoutGlass(): Modifier =
     if (LocalPageGlass.current == null && UnoAesthetic.material(GlassKind.REGULAR) == com.jake.duolauncher.appearance.SurfaceMaterial.CARD)
         cardSurface(Corner.xlarge, Glass, depth = false) else this
 
-/** The top-left cell a category tile from the App Library lands on as a 2 by 2 large folder, keeping the point of the tile the finger holds
- *  under the finger (as a moved widget does). */
-private fun categoryDropIndex(rawIndex: Int, source: DragRegion, grab: Offset): Int =
-    adjustedWidgetDropIndex(rawIndex, WidgetPlacement(0, FOLDER_WIDGET, homeCellPage(rawIndex), 0, 0, 2, 2), source.bounds, grab)
-
 /** The picture of a dropped app or folder gliding from where the finger let it go to its new place (see [DropLanding]). Its own composable,
  *  so the screen's root lambda does not grow past what the release build's optimiser handles. */
 @Composable
@@ -2229,22 +2205,7 @@ private fun DropLandingGhost(landing: DropLanding, drag: HomeDragState, appsById
     }
 }
 
-/** A category tile from the App Library under the finger, as itself: a large folder's face, held where the finger took it. */
-@Composable
-private fun CategoryDragGhost(drag: HomeDragState, lift: Float) {
-    val src = drag.source ?: return
-    val apps = src.category?.let { LibraryCategoryDrag.groups[it] } ?: return
-    val grab = drag.origin - src.bounds.topLeft
-    val density = LocalDensity.current
-    Box(Modifier.offset { IntOffset((drag.pointer.x - drag.rootOrigin.x - grab.x).roundToInt(), (drag.pointer.y - drag.rootOrigin.y - grab.y).roundToInt()) }
-        .size(with(density) { src.bounds.width.toDp() }, with(density) { src.bounds.height.toDp() })
-        .graphicsLayer { val sc = .96f + .08f * lift; scaleX = sc; scaleY = sc; shadowElevation = 18.dp.toPx() * lift
-            shape = LargeFolderRules.shape(); clip = false }) {
-        LargeFolderTile(apps, Modifier.fillMaxSize().testTag("category-drag-ghost")) { }
-    }
-}
-
-/** What is under the finger while something is dragged on Home or out of the App Library: the app, folder, category tile or widget itself.
+/** What is under the finger while something is dragged on Home or out of the App Library: the app, folder or widget itself.
  *  Its own composable: inlined, it made the screen's root lambda too big for the release build's optimiser (a class that failed to verify). */
 @Composable
 private fun DragGhosts(drag: HomeDragState, appsById: Map<String, AppEntry>, layout: HomeLayout, showAppGhost: Boolean, glassEnabled: Boolean,
@@ -2280,8 +2241,6 @@ private fun DragGhosts(drag: HomeDragState, appsById: Map<String, AppEntry>, lay
                 shape = Corner.icon; clip = true }
             .testTag("drag-ghost"))
     }
-    // A category tile is carried as itself, a large folder's face, held where the finger took it.
-    CategoryDragGhost(drag, lift.value)
     // A folder is carried as itself: its glass tile with its apps, not a card with its name.
     drag.source?.appId?.let { layout.folder(it) }?.let { folder ->
         val size = 66.dp

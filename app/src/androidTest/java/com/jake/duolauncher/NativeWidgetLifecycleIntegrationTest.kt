@@ -258,10 +258,10 @@ class NativeWidgetLifecycleIntegrationTest {
             assertFalse("Successful bind/configure results must not remain queued above MainActivity",
                 activityDump.contains("ResultInfo{who=null, request=701") || activityDump.contains("ResultInfo{who=null, request=700"))
 
-            click("My feed")
+            click("My Feed")
             await { find("Back to home")?.isVisibleToUser == true }
             click("Back to home")
-            await { find("My feed")?.isVisibleToUser == true }
+            await { find("My Feed")?.isVisibleToUser == true }
             assertEquals(committedId, model.placement(slot)?.id)
         } finally {
             val cleanupHome = previousHome.takeIf { it.isNotEmpty() && it != "com.jake.duolauncher" }

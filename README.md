@@ -53,12 +53,12 @@ Screenshots show sample data on a phone-sized emulator, and some predate the new
 | Search the web from the island | Open the island, type in its **Search the web** field and press Enter: your browser (Vanadium if installed) opens on the results page |
 | See notifications | Pull down from the top-left of Home (needs the optional shade service, see below) |
 | Open the control panel | Pull down from the top-right of Home: media, volume, brightness, ringer, flashlight, Focus, shortcuts and a hand-off to Android's Quick Settings |
-| Rearrange Home | Long-press empty space and choose **Edit Home** (or an app's **Edit Home**). Icons wiggle and show a **−** badge; drag any icon at once, with no long press, to any free cell (free cells show as faint squares); tap **−** to take an app off Home; **+** adds apps or a widget; **Done** or Back leaves. A drop that just misses a cell lands in the nearest one |
+| Rearrange Home | Hold an empty cell (or choose **Edit Home Screen** from an app's, widget's or folder's menu); moving anything on Home also leaves Home in it. Icons wiggle and show a **−** badge; drag any icon at once, with no long press, to any free cell (the icons make room and the cell under your finger is marked); drag the arc at a widget's or folder's corner to resize it; tap **−** to take an app off Home; **+** adds apps or a widget; **Done** or Back leaves. A drop that just misses a cell lands in the nearest one |
 | Move an app or widget | Long-press, then drag. Hold at a screen edge to change or create a page |
 | Make a folder | Drop an app onto the **middle** of another app. Drop nearer the edge to just move it there. Drop an app on a **large folder** to put it inside |
 | Add to the dock | Drag an app into a free dock slot (move one out first if the dock is full) |
-| Open My feed | Swipe right from the first Home page, or tap the compass |
-| Use split screen | Long-press an app, **Open in split screen**, then pick the second app |
+| Open My Feed | Swipe right from the first Home page, or tap the compass |
+| Use split screen | Long-press an app, **Open in Split Screen**, then pick the second app |
 
 The ring around the clock shows battery, the arcs inside it show Wi-Fi strength, and the dots show cellular strength.
 
@@ -70,7 +70,7 @@ Open **Launcher settings** (swipe up on Home). It is grouped like iOS Settings:
 - **Home:** *Home layout* (icon size, row spacing, dock position, which apps sit on Home, widgets per page, separate layouts for a single page and for a wide window), *Gestures & feel* (app names, the status display, what the pull-downs do, haptics and sounds), *Search*, and *Control panel & Focus* (tile order, panel shortcuts, apps Focus hides).
 - **Island & keyboard:** *Dynamic island* and *Keyboard*.
 - **Privacy:** *Notifications & privacy* (notification access, badges, and a ledger of every permission, what it is for and what it can see).
-- **More:** *News feed*, *Backup*, *Updates*, *Help & setup*.
+- **More:** *My Feed*, *Backup*, *Updates*, *Help & setup*.
 
 ### Widgets, large folders and the widget library
 
@@ -116,7 +116,7 @@ Pulling down for Android's own notification and Quick Settings panels needs an a
 - A dynamic island with Live Updates, music, calls, timers, privacy marks, system alerts, bubbles, a hosted widget and per-app control.
 - A control panel, Focus, Spotlight-style search with app hand-off, badges, and contact search (all optional).
 - An iOS-inspired look in the Inter typeface: liquid-glass dock, widgets, sheets and controls that blur and refract what is behind them (adjustable, with an off switch), continuous corners on icons, panels, sheets and widgets, a spring-scale press with no ripple.
-- My feed: a private RSS/Atom news feed, the page before the first Home page, with no Google account or app. It starts empty and contacts nothing until you add a feed.
+- My Feed: a private RSS/Atom news feed, the page before the first Home page, with no Google account or app. It starts empty and contacts nothing until you add a feed.
 - Uno Keyboard, a local on-screen keyboard.
 - Photo wallpapers, light, dark and sunrise-to-sunset appearance, layout and settings backup, and a self-updater.
 
@@ -133,7 +133,7 @@ No launcher account, server, advertising, analytics or automatic crash upload is
 
 ## Known limits
 
-- My feed works without the Google app, reads RSS 2.0 and Atom with plain summaries, and needs a browser to open stories.
+- My Feed works without the Google app, reads RSS 2.0 and Atom with plain summaries, and needs a browser to open stories.
 - Work apps and widgets remain subject to administrator policy. Private Space is not supported yet, folders do not nest (as on iOS) and are not in the dock yet; the reasons are in [Non-goals](docs/design.md#non-goals-for-now).
 - Imported Android widgets must be bound again; backups exclude widget stacks, photo backgrounds and system widget capabilities. A large folder or widget restored on another phone keeps its apps only where the same apps exist. Known problems and unverified features are listed in [future fixes needed](docs/future-fixes.md).
 - The full-screen rule is landscape only (portrait full-screen apps cannot be detected without reading other apps' windows, which Uno will not do). Moon phase is the mean cycle and can be hours off.

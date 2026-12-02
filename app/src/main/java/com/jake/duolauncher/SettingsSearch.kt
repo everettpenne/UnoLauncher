@@ -103,8 +103,8 @@ internal object SettingsSearch {
         SettingEntry("Keep an assistant log", CustomizationPage.ASSISTANT, "qwen log responses thumbs up down rate feedback tool use export save file improve training"),
         SettingEntry("Let Qwen do tasks", CustomizationPage.ASSISTANT, "assistant agent actions timer note open app reply do it for me"),
         SettingEntry("Ask before every action", CustomizationPage.ASSISTANT, "assistant agent confirm tap first permission"),
-        // News feed
-        SettingEntry("News Feed", CustomizationPage.FEED, "rss headlines my feed articles opml"),
+        // My Feed (once called News Feed: "news" still finds it)
+        SettingEntry("My Feed", CustomizationPage.FEED, "news feed rss headlines articles opml"),
         // Keyboard
         SettingEntry("Uno Keyboard", CustomizationPage.KEYBOARD, "typing ime turn on"),
         SettingEntry("Predictive", CustomizationPage.KEYBOARD, "keyboard suggestions words predictions"),
@@ -152,7 +152,7 @@ internal object SettingsSearch {
         CustomizationPage.ISLAND -> "Island"
         CustomizationPage.KEYBOARD -> "Keyboard"
         CustomizationPage.PRIVACY -> "Notifications & Focus"
-        CustomizationPage.FEED -> "News Feed"
+        CustomizationPage.FEED -> "My Feed"
         CustomizationPage.BACKUP -> "General"
         CustomizationPage.DEBUG -> "Island Debug"
         CustomizationPage.STATUS_GRID -> "Line Up with Status Bar"

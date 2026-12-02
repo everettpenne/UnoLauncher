@@ -67,21 +67,21 @@ internal fun LauncherAppActionSheet(app: AppEntry, placed: Boolean, homePages: I
     Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).verticalScroll(rememberScrollState())
         .padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (moving) IconButton(onClick = { onMoving(false) }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+            if (moving) IconButton(onClick = { onMoving(false) }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(com.jake.duolauncher.R.string.app_options_back)) }
             Image(app.image, null, Modifier.size(48.dp).clip(Corner.icon))
             Spacer(Modifier.width(14.dp)); Column(Modifier.weight(1f)) {
-                Text(if (moving) "Move ${app.label}" else app.label, style = com.jake.duolauncher.appearance.Heads.title)
-                Text("${app.profileLabel} profile", style = MaterialTheme.typography.bodySmall,
+                Text(if (moving) stringResource(com.jake.duolauncher.R.string.app_options_move_title, app.label) else app.label, style = com.jake.duolauncher.appearance.Heads.title)
+                Text(stringResource(com.jake.duolauncher.R.string.app_options_profile, app.profileLabel), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close app options") }
+            IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, stringResource(com.jake.duolauncher.R.string.close_app_options)) }
         }
         if (moving) {
-            ActionRow(Icons.Rounded.ArrowUpward, "Move to first position", onMoveFirst)
-            ActionRow(Icons.Rounded.KeyboardArrowUp, "Move earlier", onMoveEarlier)
-            ActionRow(Icons.Rounded.KeyboardArrowDown, "Move later", onMoveLater)
+            ActionRow(Icons.Rounded.ArrowUpward, stringResource(com.jake.duolauncher.R.string.move_to_first_position), onMoveFirst)
+            ActionRow(Icons.Rounded.KeyboardArrowUp, stringResource(com.jake.duolauncher.R.string.move_earlier), onMoveEarlier)
+            ActionRow(Icons.Rounded.KeyboardArrowDown, stringResource(com.jake.duolauncher.R.string.move_later), onMoveLater)
             HorizontalDivider(Modifier.padding(vertical = 6.dp))
-            repeat(homePages) { page -> ActionRow(Icons.Rounded.GridView, "Move to page ${page + 1}",
+            repeat(homePages) { page -> ActionRow(Icons.Rounded.GridView, stringResource(com.jake.duolauncher.R.string.move_to_page, page + 1),
                 { onMovePage(page) }, Modifier.testTag("app-move-${app.id}-page-$page")) }
         } else {
             // The app's own quick actions come first, as on every other launcher.
@@ -101,13 +101,13 @@ internal fun LauncherAppActionSheet(app: AppEntry, placed: Boolean, homePages: I
                 }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
             }
-            if (placed && onEditHome != null) ActionRow(Icons.Rounded.DragIndicator, "Edit Home", onEditHome, Modifier.testTag("app-edit-home"))
-            if (placed) ActionRow(Icons.Rounded.DragIndicator, "Move on Home", { onMoving(true) })
-            else ActionRow(Icons.Rounded.Home, "Add to Home", onAddOrRemove)
-            onWidgets?.let { ActionRow(Icons.Rounded.Widgets, "Widgets", it) }
-            onSplit?.let { ActionRow(Icons.Rounded.VerticalSplit, "Open in split screen", it, Modifier.testTag("app-split-${app.id}")) }
-            ActionRow(Icons.Rounded.CreateNewFolder, "Create folder", onCreateFolder)
-            ActionRow(Icons.Rounded.Info, "App info", onInfo)
+            if (placed && onEditHome != null) ActionRow(Icons.Rounded.DragIndicator, stringResource(com.jake.duolauncher.R.string.edit_home_screen), onEditHome, Modifier.testTag("app-edit-home"))
+            if (placed) ActionRow(Icons.Rounded.DragIndicator, stringResource(com.jake.duolauncher.R.string.move_on_home), { onMoving(true) })
+            else ActionRow(Icons.Rounded.Home, stringResource(com.jake.duolauncher.R.string.add_to_home_screen), onAddOrRemove)
+            onWidgets?.let { ActionRow(Icons.Rounded.Widgets, stringResource(com.jake.duolauncher.R.string.widgets), it) }
+            onSplit?.let { ActionRow(Icons.Rounded.VerticalSplit, stringResource(com.jake.duolauncher.R.string.open_in_split_screen), it, Modifier.testTag("app-split-${app.id}")) }
+            ActionRow(Icons.Rounded.CreateNewFolder, stringResource(com.jake.duolauncher.R.string.create_folder), onCreateFolder)
+            ActionRow(Icons.Rounded.Info, stringResource(com.jake.duolauncher.R.string.app_info), onInfo)
             if (badgesMuted != null) ActionRow(if (badgesMuted) Icons.Rounded.Notifications else Icons.Rounded.NotificationsOff,
                 stringResource(if (badgesMuted) com.jake.duolauncher.R.string.badges_on_for_app else com.jake.duolauncher.R.string.badges_off_for_app),
                 onToggleBadges, Modifier.testTag("app-toggle-badges"))
@@ -116,29 +116,10 @@ internal fun LauncherAppActionSheet(app: AppEntry, placed: Boolean, homePages: I
                 Modifier.testTag("app-uninstall-${app.id}"), tint = MaterialTheme.colorScheme.error) }
             if (placed) {
                 Spacer(Modifier.height(10.dp)); HorizontalDivider(); Spacer(Modifier.height(4.dp))
-                ActionRow(Icons.Rounded.RemoveCircleOutline, "Remove from Home", onAddOrRemove,
+                ActionRow(Icons.Rounded.RemoveCircleOutline, stringResource(com.jake.duolauncher.R.string.remove_from_home_screen), onAddOrRemove,
                     tint = MaterialTheme.colorScheme.error)
             }
         }
-    }
-}
-
-@Composable
-internal fun EmptySpaceActionSheet(onWidgets: () -> Unit, onWallpaper: () -> Unit,
-    onCustomize: () -> Unit, onClose: () -> Unit, onEditHome: (() -> Unit)? = null) {
-    val maxHeight = with(LocalDensity.current) { (LocalWindowInfo.current.containerSize.height * .75f).toDp() }
-    Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).verticalScroll(rememberScrollState())
-        .padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(com.jake.duolauncher.R.string.home_options), Modifier.weight(1f), style = com.jake.duolauncher.appearance.Heads.title)
-            IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close empty space options") }
-        }
-        Text(stringResource(com.jake.duolauncher.R.string.rearrange_home_add_a_widget_change), style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
-        onEditHome?.let { ActionRow(Icons.Rounded.DragIndicator, "Edit Home", it, Modifier.testTag("empty-space-edit")) }
-        ActionRow(Icons.Rounded.Widgets, "Widgets", onWidgets, Modifier.testTag("empty-space-widgets"))
-        ActionRow(Icons.Rounded.Wallpaper, "Wallpaper", onWallpaper, Modifier.testTag("empty-space-wallpaper"))
-        ActionRow(Icons.Rounded.Tune, "Home settings", onCustomize, Modifier.testTag("empty-space-customize"))
     }
 }
 

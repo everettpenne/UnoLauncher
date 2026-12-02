@@ -252,8 +252,7 @@ private fun Modifier.clearFolderFill(shape: androidx.compose.ui.graphics.Shape, 
             Color.White.copy(alpha = .28f))), shape)
     else clip(shape).background(Glass.copy(alpha = .72f)).border(1.dp, Color.White.copy(alpha = .55f), shape)
 
-/** A large folder's face for [all] (in order): its glass tile and as many icons as fit, the rest in a small cluster in the last place. Home's
- *  large folders and the App Library's category tiles are both drawn with it. */
+/** A large folder's face for [all] (in order): its glass tile and as many icons as fit, the rest in a small cluster in the last place. */
 @Composable
 internal fun LargeFolderTile(all: List<AppEntry>, modifier: Modifier, onOpenOptions: () -> Unit) {
     // The same material as Home's widgets and a folder's small tile (see folderSurface), so a folder grown large reads as the same folder,

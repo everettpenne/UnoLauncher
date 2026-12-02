@@ -11,14 +11,14 @@ To make Uno Launcher the launcher, choose **Set as home app** in Launcher settin
 ## Move around Home
 
 - Swipe horizontally across Home, the dock, or the right rail to move one page per gesture.
-- Swipe right from Home 1 for **My feed**. On a fresh install the feed page is empty: it offers the GrapheneOS announcements and release feeds, and nothing is contacted until you tap one. Swipe left, press Back, or use its right-pointing arrow to return.
+- Swipe right from Home 1 for **My Feed**. On a fresh install the feed page is empty: it offers the GrapheneOS announcements and release feeds, and nothing is contacted until you tap one. Swipe left, press Back, or use its right-pointing arrow to return.
 - Swipe past the last Home page for **All apps**. Its **Search apps** field always searches installed apps locally.
-- The dock and its search control stay on the right. The page controls also open My feed or All apps.
-- Pressing the system Home control from an app returns to the Home page or pair of pages you last had visible. From All apps, search, or My feed it returns to the last Home view.
+- The dock and its search control stay on the right. The page controls also open My Feed or All apps.
+- Pressing the system Home control from an app returns to the Home page or pair of pages you last had visible. From All apps, search, or My Feed it returns to the last Home view.
 
 ## Customize Home
 
-Swipe up anywhere on Home to open **Launcher settings** (not when the swipe starts on a widget that scrolls itself). You can also long press an empty Home cell to open **Add to Home**, then choose **Widgets**, **Wallpaper**, or **Launcher settings**. If every cell is occupied, long press the slim wallpaper margin at the left edge of the grid. The settings are grouped like iOS Settings:
+Swipe up anywhere on Home to open **Launcher settings** (not when the swipe starts on a widget that scrolls itself). You can also hold an empty Home cell to start Edit Home, then tap **+** for widgets, apps and **Customize**. If every cell is occupied, hold the slim wallpaper margin at the left edge of the grid. The settings are grouped like iOS Settings:
 
 - **Appearance › Look:** one look for the whole launcher. **Standard** is Android's: panels, menus, folders, the feed and the App Library are plain cards, and Home's dock, page dots and search pill are clear glass; widgets are cards. **Frosted** is iOS's frosted glass everywhere, with frosted widget tiles. **Hyper** is Uno's hyper glass (nearly clear panes with grain), hyper glass widget tiles and Hyper Glass icons. A widget's own tile and an icon style you choose (Themed, Tinted, Dark) are kept. **Reduce Transparency** draws every panel and widget as a plain card, which is lighter work for the phone. Widget Tiles sets what Home's widgets sit on, to mix looks.
 - **Appearance:** **wallpaper & glass** (launcher photos, Android wallpaper, liquid glass, color from wallpaper, light and dark) and **app icons** (original, themed or tinted by your wallpaper, dark, or Hyper Glass). Hyper Glass puts each app's picture inside a crystal-like glass: sharp in the middle, bent and pooled towards a bevelled edge, with a thin blue fringe where the light splits. Its looks are White on Black and Black on White (the same glass with picture and card swapped), App Colors on Black, App Colors on White, App Colors on Clear, White on Clear and White on Accent.
@@ -27,7 +27,7 @@ Swipe up anywhere on Home to open **Launcher settings** (not when the swipe star
 - **Notifications & privacy:** notification access, badges, how much a new notification's card shows, hidden apps, Focus, and what every permission can see (the permission ledger).
 - **Gestures & feel:** app names, the upper-right status display, pull-down and right-hand swipes, the control panel's tiles and shortcuts, haptics and sounds.
 - **Search:** the Google button, suggestions, and contacts.
-- **News feed:** your own headlines on My feed.
+- **My Feed:** your own headlines on the My Feed page.
 - **Keyboard:** the Uno Keyboard's suggestions, autocorrect, haptics and one-handed mode.
 - **Backup & about:** save or restore your layout and settings, updates, and help & setup.
 
@@ -49,7 +49,7 @@ Hold an app, then drag it to an empty cell, another page, or a vacant dock posit
 
 Dragging between Home and the dock moves the shortcut instead of duplicating it. The dock holds four apps. When it is full, Uno Launcher shows **Dock full • Move an app out first** and rejects a new arrival; it never evicts an app automatically. Existing dock apps can still be reordered. Drag a Home or dock shortcut to **Remove** to remove the shortcut without uninstalling the app.
 
-Long press and release an app for options such as **Move on Home**, **Create folder**, **App info**, or **Remove from Home**. **All apps** remains the complete installed-app catalog even when a shortcut is removed.
+Long press and release an app for options such as **Move on Home**, **Create Folder**, **App Info**, or **Remove from Home**. **All apps** remains the complete installed-app catalog even when a shortcut is removed.
 
 If Android exposes a managed profile, **All apps** shows **Personal** and **Work** filters. A paused profile shows **Work apps are paused** and **Turn on work apps**. Availability and cross-profile widget access remain controlled by the profile administrator.
 

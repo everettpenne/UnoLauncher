@@ -500,13 +500,12 @@ internal fun SharedHomeGrid(
                             androidx.compose.ui.geometry.Rect(b.center.x - iconSize * density.density / 2f, b.top,
                                 b.center.x + iconSize * density.density / 2f, b.top + iconSize * density.density) } }
                         .homeWiggle(editing && !drag.active && live?.shownFolderId != folder.id, folder.id.hashCode())
-                        .testTag("home-folder-${folder.id}"), labelHidden = arcShown(subject), onClick = { onFolder(folder.id) })
+                        .testTag("home-folder-${folder.id}"), onClick = { onFolder(folder.id) })
                 arcs += ArcFrame(subject, folder.title, with(density) { place.x.toDp() } + (cellWidth - iconSize.dp) / 2, with(density) { place.y.toDp() },
                     iconSize.dp, iconSize.dp, (iconSize * .24f).dp, 1, 1, localIndex % GRID_COLUMNS, row)
             }
         }
         pageWidgets.forEach { placement ->
-            if (placement.slot == drag.roomOnlySlot) return@forEach
             key("widget-${placement.slot}") {
                 // A widget scales with the icons beside it (Icon Size): it grows or shrinks about its own centre by the same amount an icon grows out of
                 // its box, so its top and bottom still meet the icons' and a square widget stays square.

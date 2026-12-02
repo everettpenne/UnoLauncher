@@ -82,7 +82,7 @@ class CustomizationNavigationIntegrationTest {
         // A held app opens the iOS-style menu; its More row opens the full options sheet this test is about.
         compose.onNodeWithTag("app-more-$appId").performClick()
         compose.onNodeWithText("Move on Home").performClick()
-        compose.onNodeWithText("Move to first position").assertIsDisplayed()
+        compose.onNodeWithText("Move to First Position").assertIsDisplayed()
         UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
         compose.waitForIdle()
         compose.onNodeWithText("Move on Home").assertIsDisplayed()

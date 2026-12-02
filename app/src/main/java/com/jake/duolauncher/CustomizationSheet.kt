@@ -263,7 +263,7 @@ private fun OverviewPage(state: LauncherState, model: LauncherModel, isDefaultHo
         row { NavRow("Search", "customization-search", icon = Icons.Rounded.Search, iconTint = Color(0xFF8E8E93), order = 3) { onPage(CustomizationPage.SEARCH) } }
         row { NavRow("Assistant", "customization-assistant", icon = Icons.Rounded.AutoAwesome, iconTint = Color(0xFFBF5AF2), order = 4) { onPage(CustomizationPage.ASSISTANT) } }
         row { NavRow("Keyboard", "customization-keyboard", icon = Icons.Rounded.Keyboard, iconTint = Color(0xFF8E8E93), order = 5) { onPage(CustomizationPage.KEYBOARD) } }
-        row { NavRow("News Feed", "customization-feed", icon = Icons.Rounded.RssFeed, iconTint = IosOrange, order = 6) { onPage(CustomizationPage.FEED) } }
+        row { NavRow("My Feed", "customization-feed", icon = Icons.Rounded.RssFeed, iconTint = IosOrange, order = 6) { onPage(CustomizationPage.FEED) } }
     }
     SettingsGroup {
         row { NavRow("Notifications & Focus", "customization-privacy", icon = Icons.Rounded.Notifications, iconTint = Color(0xFFFF3B30), order = 7) { onPage(CustomizationPage.PRIVACY) } }
@@ -390,8 +390,8 @@ private fun LauncherHelp(
         row { HelpSection(Icons.Rounded.SwipeDown, "Notifications and Quick Settings",
             "Optional. Swiping down on Home can open the system panels, but Android only allows that through an accessibility service you turn on yourself. It can’t read your screen or see other apps, and you can turn it off any time in Settings › Accessibility. If you decline, swiping down on Home just does nothing.") }
         row { ActionRow("Set Up Shade Gestures", "help-shade-setup", onClick = onShadeSetup) }
-        row { HelpSection(Icons.Rounded.Explore, "My feed",
-            "Swipe right from the first Home page for your own news: the feeds you add under News Feed, and nothing else. Uno Launcher fetches only those, and only when you open the page or refresh it.") }
+        row { HelpSection(Icons.Rounded.Explore, "My Feed",
+            "Swipe right from the first Home page for your own news: the feeds you add under My Feed in Settings, and nothing else. Uno Launcher fetches only those, and only when you open the page or refresh it.") }
     }
 }
 

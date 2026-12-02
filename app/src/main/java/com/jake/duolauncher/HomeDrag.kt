@@ -23,10 +23,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 internal data class DropLanding(val id: String, val from: Offset, val sizePx: Float, val token: Long = System.nanoTime())
 
 internal data class DragRegion(val target: DropTarget, val bounds: Rect, val appId: String?, val page: Int?,
-    val widgetId: Int? = null, val folderId: String? = null, val scope: String? = null,
-    /** A category tile in the App Library (its name): carried to be reordered there, or to Home to become a large folder. */
-    val category: String? = null) {
-    val movable get() = appId != null || (widgetId != null && widgetId != EMPTY_WIDGET) || category != null
+    val widgetId: Int? = null, val folderId: String? = null, val scope: String? = null) {
+    val movable get() = appId != null || (widgetId != null && widgetId != EMPTY_WIDGET)
 }
 
 @Stable
@@ -57,9 +55,6 @@ internal class HomeDragState {
     /** The drop gliding into place (see [DropLanding]), and where its place is now (root px), reported by the place itself. */
     var landing by mutableStateOf<DropLanding?>(null)
     var landingTarget by mutableStateOf<Rect?>(null)
-    /** A widget Home draws only as the room it takes (icons step aside for it) while the thing it stands for is under the finger: a category
-     *  tile from the App Library held over Home, shown as the large folder it will become. */
-    var roomOnlySlot by mutableStateOf<Int?>(null)
     val active get() = source != null
     fun hit(point: Offset, pages: Set<Int>) = regions.values
         .filter { (it.page == null || it.page in pages) && it.bounds.contains(point) &&
@@ -77,7 +72,7 @@ internal class HomeDragState {
 
     /** A drop that just misses every cell (in a margin, or beside the grid) lands in the nearest Home cell instead of being lost. */
     private fun nearestHomeCell(point: Offset, pages: Set<Int>): DragRegion? {
-        if (source?.appId == null && source?.target !is DropTarget.Widget && source?.category == null) return null
+        if (source?.appId == null && source?.target !is DropTarget.Widget) return null
         val cells = regions.values.filter { it.target is DropTarget.Home && (it.page == null || it.page in pages) && it.scope == activeSourceScope }
         val reach = cells.maxOfOrNull { it.bounds.height }?.times(.75f) ?: return null
         return HomeEditLogic.nearest(point, cells.map { it to it.bounds }, reach)
@@ -90,7 +85,7 @@ internal class HomeDragState {
                 // same Widget target again. Never let that preview shadow the Home cells
                 // beneath it. Widgets always move through the cell grid.
                 is DropTarget.Widget -> false
-                is DropTarget.Home -> source?.appId != null || source?.target is DropTarget.Widget || source?.category != null
+                is DropTarget.Home -> source?.appId != null || source?.target is DropTarget.Widget
                 is DropTarget.Dock -> source?.appId != null
                 is DropTarget.Folder -> source?.appId != null && source?.target !is DropTarget.Folder
                 DropTarget.Remove -> source?.target !is DropTarget.Library
@@ -131,12 +126,12 @@ internal fun dragEdgeDirection(point: Offset, window: Rect, edgeWidth: Float): I
 
 @Composable
 internal fun Modifier.dropRegion(drag: HomeDragState, target: DropTarget, appId: String? = null, page: Int? = null,
-    widgetId: Int? = null, folderId: String? = null, scope: String? = null, category: String? = null): Modifier {
+    widgetId: Int? = null, folderId: String? = null, scope: String? = null): Modifier {
     val owner = remember { Any() }
     DisposableEffect(drag, target, owner) { onDispose { drag.unregister(owner, target) } }
     SideEffect { drag.update(owner, target, appId, page, widgetId, folderId, scope) }
     return onGloballyPositioned { coordinates ->
-        drag.register(owner, DragRegion(target, coordinates.boundsInRoot(), appId, page, widgetId, folderId, scope, category))
+        drag.register(owner, DragRegion(target, coordinates.boundsInRoot(), appId, page, widgetId, folderId, scope))
     }
 }
 

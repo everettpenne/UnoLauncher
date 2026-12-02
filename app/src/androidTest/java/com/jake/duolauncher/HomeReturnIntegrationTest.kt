@@ -147,7 +147,7 @@ class HomeReturnIntegrationTest {
             shell("input keyevent KEYCODE_HOME")
             waitForReturnedPage(expected)
 
-            click("My feed")
+            click("My Feed")
             await { node("Feed", state = true)?.isVisibleToUser == true }
             shell("input keyevent KEYCODE_HOME")
             waitForReturnedPage(expected)

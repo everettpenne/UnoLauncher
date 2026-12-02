@@ -140,7 +140,7 @@ internal fun PageStrip(
                 } else Modifier),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             if (showCompass) IconButton(onClick = onFeed, Modifier.size(PageStripLayout.ICON_DP.dp).testTag("feed-page-link")) {
-                Icon(Icons.Rounded.Explore, "My feed", tint = ink.soft(.65f), modifier = Modifier.size(17.dp))
+                Icon(Icons.Rounded.Explore, androidx.compose.ui.res.stringResource(com.jake.duolauncher.R.string.my_feed), tint = ink.soft(.65f), modifier = Modifier.size(17.dp))
             }
             if (dotsMode) repeat(visibleHomePages) { index ->
                 Box(Modifier.size(PageStripLayout.DOT_DP.dp).clip(CircleShape)

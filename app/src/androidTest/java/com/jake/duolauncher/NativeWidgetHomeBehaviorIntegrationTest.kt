@@ -200,9 +200,9 @@ class NativeWidgetHomeBehaviorIntegrationTest {
                 assertEquals(assignedId, model.placement(slot)?.id)
             }
             assertFalse(shell("dumpsys activity activities").contains("ResultInfo{who=null, request=701"))
-            click("My feed")
+            click("My Feed")
             await { find("Back to home")?.isVisibleToUser == true }
-            click("Back to home"); await { find("My feed")?.isVisibleToUser == true }
+            click("Back to home"); await { find("My Feed")?.isVisibleToUser == true }
         } catch (failure: Throwable) {
             primaryFailure = failure
             throw failure

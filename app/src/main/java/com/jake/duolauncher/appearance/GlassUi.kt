@@ -315,7 +315,7 @@ internal fun GlassTextField(value: String, onValueChange: (String) -> Unit, modi
             Box(Modifier.fillMaxWidth().heightIn(min = minHeight).clip(shape).background(ink.copy(alpha = .08f))
                 .border(BorderStroke(1.dp, ink.copy(alpha = .16f)), shape).padding(horizontal = 12.dp, vertical = 12.dp),
                 contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart) {
-                if (value.isEmpty() && placeholder.isNotEmpty()) Text(placeholder, color = ink.copy(alpha = .45f), style = UnoType.subheadline)
+                if (value.isEmpty() && placeholder.isNotEmpty()) Text(placeholder, color = ink.copy(alpha = .68f), style = UnoType.subheadline)   // .45 measured 2.3:1 on the field; this is about 4.5:1
                 inner()
             }
         })

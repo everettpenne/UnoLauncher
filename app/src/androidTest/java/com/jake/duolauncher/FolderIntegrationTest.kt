@@ -57,7 +57,7 @@ class FolderIntegrationTest {
             compose.onNode(hasAnyAncestor(hasTestTag("home-app-${first.id}")) and hasContentDescription(first.label),
                 useUnmergedTree = true)
                 .performSemanticsAction(SemanticsActions.OnLongClick)
-            compose.onNodeWithText("Create folder").performClick()
+            compose.onNodeWithText("Create Folder").performClick()
             compose.onNodeWithTag("folder-app-${second.id}").performScrollTo().performClick()
             compose.waitUntil(5_000) { model().state.value.folders.size == fixture.folders.size + 1 }
             val folder = model().state.value.folders.first { it.id !in before.folders.map(FolderEntry::id) }

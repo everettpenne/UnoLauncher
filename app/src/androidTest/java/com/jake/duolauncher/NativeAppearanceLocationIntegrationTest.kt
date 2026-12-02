@@ -189,11 +189,11 @@ class NativeAppearanceLocationIntegrationTest {
             assertArrayEquals(photoBefore, backgroundFile.takeIf(File::isFile)?.readBytes())
 
             click("Close settings")
-            await { find("My feed")?.isVisibleToUser == true }
-            click("My feed")
+            await { find("My Feed")?.isVisibleToUser == true }
+            click("My Feed")
             await { find("Back to home")?.isVisibleToUser == true }
             click("Back to home")
-            await { find("My feed")?.isVisibleToUser == true }
+            await { find("My Feed")?.isVisibleToUser == true }
             assertEquals(launcherBefore, launcherPrefs.all.toMap())
             assertEquals(appearanceBefore, appearancePrefs.all.toMap())
             assertEquals(backgroundBefore, backgroundPrefs.all.toMap())

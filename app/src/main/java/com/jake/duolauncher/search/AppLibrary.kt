@@ -37,10 +37,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.semantics.contentDescription
 
 @Composable
 internal fun AppLibrary(
@@ -100,9 +96,6 @@ internal fun AppLibrary(
         }
     }
     val otherLabel = stringResource(com.jake.duolauncher.R.string.library_other)
-    // Categories are a grid of tiles (see CategoryGrid); tapping a tile's glass opens that category as a list, as a folder opens.
-    var openCategory by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(categorize) { if (!categorize) openCategory = null }
     val groups = remember(visibleApps, categorize, categories, otherLabel) {
         val known = categories
         if (categorize && known != null) AppCategories.group(visibleApps, { known[it.packageName] ?: android.content.pm.ApplicationInfo.CATEGORY_UNDEFINED },
@@ -110,15 +103,6 @@ internal fun AppLibrary(
         else visibleApps.groupBy {
             it.label.firstOrNull()?.takeIf(Char::isLetter)?.uppercaseChar()?.toString() ?: "#"
         }
-    }
-    val tileGrid = categorize && categories != null && openCategory == null
-    val savedOrder = LibraryCategoryOrder.saved
-    val tileOrder = remember(groups, savedOrder, tileGrid) { if (tileGrid) LibraryCategoryRules.order(groups.keys.toList(), savedOrder) else emptyList() }
-    SideEffect { if (tileGrid) LibraryCategoryDrag.groups = groups }
-    val listed = when {
-        tileGrid -> emptyMap()
-        categorize && openCategory != null -> groups.filterKeys { it == openCategory }
-        else -> groups
     }
     // On Home the library is a liquid-glass panel over the wallpaper. Heavier blur than the
     // dock keeps the long list legible; the lens still bends the panel's rim.
@@ -181,22 +165,14 @@ internal fun AppLibrary(
                 }
                 if (groups.isEmpty() && contacts.isEmpty() && smart == null) item {
                     if (state.loading) SkeletonRows(6, Modifier.testTag("library-loading"))
-                    else if (!tileGrid) StateMessage(androidx.compose.material.icons.Icons.Rounded.SearchOff, stringResource(com.jake.duolauncher.R.string.library_none_title),
+                    else StateMessage(androidx.compose.material.icons.Icons.Rounded.SearchOff, stringResource(com.jake.duolauncher.R.string.library_none_title),
                         stringResource(com.jake.duolauncher.R.string.library_none_message), tag = "library-none")
                 }
                 // Each group's header is an opaque badge of one colour from the accent's ramp, turning through the ramp group by group: a big
                 // letter in a scalloped badge for A to Z, the category's name and count in a tonal pill for categories. Opaque, so the rows
                 // scrolling under the sticky header never show through it.
                 val accent = libraryAccent
-                if (categorize && openCategory != null) item("category-back") {
-                    GlassChip(selected = false, onClick = { openCategory = null }, label = { Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.ChevronLeft, null, Modifier.size(18.dp)); Text(stringResource(com.jake.duolauncher.R.string.library_categories)) } },
-                        modifier = Modifier.padding(bottom = 4.dp).testTag("library-category-back"))
-                }
-                if (tileGrid && groups.isNotEmpty()) item("category-grid") {
-                    CategoryGrid(tileOrder, groups, drag, page, ink, onOpen = { openCategory = it })
-                }
-                listed.entries.forEachIndexed { groupIndex, (letter, entries) ->
+                groups.entries.forEachIndexed { groupIndex, (letter, entries) ->
                     val tone = com.jake.duolauncher.appearance.TonalRamp.tone(accent, dark = false, index = groupIndex)
                     val heading: @Composable () -> Unit = {
                         Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -284,48 +260,3 @@ internal fun AppLibrary(
 
 /** Rows and cards in the library nest in its panel: the panel's 32 dp corner less the 16 dp they sit in from its edge. */
 private val LibraryRowShape = Corner.inside(32.dp, 16.dp)
-
-/**
- * The Categories view: a tile for each category, two across, each the face of a 2 by 2 large folder (its first apps at full size, the rest
- * in a small cluster) with the category's name under it. A tile held and dragged is carried by the launcher's own drag (see LauncherScreen):
- * here the other tiles make room where it would go, gliding on Home's spring, and the order is saved when it is let go here. Taken to the left
- * edge, the page turns to Home, where it lands as a large folder.
- */
-@Composable
-private fun CategoryGrid(order: List<String>, groups: Map<String, List<AppEntry>>, drag: HomeDragState?, page: Int?, ink: Color, onOpen: (String) -> Unit) {
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    BoxWithConstraints(Modifier.fillMaxWidth().onGloballyPositioned { origin = it.positionInRoot() }.testTag("library-category-grid")) {
-        val gap = 14.dp
-        val tileW = (maxWidth - gap) / LibraryCategoryRules.COLUMNS
-        val rowH = tileW + 26.dp + gap
-        val tilePx = with(density) { tileW.toPx() }; val gapPx = with(density) { gap.toPx() }; val rowPx = with(density) { rowH.toPx() }
-        fun place(index: Int) = androidx.compose.ui.geometry.Offset((index % LibraryCategoryRules.COLUMNS) * (tilePx + gapPx), (index / LibraryCategoryRules.COLUMNS) * rowPx)
-        val dragged = drag?.source?.category?.takeIf { drag.active && it in order }
-        // Where the held tile would go: the place nearest the finger. Read in derived state, so only a change of place recomposes the grid.
-        val shown by remember(order, dragged, drag) { derivedStateOf {
-            if (dragged == null || drag?.moved != true) order
-            else LibraryCategoryRules.slotUnder(drag.pointer - origin, order.indices.map { i ->
-                androidx.compose.ui.geometry.Rect(place(i), androidx.compose.ui.geometry.Size(tilePx, tilePx)) })
-                ?.let { LibraryCategoryRules.move(order, dragged, it) } ?: order
-        } }
-        SideEffect { LibraryCategoryDrag.previewOrder = if (dragged != null) shown else null }
-        Box(Modifier.fillMaxWidth().height(rowH * ((order.size + 1) / LibraryCategoryRules.COLUMNS))) {
-            order.forEach { name ->
-                val apps = groups[name] ?: return@forEach
-                key(name) {
-                    val at = place(shown.indexOf(name).coerceAtLeast(0))
-                    val offset by androidx.compose.animation.core.animateIntOffsetAsState(
-                        androidx.compose.ui.unit.IntOffset(at.x.toInt(), at.y.toInt()), HomeMotion.offset, label = "category tile")
-                    Column(Modifier.offset { offset }.width(tileW).alpha(if (name == dragged && drag?.moved == true) 0f else 1f),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
-                        com.jake.duolauncher.folders.LargeFolderTile(apps, Modifier.fillMaxWidth().aspectRatio(1f)
-                            .then(if (drag != null) Modifier.dropRegion(drag, DropTarget.Library("category:$name"), page = page, category = name) else Modifier)
-                            .semantics { contentDescription = name }.testTag("library-category-$name"), onOpenOptions = { onOpen(name) })
-                        Text(name, Modifier.padding(top = 6.dp), color = ink, style = UnoType.caption1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        }
-    }
-}

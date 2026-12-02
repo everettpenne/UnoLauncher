@@ -60,8 +60,9 @@ class CustomizationNavigationIntegrationTest {
         val blocked = before.widgetPlacements.flatMapTo(mutableSetOf()) { it.coveredIndices() }
         val empty = (0 until HOME_CELLS).first { before.slotAt(it) == null && it !in blocked }
 
+        // Holding empty space enters Edit Home; the + menu's Customize opens the sheet on its Appearance (wallpaper) page.
         compose.onNodeWithTag("home-cell-$empty").performSemanticsAction(SemanticsActions.OnLongClick)
-        compose.onNodeWithTag("empty-space-wallpaper").performClick()
+        compose.chooseFromEditHomeAddMenu("home-edit-customize")
         // The page now opens with the built-in scene picker above the photo button, so the button can be below the fold.
         compose.onNodeWithTag("background-choose").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("wallpaper-preview").assertExists()

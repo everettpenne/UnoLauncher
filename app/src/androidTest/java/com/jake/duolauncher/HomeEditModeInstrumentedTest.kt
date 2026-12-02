@@ -33,9 +33,8 @@ class HomeEditModeInstrumentedTest {
     }
 
     private fun enterEditMode(freeIndex: Int) {
+        // Holding empty space goes straight into Edit Home (no menu in between).
         compose.onNodeWithTag("home-cell-$freeIndex").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
-        compose.waitUntil(10_000) { present("empty-space-edit") }
-        compose.onNodeWithTag("empty-space-edit").performClick()
         compose.waitUntil(10_000) { present("home-edit-done") }
     }
 

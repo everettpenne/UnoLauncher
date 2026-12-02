@@ -144,7 +144,7 @@ class NativeWidgetHomeBehaviorIntegrationTest {
                 slot = model.nextWidgetSlot()
             }
             tap("Home page 2")
-            openNativeHomeCustomization(automation) { click("Home settings") }; click("Home Screen")
+            openNativeHomeCustomization(automation) { click("Add to Home"); click("Customize"); click("Back") }; click("Home Screen")
             clickAfterScrolling("Add Widget")
             val label = provider.loadLabel(main.packageManager).toString()
             search(label); await { find(label)?.isVisibleToUser == true }; click(label)

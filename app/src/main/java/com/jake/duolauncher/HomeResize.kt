@@ -30,6 +30,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -60,17 +61,28 @@ internal data class LiveResize(val subject: ResizeSubject, val spanX: Int, val s
 /** What the grid asks of the screen while a corner is dragged: [drag] with the size the finger points at (the screen checks it fits and
  *  shows Home at that size), and [end] when the finger lifts ([keep]) or the gesture is cancelled. */
 internal class HomeResizeActions(val live: LiveResize?, val canResize: (ResizeSubject) -> Boolean,
-    val drag: (ResizeSubject, Int, Int) -> Unit, val end: (keep: Boolean) -> Unit)
+    val drag: (ResizeSubject, Int, Int) -> Unit, val end: (keep: Boolean) -> Unit,
+    /** The key of the one thing whose arc shows outside Edit Home: the widget or folder whose hold menu is open. */
+    val held: String? = null)
 internal val LocalHomeResize = compositionLocalOf<HomeResizeActions?> { null }
 
 /** The folders as Home shows them now (with a resize under way, a large folder being shrunk is already a folder). Null: the saved ones. */
 internal val LocalPreviewFolders = compositionLocalOf<List<FolderEntry>?> { null }
 
+/** An arc's resize, run in whichever pointer scope got the touch: [down] is the press, and the second argument turns that scope's positions
+ *  into root coordinates. Returns when the finger lifts or the gesture is cancelled. */
+internal typealias ArcGrab = suspend androidx.compose.ui.input.pointer.AwaitPointerEventScope.(androidx.compose.ui.input.pointer.PointerInputChange, (Offset) -> Offset) -> Unit
+
 /** Where the resize arcs are on screen (root coordinates), so the Home drag leaves a touch there to the arc. */
 internal object ResizeArcBounds {
     private val bounds = mutableMapOf<String, androidx.compose.ui.geometry.Rect>()
-    fun set(key: String, rect: androidx.compose.ui.geometry.Rect?) { if (rect == null) bounds.remove(key) else bounds[key] = rect }
+    private val grabs = mutableMapOf<String, ArcGrab>()
+    fun set(key: String, rect: androidx.compose.ui.geometry.Rect?, grab: ArcGrab? = null) {
+        if (rect == null) { bounds.remove(key); grabs.remove(key) } else { bounds[key] = rect; if (grab != null) grabs[key] = grab }
+    }
     fun contains(point: Offset) = bounds.values.any { it.contains(point) }
+    /** The resize of the arc at [point] (root px), for a layer drawn over Home that got the touch instead (the hold menu's dim). */
+    fun grab(point: Offset): ArcGrab? = bounds.entries.firstOrNull { it.value.contains(point) }?.let { grabs[it.key] }
 }
 
 /**
@@ -313,36 +325,53 @@ internal fun ResizeArc(subject: ResizeSubject, label: String, frameX: Dp, frameY
     val rows = rememberUpdatedState(rowTopPx)
     val pitch = rememberUpdatedState(cellWidthPx)
     val act = rememberUpdatedState(actions)
+    val grab: ArcGrab = remember(subject) { { down, toRoot ->
+        down.consume()
+        val (sx, sy, cr) = latest.value
+        val (c, r) = cr
+        val start = toRoot(down.position)
+        var last = sx to sy
+        var ended = false
+        ResizeStretch.pull = ResizePull(subject.key, sx, sy, Offset.Zero)
+        while (!ended) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (!change.pressed) { ResizeStretch.pull = null; act.value.end(true); ended = true; break }
+            if (change.positionChange() != Offset.Zero) change.consume()
+            val now = toRoot(change.position)
+            ResizeStretch.pull = ResizePull(subject.key, sx, sy, now - start)
+            val w = HomeResizeRules.spanAcross(sx, c, now.x - start.x, pitch.value)
+            val h = HomeResizeRules.spanDown(sy, r, now.y - start.y, rows.value)
+            if (w to h != last) { last = w to h; act.value.drag(subject, w, h) }
+        }
+        if (!ended) { ResizeStretch.pull = null; act.value.end(false) }
+    } }
+    // A screen reader resizes a step at a time, in place of the drag.
+    val wider = androidx.compose.ui.res.stringResource(R.string.resize_wider); val narrower = androidx.compose.ui.res.stringResource(R.string.resize_narrower)
+    val taller = androidx.compose.ui.res.stringResource(R.string.resize_taller); val shorter = androidx.compose.ui.res.stringResource(R.string.resize_shorter)
+    fun step(dw: Int, dh: Int): Boolean {
+        val (sx, sy, cr) = latest.value
+        val w = (sx + dw).coerceIn(1, GRID_COLUMNS - cr.first); val h = (sy + dh).coerceIn(1, GRID_ROWS - cr.second)
+        if (w == sx && h == sy) return false
+        act.value.drag(subject, w, h); act.value.end(true); return true
+    }
     androidx.compose.runtime.DisposableEffect(subject.key) { onDispose { ResizeArcBounds.set(subject.key, null) } }
     Box(Modifier
         .offset(x = frameX + width - touch / 2 - cornerRadius * .29f, y = frameY + height - touch / 2 - cornerRadius * .29f)
         .size(touch)
         .onGloballyPositioned { val p = it.positionInRoot(); origin[0] = p.x; origin[1] = p.y
-            ResizeArcBounds.set(subject.key, androidx.compose.ui.geometry.Rect(p, Size(it.size.width.toFloat(), it.size.height.toFloat()))) }
-        .semantics { contentDescription = "Resize $label" }
+            ResizeArcBounds.set(subject.key, androidx.compose.ui.geometry.Rect(p, Size(it.size.width.toFloat(), it.size.height.toFloat())), grab) }
+        .semantics {
+            contentDescription = "Resize $label"
+            customActions = listOf(
+                androidx.compose.ui.semantics.CustomAccessibilityAction(wider) { step(1, 0) }, androidx.compose.ui.semantics.CustomAccessibilityAction(narrower) { step(-1, 0) },
+                androidx.compose.ui.semantics.CustomAccessibilityAction(taller) { step(0, 1) }, androidx.compose.ui.semantics.CustomAccessibilityAction(shorter) { step(0, -1) })
+        }
         .testTag("resize-arc-${subject.key}")
         .pointerInput(subject) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
-                down.consume()
-                val (sx, sy, cr) = latest.value
-                val (c, r) = cr
-                val start = Offset(origin[0] + down.position.x, origin[1] + down.position.y)
-                var last = sx to sy
-                var ended = false
-                ResizeStretch.pull = ResizePull(subject.key, sx, sy, Offset.Zero)
-                while (!ended) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    if (!change.pressed) { ResizeStretch.pull = null; act.value.end(true); ended = true; break }
-                    if (change.positionChange() != Offset.Zero) change.consume()
-                    val now = Offset(origin[0] + change.position.x, origin[1] + change.position.y)
-                    ResizeStretch.pull = ResizePull(subject.key, sx, sy, now - start)
-                    val w = HomeResizeRules.spanAcross(sx, c, now.x - start.x, pitch.value)
-                    val h = HomeResizeRules.spanDown(sy, r, now.y - start.y, rows.value)
-                    if (w to h != last) { last = w to h; act.value.drag(subject, w, h) }
-                }
-                if (!ended) { ResizeStretch.pull = null; act.value.end(false) }
+                grab(down) { Offset(origin[0] + it.x, origin[1] + it.y) }
             }
         }) {
         Canvas(Modifier.size(touch).graphicsLayer { val s = 1f + .18f * lift; scaleX = s; scaleY = s }) {
@@ -352,9 +381,10 @@ internal fun ResizeArc(subject: ResizeSubject, label: String, frameX: Dp, frameY
             val corner = cornerRadius.toPx().coerceIn(12.dp.toPx(), 30.dp.toPx())
             val r = corner + 5.dp.toPx()
             val centre = Offset(size.width / 2 - corner * .71f, size.height / 2 - corner * .71f)
-            drawArc(Color.Black.copy(alpha = .22f), 5f, 80f, false, Offset(centre.x - r, centre.y - r), Size(r * 2, r * 2),
+            // White, with a thin dark edge under it on the same path, so it reads on any wallpaper: a translucent white went grey on a pale one.
+            drawArc(Color.Black.copy(alpha = .35f), 5f, 80f, false, Offset(centre.x - r, centre.y - r), Size(r * 2, r * 2),
                 style = Stroke(6.dp.toPx(), cap = StrokeCap.Round))
-            drawArc(Color.White.copy(alpha = .78f + .22f * lift), 5f, 80f, false, Offset(centre.x - r, centre.y - r), Size(r * 2, r * 2),
+            drawArc(Color.White, 5f, 80f, false, Offset(centre.x - r, centre.y - r), Size(r * 2, r * 2),
                 style = Stroke(4.dp.toPx(), cap = StrokeCap.Round))
         }
     }

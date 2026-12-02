@@ -46,13 +46,21 @@ class LeadingWidgetInteractionIntegrationTest {
     private fun root() = compose.onNodeWithTag("launcher-root")
     private fun center(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.center
 
+    /**
+     * Holds the empty cell [index] (which now enters Edit Home), then the + menu's Add widget. The picker opened this way targets the
+     * normal Home page being shown, never the exact cell held (and so never the leading panel).
+     */
     private fun openCatalogAt(index: Int) {
         compose.onNodeWithTag("home-cell-$index").performTouchInput { longClick() }
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("empty-space-widgets").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("empty-space-widgets").performClick()
+        compose.chooseFromEditHomeAddMenu("home-edit-add-widget")
         compose.onNodeWithTag("visual-widget-picker").assertIsDisplayed()
     }
 
+    /**
+     * Adds the optional fixture widget through the picker and then carries it, held, onto the leading cell [index]. The picker can no
+     * longer target a leading cell directly (its + menu entry adds to the page shown), so the widget is placed on Screen 1's side first
+     * and moved across the way a person would, with the same hold-and-drag used by the other tests here.
+     */
     private fun placeOptionalAt(index: Int): WidgetPlacement {
         val slot = model().nextWidgetSlot()
         openCatalogAt(index)
@@ -60,6 +68,19 @@ class LeadingWidgetInteractionIntegrationTest {
         compose.onNodeWithTag(providerTag()).performScrollTo().performClick()
         compose.onNodeWithTag(providerTag().replace("widget-provider-", "widget-add-app:")).performScrollTo().assertIsEnabled().performClick()
         compose.waitUntil(10_000) { model().placement(slot)?.id?.let { it >= 0 } == true }
+        val landed = requireNotNull(model().placement(slot))
+        // With no room on Screen 1 the picker's own fallback can already have put it on the leading cell; then there is nothing to move.
+        if (landed.page * HOME_CELLS + landed.row * GRID_COLUMNS + landed.column != index) {
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("widget-slot-$slot").fetchSemanticsNodes().isNotEmpty() }
+            val source = compose.onNodeWithTag("widget-slot-$slot").fetchSemanticsNode().boundsInRoot
+            val grab = Offset(source.left + source.width * .2f, source.top + source.height * .2f)
+            val destination = center("home-cell-$index")
+            root().performTouchInput { down(grab); advanceEventTime(700); moveTo(grab + Offset(4f, 0f)) }
+            root().performTouchInput { moveTo(destination, 400) }
+            compose.waitForIdle()
+            root().performTouchInput { up() }
+            compose.waitForIdle()
+        }
         return requireNotNull(model().placement(slot))
     }
 
@@ -274,34 +295,18 @@ class LeadingWidgetInteractionIntegrationTest {
             shell("wm size 2448x1848")
             compose.waitUntil(15_000) { compose.activity.windowManager.currentWindowMetrics.bounds.width() == 2448 }
 
-            openCatalogAt(-24)
-            compose.onNodeWithTag("widget-catalog-search").performTextInput("Instant Conditions")
-            compose.onNodeWithTag(providerTag()).performScrollTo().performClick()
-            compose.onNodeWithTag("widget-placement-mode").assertExists()
-            compose.onNodeWithTag("widget-placement-preview").assertIsDisplayed()
-            assertEquals(idsBefore, controller().host.appWidgetIds.toSet())
-            assertEquals(fixture, model().state.value.layout)
-
-            shell("wm size 1248x1972")
-            compose.waitUntil(15_000) { compose.activity.windowManager.currentWindowMetrics.bounds.width() == 1248 }
-            compose.onNodeWithTag("widget-placement-mode").assertDoesNotExist()
-            compose.onNodeWithTag("visual-widget-picker").assertDoesNotExist()
-            compose.onNodeWithTag("widget-placement-preview").assertDoesNotExist()
-            assertNull(controller().pendingPlacement)
-            assertEquals(idsBefore, controller().host.appWidgetIds.toSet())
-            assertEquals(fixture, model().state.value.layout)
-
-            // Unfolding does not resurrect the signed target. A fresh request on Screen 1
-            // must open a normal picker and remain unbound until the user chooses Place.
-            shell("wm size 2448x1848")
-            compose.waitUntil(15_000) { compose.activity.windowManager.currentWindowMetrics.bounds.width() == 2448 }
+            // The first half of this test (a picker draft aimed at a leading cell, cancelled by folding) is gone: holding empty space
+            // no longer opens a picker targeted at the held cell, and the + menu's Add widget always targets a normal Home page.
+            // What remains: a request on Screen 1 opens a normal picker and stays unbound until the user chooses Place.
             openCatalogAt(0)
             compose.onNodeWithTag("visual-widget-picker").assertIsDisplayed()
             compose.onNodeWithTag("widget-catalog-search").performTextInput("Instant Conditions")
             compose.onNodeWithTag(providerTag()).performScrollTo().performClick()
             compose.onNodeWithTag("widget-placement-preview").assertIsDisplayed()
-            assertTrue("Fresh normal-page request must target Screen 1 cell 0",
-                compose.onNodeWithTag("widget-placement-preview").fetchSemanticsNode().boundsInRoot.contains(center("home-cell-0")))
+            // The + menu targets the page shown rather than the held cell, so this checks the page (Screen 1), not cell 0.
+            val screenOne = compose.onNodeWithTag("home-page-0").fetchSemanticsNode().boundsInRoot
+            assertTrue("Fresh normal-page request must target Screen 1",
+                screenOne.contains(compose.onNodeWithTag("widget-placement-preview").fetchSemanticsNode().boundsInRoot.center))
             assertEquals(idsBefore, controller().host.appWidgetIds.toSet())
             assertEquals(fixture, model().state.value.layout)
             compose.onNodeWithTag("widget-placement-cancel").performClick()

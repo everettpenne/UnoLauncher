@@ -403,7 +403,8 @@ internal fun SharedHomeGrid(
             val previewId = previewAt(globalIndex)
             val highlighted = drag.active && target == cell
             val gap = hiddenIndex == globalIndex
-            // Where an icon could go: free cells show a faint square while something is being dragged, and the one under the finger fills in.
+            // Where an icon would go: one cue only, a soft square in the free cell under the finger while something is being dragged. The
+            // other free cells draw nothing (a grid of faint squares over the whole page was noise); they are still drop targets.
             // Not while Home is only being edited: iOS's jiggle mode shows the icons on the bare wallpaper, with no grid.
             val showFree = drag.active && savedId == null && globalIndex !in coveredCells
             val row = localIndex / GRID_COLUMNS
@@ -425,7 +426,8 @@ internal fun SharedHomeGrid(
                 .graphicsLayer { val scale = 1f + .10f * folderGrow; scaleX = scale; scaleY = scale }
                 .background(Color.White.copy(alpha = .20f * folderGrow), Corner.medium),
                 contentAlignment = Alignment.TopCenter) {
-                if (showFree) Box(Modifier.offset(y = (2f + iconInset).dp).size(iconSize.dp).background(Color.White.copy(alpha = if (highlighted) .28f else .09f), Corner.icon)
+                if (showFree) Box(Modifier.offset(y = (2f + iconInset).dp).size(iconSize.dp)
+                    .then(if (highlighted) Modifier.background(Color.White.copy(alpha = .28f), Corner.icon) else Modifier)
                     .testTag("home-free-$globalIndex"))
             }
         }
@@ -475,6 +477,9 @@ internal fun SharedHomeGrid(
         class ArcFrame(val subject: ResizeSubject, val label: String, val x: Dp, val y: Dp, val w: Dp, val h: Dp, val corner: Dp,
             val spanX: Int, val spanY: Int, val column: Int, val row: Int)
         val arcs = mutableListOf<ArcFrame>()
+        // Whether a thing's corner arc is showing (the same test that draws the arcs, below): its own name is hidden meanwhile, its place kept,
+        // since the arc sits over where the name is.
+        val arcShown: (ResizeSubject) -> Boolean = { resize != null && ((editing && !drag.active) || resize.live?.subject == it || (resize.held == it.key && !drag.moved)) && resize.canResize(it) }
         shownFolders.forEach { folder ->
             // A folder Home no longer shows anywhere (it has just become a large folder) is not drawn at its old cell.
             val previewIndex = previewIndexOf(folder.id) ?: -1
@@ -486,6 +491,7 @@ internal fun SharedHomeGrid(
                 val place by animateIntOffsetAsState(
                     IntOffset(((localIndex % GRID_COLUMNS) * cellWidthPx).roundToInt(), with(density) { (rowTop(row) + iconInset).dp.toPx() }.roundToInt()),
                     HomeMotion.offset, label = "home folder ${folder.id}")
+                val subject = if (live?.shownFolderId == folder.id) live.subject else ResizeSubject.Folder(folder.id)
                 FolderTile(folder, appsById, iconSize, labels, drag, page,
                     // While it is being carried its tile is in the finger's hand (the ghost), so its place is left clear.
                     Modifier.offset { place }.width(cellWidth).height(rowHeight.dp)
@@ -494,8 +500,7 @@ internal fun SharedHomeGrid(
                             androidx.compose.ui.geometry.Rect(b.center.x - iconSize * density.density / 2f, b.top,
                                 b.center.x + iconSize * density.density / 2f, b.top + iconSize * density.density) } }
                         .homeWiggle(editing && !drag.active && live?.shownFolderId != folder.id, folder.id.hashCode())
-                        .testTag("home-folder-${folder.id}"), onClick = { onFolder(folder.id) })
-                val subject = if (live?.shownFolderId == folder.id) live.subject else ResizeSubject.Folder(folder.id)
+                        .testTag("home-folder-${folder.id}"), labelHidden = arcShown(subject), onClick = { onFolder(folder.id) })
                 arcs += ArcFrame(subject, folder.title, with(density) { place.x.toDp() } + (cellWidth - iconSize.dp) / 2, with(density) { place.y.toDp() },
                     iconSize.dp, iconSize.dp, (iconSize * .24f).dp, 1, 1, localIndex % GRID_COLUMNS, row)
             }
@@ -561,14 +566,16 @@ internal fun SharedHomeGrid(
                         Modifier.offset(x = x, y = y.dp).width(width).height(height.dp).homeWiggle(!widgetStill, placement.slot * 31 + 7, scale = .45f),
                         page = page, square = placement.spanX == placement.spanY) { onWidget(placement.slot) }
                     }
-                    // Its name sits where the last row's app labels do: just under the tile, in the label room the row already has.
+                    val subject = if (live?.shownSlot == placement.slot) live.subject else ResizeSubject.Widget(placement.slot)
+                    // Its name sits where the last row's app labels do: just under the tile, in the label room the row already has. Hidden
+                    // (its place kept) while its corner arc shows, which sits over it.
                     if (largeFolder && labels) Box(Modifier.offset(x = x, y = (y + height - folderPad * .5f).dp).width(width)
-                        .alpha(if (drag.source?.target == DropTarget.Widget(placement.slot)) .3f else 1f), contentAlignment = Alignment.TopCenter) {
+                        .alpha(if (arcShown(subject)) 0f else if (drag.source?.target == DropTarget.Widget(placement.slot)) .3f else 1f),
+                        contentAlignment = Alignment.TopCenter) {
                         HomeLabel(LargeFolders.of(placement.slot).title)
                     }
                     if (editing && !drag.active) RemoveBadge(widgetLabel(placement.id, widgets),
                         Modifier.offset(x = x - 14.dp, y = (y - 10f).dp)) { editActions?.removeWidget?.invoke(placement.slot) }
-                    val subject = if (live?.shownSlot == placement.slot) live.subject else ResizeSubject.Widget(placement.slot)
                     arcs += ArcFrame(subject, widgetLabel(placement.id, widgets), x, y.dp, width, height.dp, if (largeFolder) (iconSize * .3f).dp else 24.dp,
                         placement.spanX, placement.spanY, placement.column, placement.row)
                 }
@@ -576,9 +583,9 @@ internal fun SharedHomeGrid(
         }
         // The corner arcs, over everything on the page, in Edit Home (and through a resize already under way). Keyed by what is resized, so the
         // arc under the finger stays the same one while a folder becomes a large folder under it.
-        if (resize != null && editing && !drag.active) arcs.forEach { arc ->
+        if (resize != null) arcs.forEach { arc ->
             key(arc.subject.key) {
-                if (resize.canResize(arc.subject)) ResizeArc(arc.subject, arc.label, arc.x, arc.y, arc.w, arc.h, arc.corner, arc.spanX, arc.spanY,
+                if (arcShown(arc.subject)) ResizeArc(arc.subject, arc.label, arc.x, arc.y, arc.w, arc.h, arc.corner, arc.spanX, arc.spanY,
                     arc.column, arc.row, cellWidthPx, { with(density) { rowTop(it).dp.toPx() } }, resize)
             }
         }
@@ -693,7 +700,9 @@ internal fun <T> List<T>.slicePage(range: IntRange): List<T> =
 
 @Composable
 internal fun FolderTile(folder: FolderEntry, apps: Map<String, AppEntry>, size: Float, labels: Boolean,
-    drag: HomeDragState, page: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    drag: HomeDragState, page: Int, modifier: Modifier = Modifier,
+    /** Its name kept in place but not shown: while its corner arc shows in Edit Home, over where the name is. */
+    labelHidden: Boolean = false, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val progress by rememberPressProgress(interaction)
     // While its panel is open the tile steps aside (a quick fade, so it is gone before the panel passes its size): the panel is the tile, grown.
@@ -701,26 +710,12 @@ internal fun FolderTile(folder: FolderEntry, apps: Map<String, AppEntry>, size: 
     Column(modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick)
         .semantics(mergeDescendants = true) { contentDescription = "Folder ${folder.title}, ${folder.appIds.size} apps" },
         horizontalAlignment = Alignment.CenterHorizontally) {
-        val folderGlass = LocalPageGlass.current
-        // The dock's glass look: a see-through tint with a bright, fading rim (white at the top-left, soft at the bottom-right) when
-        // glass is on; the flat tile otherwise. It is drawn with plain fills, not the backdrop lens: a folder tile sits straight over the
-        // wallpaper, where the lens has almost nothing to bend, and the lens on every tile crashed the view tree when it was torn down.
-        // iOS 26's folder: a tile of frosted glass (the wallpaper under it, blurred, with a soft tint and a fine rim), no shadow, the nine icons small
-        // and evenly spaced in it. The blurred wallpaper is the one the library and feed cards use, so it costs nothing per frame; without it the dock's
-        // see-through look is used.
-        val dark = DuoAppearanceRuntime.dark
+        // iOS 26's folder: a tile with the nine icons small and evenly spaced in it, made of what Home's widgets are made of (the widget tile
+        // and Appearance › Look, see folderSurface), so a folder beside a widget is the same material. It samples no backdrop lens: a folder
+        // tile sits straight over the wallpaper, where the lens has almost nothing to bend, and the lens on every tile crashed the view tree
+        // when it was torn down; under Glass it is the clear material in plain fills.
         Box(Modifier.size(size.dp)
-            .frostedGlass(Corner.icon, if (dark) Color.Black.copy(alpha = .22f) else Color.White.copy(alpha = .26f), elevated = false, card = false) {
-                // The clear material the dock, the search pill and glass widgets are drawn in: the same tint, the same sheen, and an edge
-                // as fine as theirs. It had a recipe of its own (a heavier tint, a white wash and a 1.2 dp rim at 85 %), so a folder read
-                // as a milky tile beside the clear dock.
-                this.then(if (folderGlass != null) Modifier.clip(Corner.icon)
-                    .background(GlassFinish.tint(folderGlass.tint.copy(alpha = GlassKind.CLEAR.tintAlpha)))
-                    .background(GlassFinish.Sheen)
-                    .border(.75.dp, androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color.White.copy(alpha = .6f), Color.White.copy(alpha = .08f),
-                        Color.White.copy(alpha = .28f))), Corner.icon)
-                else Modifier.clip(Corner.icon).background(Glass.copy(alpha = .72f)).border(1.dp, Color.White.copy(alpha = .55f), Corner.icon))
-            }
+            .folderSurface(Corner.icon, live = false)
             .graphicsLayer { scaleX = 1f - .05f * progress; scaleY = 1f - .05f * progress; alpha = 1f - tileGone }
             .dropRegion(drag, DropTarget.Folder(folder.id), page = page, folderId = folder.id)
             .pressGlow(progress, Corner.icon)
@@ -742,7 +737,7 @@ internal fun FolderTile(folder: FolderEntry, apps: Map<String, AppEntry>, size: 
             // One badge for the whole folder: everything unread inside it.
             AppBadge(FolderPreview.unread(folder.appIds.mapNotNull { apps[it]?.packageName }.map(::badgeCount)), Modifier.align(Alignment.TopEnd))
         }
-        if (labels) HomeLabel(folder.title)
+        if (labels) HomeLabel(folder.title, if (labelHidden) Modifier.alpha(0f) else Modifier)
     }
 }
 

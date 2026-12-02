@@ -4,7 +4,11 @@ import android.app.UiAutomation
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 
-/** Invokes the visible Home page's labeled options action, then chooses Customize from its menu. */
+/**
+ * Invokes the visible Home page's labeled options action, which now puts Home straight into Edit Home, then runs [chooseCustomize]:
+ * callers open the edit bar's + ("Add to Home"), choose Customize (which opens the sheet on its Appearance page) and go Back once to
+ * reach the settings overview.
+ */
 internal fun openNativeHomeCustomization(automation: UiAutomation, chooseCustomize: () -> Unit) {
     fun homeOptions(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
         if (node == null) return null

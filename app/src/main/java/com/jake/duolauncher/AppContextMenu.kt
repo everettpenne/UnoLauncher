@@ -7,6 +7,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -200,25 +203,44 @@ internal class HoldMenuItem(val icon: androidx.compose.ui.graphics.vector.ImageV
  * as the app menu, without the lifted icon, since a widget or a folder is drawn by Home itself and stays where it is.
  */
 @Composable
-internal fun HoldMenu(anchor: Rect, glass: PageGlass?, items: List<HoldMenuItem>, spotlightShape: androidx.compose.ui.graphics.Shape = Corner.large, onDismiss: () -> Unit) {
+internal fun HoldMenu(anchor: Rect, glass: PageGlass?, items: List<HoldMenuItem>, spotlightShape: androidx.compose.ui.graphics.Shape = Corner.large,
+    onResized: (() -> Unit)? = null, onDismiss: () -> Unit) {
     val density = LocalDensity.current
     var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     val appear = remember { Animatable(0f, .001f) }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     // The menu opening is felt, as the press that opened it is on iOS.
     LaunchedEffect(Unit) { UnoFeedback.play(Cue.LONG_PRESS, haptic); appear.animateTo(1f, spring(UnoMotion.OPEN_DAMPING, UnoMotion.OPEN_STIFFNESS, .001f)) }
+    // The held thing's resize arc is drawn by Home, under the dim. A touch on it resizes at once (see ResizeArcBounds.grab): the menu and the
+    // dim get out of the way while the corner is dragged, and [onResized] is told when the finger lifts.
+    var resizing by remember { mutableStateOf(false) }
+    val scrimOrigin = remember { floatArrayOf(0f, 0f) }
+    val resized = rememberUpdatedState(onResized)
+    val dismiss = rememberUpdatedState(onDismiss)
     Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }.testTag("hold-menu")) {
         // The dim has a window over the held thing, so it stays sharp and bright, as the held thing does on iOS.
         Box(Modifier.wholeWindow(origin).graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
             .drawWithContent {
-                drawRect(Color.Black.copy(alpha = .30f * appear.value))
+                drawRect(Color.Black.copy(alpha = if (resizing) 0f else .30f * appear.value))
                 // The window has the held thing's own outline.
                 translate(anchor.left, anchor.top) {
                     drawOutline(spotlightShape.createOutline(anchor.size, layoutDirection, this), Color.Black,
                         blendMode = androidx.compose.ui.graphics.BlendMode.Clear)
                 }
             }
-            .pointerInput(Unit) { detectTapGestures { onDismiss() } }.testTag("hold-menu-scrim"))
+            .onGloballyPositioned { val p = it.positionInRoot(); scrimOrigin[0] = p.x; scrimOrigin[1] = p.y }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    val root = androidx.compose.ui.geometry.Offset(scrimOrigin[0] + down.position.x, scrimOrigin[1] + down.position.y)
+                    val grab = if (resized.value != null) ResizeArcBounds.grab(root) else null
+                    if (grab != null) {
+                        down.consume(); resizing = true
+                        grab(down) { androidx.compose.ui.geometry.Offset(scrimOrigin[0] + it.x, scrimOrigin[1] + it.y) }
+                        resized.value?.invoke()
+                    } else if (waitForUpOrCancellation() != null) dismiss.value()
+                }
+            }.testTag("hold-menu-scrim"))
         val panelWidthPx = with(density) { 250.dp.toPx() }   // one menu width, shared with the app menu above
         val screen = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
         val gap = with(density) { 10.dp.toPx() }
@@ -235,7 +257,7 @@ internal fun HoldMenu(anchor: Rect, glass: PageGlass?, items: List<HoldMenuItem>
             .onGloballyPositioned { panelHeight = it.size.height.toFloat() }
             .graphicsLayer {
                 val grow = .8f + .2f * appear.value
-                scaleX = grow; scaleY = grow; alpha = appear.value.coerceIn(0f, 1f)
+                scaleX = grow; scaleY = grow; alpha = if (resizing) 0f else appear.value.coerceIn(0f, 1f)
                 transformOrigin = TransformOrigin(pivotX, if (flip) 1f else 0f)
             }
             .then(if (glass != null) Modifier.liquidGlass(glass.backdrop, Corner.large, tint, GlassKind.REGULAR, glass.settings, hyper = true)

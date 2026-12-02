@@ -24,8 +24,8 @@ class UnoWidgetPickerPreviewTest {
         val blocked = layout.widgetPlacements.filter { it.page == 0 }.flatMap { it.coveredIndices() }.toSet()
         val free = (0 until HOME_CELLS).first { it !in blocked && layout.slotAt(it) == null && it >= 12 }
         compose.onNodeWithTag("home-cell-$free").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
-        compose.waitUntil(10_000) { present("empty-space-widgets") }
-        compose.onNodeWithTag("empty-space-widgets").performClick()
+        // Holding empty space enters Edit Home; the + menu's Add widget opens the picker.
+        compose.chooseFromEditHomeAddMenu("home-edit-add-widget")
         compose.waitUntil(15_000) { present("widget-catalog-list") }
         // Uno's own widgets are one of the apps in the sheet, as on Pixel: open its row.
         compose.onNodeWithTag("widget-catalog-list", useUnmergedTree = true).performScrollToNode(hasTestTag("widget-app-$UNO_WIDGET_PACKAGE"))

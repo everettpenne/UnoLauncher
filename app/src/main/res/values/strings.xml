@@ -90,7 +90,7 @@
     <string name="finish_widget_setup">Finish widget setup</string>
     <string name="the_widget_is_waiting_at_its">The widget is waiting at its chosen spot. Finish setup to add it, or cancel to remove the placeholder.</string>
     <string name="finish_setup">Finish setup</string>
-    <string name="widget_settings">Widget settings</string>
+    <string name="widget_settings">Widget Settings</string>
     <string name="widget_settings_were_interrupted_resume_co">Widget settings were interrupted. Resume configuration, or cancel and keep the widget unchanged.</string>
     <string name="local_time">Local time</string>
     <string name="a_little_more_room">A little more room.</string>
@@ -305,7 +305,7 @@
     <string name="spotlight_search_web">Search the web for “%1$s”</string>
     <string name="move_page_earlier">Move this page earlier</string>
     <string name="move_page_later">Move this page later</string>
-    <string name="hide_app">Hide app</string>
+    <string name="hide_app">Hide App</string>
     <string name="uninstall">Uninstall</string>
     <string name="badges_off_for_app">Turn badges off for this app</string>
     <string name="badges_on_for_app">Turn badges back on for this app</string>
@@ -388,8 +388,8 @@
     <string name="widget_added">Widget added</string>
     <string name="undo">Undo</string>
     <string name="large_folder_choose_apps">Tap to choose apps</string>
-    <string name="empty_wallpaper_style">Wallpaper &amp; style</string>
-    <string name="empty_home_settings">Home settings</string>
+    <string name="empty_wallpaper_style">Wallpaper &amp; Style</string>
+    <string name="empty_home_settings">Home Settings</string>
     <string name="customize_reset_look">Reset look</string>
     <string name="sample_text">Aa</string>
     <string name="sample_figures">12</string>
@@ -455,10 +455,10 @@
     <!-- What's new (WhatsNew.kt): rewrite these with each release -->
     <string name="whats_new_title">What\'s new in Uno %1$s</string>
     <string name="whats_new_done">Got it</string>
-    <string name="whats_new_1">The App Library shows categories as a grid of tiles. Hold one to reorder them, or drag it to Home to make a large folder of that category.</string>
-    <string name="whats_new_2">Resizing by the corner follows your finger the whole way, and growing pushes widgets and large folders aside instead of stopping.</string>
-    <string name="whats_new_3">A dropped icon glides into its place, and icons make room once your finger slows over a spot.</string>
-    <string name="whats_new_4">Dragged to the edge of the screen, an icon turns the page sooner.</string>
+    <string name="whats_new_1">Hold a widget or folder and its corner arc shows with its menu: drag it to resize straight away. The outline with edge handles is gone.</string>
+    <string name="whats_new_2">Hold an empty cell to start Edit Home. Moving anything on Home leaves Home in Edit Home, ready for the next change.</string>
+    <string name="whats_new_3">Folders are made of the same tile as your widgets, and follow the Look and Widget Tiles settings.</string>
+    <string name="whats_new_4">While you drag, only the spot under your finger is marked. The App Library\'s Categories are a list again.</string>
     <!-- Island theme sharing as text -->
     <string name="island_theme_copy">Copy this theme as text</string>
     <string name="island_theme_paste">Paste a theme from text</string>
@@ -542,9 +542,9 @@
     <string name="hold_remove_widget">Remove Widget</string>
     <string name="hold_rename_folder">Rename</string>
     <string name="hold_open_folder">Open Folder</string>
-    <string name="hold_edit_folder">Edit</string>
-    <string name="hold_ungroup_folder">Ungroup apps</string>
-    <string name="hold_remove_folder">Remove folder</string>
+    <string name="hold_edit_folder">Edit Apps</string>
+    <string name="hold_ungroup_folder">Ungroup Apps</string>
+    <string name="hold_remove_folder">Remove Folder</string>
     <string name="widget_apps">Apps</string>
     <string name="widget_count_one">1 widget</string>
     <string name="widget_count_many">%d widgets</string>

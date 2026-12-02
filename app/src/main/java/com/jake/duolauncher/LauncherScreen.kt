@@ -190,24 +190,10 @@ internal fun LauncherScreen(
         else if (undoWidgetSlot != null) { delay(120_000L); undoWidgetSlot = null }
     }
     var emptyCellIndex by rememberSaveable { mutableStateOf<Int?>(null) }
-    var resizeSlot by remember { mutableStateOf<Int?>(null) }
     // A widget's or folder's corner being dragged in Edit Home (see HomeResize): Home is shown at the size the finger points at until it lifts.
     var liveResize by remember { mutableStateOf<LiveResize?>(null) }
     // The layout's revision just after two widgets were stacked (see the Edit Home Undo button).
     var stackedAtRevision by remember { mutableStateOf<Int?>(null) }
-    var resizeWidth by rememberSaveable { mutableIntStateOf(1) }
-    var resizeHeight by rememberSaveable { mutableIntStateOf(1) }
-    var resizeConstraints by remember { mutableStateOf<WidgetSpanConstraints?>(null) }
-    var resizePitchX by remember { mutableFloatStateOf(1f) }
-    var resizePitchY by remember { mutableFloatStateOf(1f) }
-    var resizeTopPitch by remember { mutableFloatStateOf(1f) }
-    var resizeAppPitch by remember { mutableFloatStateOf(1f) }
-    var resizeGapY by remember { mutableFloatStateOf(1f) }
-    // The iOS layout: resizing a widget steps through the iOS sizes only (see IosWidgetSizes).
-    var resizeIos by remember { mutableStateOf(false) }
-    // The frame's top-left cell (its left and top handles move it, as Pixel's frame does) and the grid's sizing, for an app widget's limits.
-    var resizeColumn by rememberSaveable { mutableIntStateOf(0) }
-    var resizeRow by rememberSaveable { mutableIntStateOf(0) }
     var gridSizingNow by remember { mutableStateOf<WidgetGridSizing?>(null) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var appMoveMenu by rememberSaveable { mutableStateOf(false) }
@@ -289,7 +275,7 @@ internal fun LauncherScreen(
         }
     }
     val pageGestures = remember(nativePager) { PageGestureLimits(nativePager) }
-    SideEffect { pageGestures.editing = drag.active || widgetSession != null || resizeSlot != null || liveResize != null }
+    SideEffect { pageGestures.editing = drag.active || widgetSession != null || liveResize != null }
     val pageFling = androidx.compose.foundation.pager.PagerDefaults.flingBehavior(nativePager, pagerSnapDistance = pageGestures)
     val scope = rememberCoroutineScope()
     var previousHomePages by remember { mutableIntStateOf(homePages) }
@@ -335,7 +321,7 @@ internal fun LauncherScreen(
         // An app can pause Home after the destination is visible but before its settle completes.
         val page = pager.currentPage.takeIf { it in 0 until homePages }
             ?: lastHomePage.coerceIn(0, homePages - 1)
-        drag.clear(); widgetSession = null; resizeSlot = null; sheet = ""; widgetPackage = null
+        drag.clear(); widgetSession = null; sheet = ""; widgetPackage = null
         HomeScrollRegistry.toTop()
         widgetExactTarget = false; widgetPlacementMessage = null; selectedId = null; appMoveMenu = false
         openFolderId = null; createFolderFirstId = null; emptyCellIndex = null
@@ -345,10 +331,10 @@ internal fun LauncherScreen(
     LaunchedEffect(customizeRequests) { if (customizeRequests > 0) { island.collapse(); customizationPage = CustomizationPage.OVERVIEW; sheet = "settings" } }
     LaunchedEffect(keyboardSettingsRequests) { if (keyboardSettingsRequests > 0) { island.collapse(); customizationPage = CustomizationPage.KEYBOARD; sheet = "settings" } }
     LaunchedEffect(feedRequests) { if (feedRequests > 0) {
-        drag.clear(); widgetSession = null; resizeSlot = null; sheet = ""; widgetPackage = null; widgetExactTarget = false; selectedId = null
+        drag.clear(); widgetSession = null; sheet = ""; widgetPackage = null; widgetExactTarget = false; selectedId = null
         island.collapse(); pager.animateScrollToPage(-1)
     } }
-    LaunchedEffect(searchRequests) { if (searchRequests > 0) { drag.clear(); widgetSession = null; resizeSlot = null; sheet = ""; widgetPackage = null; widgetExactTarget = false; selectedId = null
+    LaunchedEffect(searchRequests) { if (searchRequests > 0) { drag.clear(); widgetSession = null; sheet = ""; widgetPackage = null; widgetExactTarget = false; selectedId = null
         if (!state.googleSearch || !onGoogleSearch(null)) pager.animateScrollToPage(homePages)
     } }
     val widgetPickerBack = {
@@ -445,7 +431,7 @@ internal fun LauncherScreen(
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { controlPanelOpen = false }
     BackHandler(enabled = controlPanelOpen) { controlPanelOpen = false }
     BackHandler(enabled = sheet == "widgets") { widgetPickerBack() }
-    BackHandler(enabled = sheet.isEmpty()) { if (resizeSlot != null) { resizeSlot = null; holdMenu = null } else if (drag.active) {
+    BackHandler(enabled = sheet.isEmpty()) { if (drag.active) {
         val destination = if (drag.source?.target is DropTarget.Library) homePages else drag.originPage.coerceAtMost(homePages - 1)
         drag.clear(); scope.launch { pager.scrollToPage(destination) }
     } else if (holdMenu != null) holdMenu = null else if (emptyCellIndex != null) emptyCellIndex = null else if (selectedId != null) selectedId = null else { focus.clearFocus(); scope.launch { pager.animateScrollToPage(0) } } }
@@ -469,7 +455,7 @@ internal fun LauncherScreen(
     }
     val removeWidgetWithUndo: (Int) -> Unit = { slot -> widgets.remove(slot); noteWidgetRemoved(slot) }
     val editActions = remember(model, widgets) { HomeEditActions({ app -> model.setPinned(app.id, false) }, { slot -> removeWidgetWithUndo(slot) }) }
-    BackHandler(enabled = homeEditing && sheet.isEmpty() && !drag.active && selectedId == null && resizeSlot == null) { homeEditing = false }
+    BackHandler(enabled = homeEditing && sheet.isEmpty() && !drag.active && selectedId == null) { homeEditing = false }
     // Search is on top of all of the above, so its Back comes last: the handler registered last is asked first. Where it used to be, before
     // Home's own catch-all, that one took Back while search was open and search stayed.
     // The gesture is followed as it is made (Android 14 and later): search eases back toward the pill with the finger, and closes when
@@ -639,12 +625,6 @@ internal fun LauncherScreen(
     /** The sizes a placed widget can take: a large folder's own, an app widget's from its provider, none for Uno's (any size that fits). */
     fun constraintsFor(placement: WidgetPlacement): WidgetSpanConstraints? = if (placement.id == FOLDER_WIDGET) FOLDER_SPAN_CONSTRAINTS
         else gridSizingNow?.let { sizing -> widgets.manager.getAppWidgetInfo(placement.id)?.let { widgets.sizing(it, sizing) } }
-    /** Puts the resize frame round the widget in [slot], as Pixel does when a held widget is let go. */
-    fun startResize(slot: Int) {
-        val placement = model.placement(slot) ?: return
-        resizeSlot = slot; resizeColumn = placement.column; resizeRow = placement.row
-        resizeWidth = placement.spanX; resizeHeight = placement.spanY; resizeConstraints = constraintsFor(placement)
-    }
     // Resizing by the corner (HomeResize). The id the folder will have if a large folder is dragged down to one cell, and the slot a folder
     // will take as a large folder: both fixed for one gesture, so the preview does not change identity under the finger.
     val resizeFolderId = remember { mutableStateOf(newFolderId()) }
@@ -736,8 +716,10 @@ internal fun LauncherScreen(
         if (changed) UnoFeedback.play(Cue.TICK, haptic)
     }
     // Made with each composition of the screen, so its callbacks always see this composition's values (a remembered copy held an old one).
+    // A held widget or folder shows its corner arc with its menu, outside Edit Home too: the size is one drag away from the hold.
+    val heldResizeKey = holdMenu?.let { h -> h.widgetSlot?.let { ResizeSubject.Widget(it).key } ?: h.folderId?.let { ResizeSubject.Folder(it).key } }
     val resizeActions = HomeResizeActions(liveResize, canResize = { resizeLimits(it) != null }, drag = { s, w, h -> resizeTo(s, w, h) },
-        end = { endResize(it) })
+        end = { endResize(it) }, held = heldResizeKey)
     val landingGhostPx = with(LocalDensity.current) { 66.dp.toPx() }
     fun finishDrag(cancelled: Boolean) {
         val source = drag.source ?: return
@@ -794,6 +776,8 @@ internal fun LauncherScreen(
             else -> false
         }
         val returnToLibrary = source.target is DropTarget.Library && source.folderId == null && !changed
+        // As on an iPhone, moving something on Home puts Home in Edit Home and leaves it there: the next thing can be moved or resized at once.
+        if (changed && source.category == null && (destination is DropTarget.Home || destination is DropTarget.Dock) && openFolderId == null && madeFolderId == null) homeEditing = true
         // The picture under the finger glides into the place the app or folder now has (or back to where it was, when the drop changed
         // nothing), as on iOS, instead of vanishing there and the icon popping up in its cell.
         val landsOnHome = destination is DropTarget.Home || destination is DropTarget.Dock || (!changed && (source.target is DropTarget.Home || source.target is DropTarget.Dock))
@@ -815,9 +799,6 @@ internal fun LauncherScreen(
             withFrameNanos { }
             pager.scrollToPage(if (returnToLibrary) model.state.value.homePages else page.coerceIn(0, model.state.value.homePages - 1))
             if (moved && !cancelled && madeFolderId != null) { newFolderId = madeFolderId; openFolderId = madeFolderId }
-            // Let go after the hold menu opened, without moving: the menu stays and the resize frame comes round the widget, as on Pixel.
-            if (!moved && !cancelled && holdShown && source.target is DropTarget.Widget && holdMenu?.widgetSlot == source.target.index)
-                startResize(source.target.index)
             if (!moved && !cancelled && !holdShown) {
                 if (source.target is DropTarget.Dock && (source.appId == null || selectedId == null)) { dockSlot = source.target.index; sheet = "dock" }
                 else if (source.target is DropTarget.Widget) { widgetSlot = source.target.index; sheet = "widgetActions" }
@@ -865,7 +846,7 @@ internal fun LauncherScreen(
     }
 
     Box(Modifier.fillMaxSize().testTag("launcher-root").homeDragInput(drag,
-        enabled = sheet.isEmpty() && !showFirstRun && selectedId == null && resizeSlot == null && pager.currentPage >= 0,
+        enabled = sheet.isEmpty() && !showFirstRun && selectedId == null && pager.currentPage >= 0,
 
         page = pager.currentPage, eligiblePages = eligibleDragPages, instant = homeEditing, onStart = {
             focus.clearFocus(); keyboard?.hide(); UnoFeedback.play(Cue.LONG_PRESS, haptic)
@@ -977,18 +958,11 @@ internal fun LauncherScreen(
                 labelHeight = with(density) { 14.sp.toDp().value } + 6f, inLibrary = inLibrary,
                 homeBottomSpace = PageIndicatorLayout.reserveDp(isDefaultHome))
             SideEffect {
-                resizePitchX = with(density) { (geometry.gridWidth / GRID_COLUMNS).dp.toPx() }
-                resizePitchY = with(density) { minOf((geometry.widgetHeight + geometry.widgetGapY) / 2f, geometry.rowHeight).dp.toPx() }
-                resizeTopPitch = with(density) { ((geometry.widgetHeight + geometry.widgetGapY) / 2f).dp.toPx() }
-                resizeGapY = with(density) { geometry.widgetGapY.dp.toPx() }
-                resizeIos = geometry.ios
-                resizeAppPitch = with(density) { geometry.rowHeight.dp.toPx() }
                 val topPitch = (geometry.widgetHeight + geometry.widgetGapY) / 2f
                 gridSizingNow = WidgetGridSizing(GRID_COLUMNS, GRID_ROWS, geometry.gridWidth / GRID_COLUMNS,
                     minOf(topPitch, geometry.rowHeight), maxOf(topPitch, geometry.rowHeight), geometry.widgetGapX, geometry.widgetGapY,
                     topRowHeightDp = topPitch, appRowHeightDp = geometry.rowHeight)
             }
-            LaunchedEffect(geometry.gridWidth, geometry.widgetHeight, geometry.rowHeight) { resizeSlot = null }
             SideEffect { expandedWorkspace = geometry.expanded }
             LaunchedEffect(geometry.expanded) {
                 if (!geometry.expanded) {
@@ -1040,7 +1014,7 @@ internal fun LauncherScreen(
             var pageStripBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
             var gestureOriginInWindow by remember { mutableStateOf(Offset.Zero) }
             val pagerInputEnabled = pager.currentPage in -firstHome..visibleHomePages && !drag.active &&
-                widgetSession == null && resizeSlot == null && sheet.isEmpty() && !showFirstRun && selectedId == null &&
+                widgetSession == null && sheet.isEmpty() && !showFirstRun && selectedId == null &&
                 openFolderId == null && emptyCellIndex == null && createFolderFirstId == null &&
                 launcherActivity.backups.preview == null && !launcherActivity.backups.pickerPending &&
                 !launcherActivity.backgrounds.pickerPending && widgets.setupStatus == null &&
@@ -1123,7 +1097,7 @@ internal fun LauncherScreen(
                         onTurnOnWork = { model.turnOnWork(it) },
                         onActions = { selectedId = it.id }, onWidget = { widgetSlot = it; sheet = "widgetActions" },
                         onFolder = { openFolderId = it },
-                        onEmptyWidget = { emptyCellIndex = it },
+                        onEmptyWidget = { if (!homeEditing) { homeEditing = true; UnoFeedback.play(Cue.LONG_PRESS, haptic) } },
                         onRefresh = model::refresh,
                     ) }
                 }
@@ -1132,7 +1106,7 @@ internal fun LauncherScreen(
                     // Keep adjacent Home panes attached so ordinary back-and-forth paging does
                     // not synchronously inflate provider RemoteViews inside the gesture frame.
                     beyondViewportPageCount = 1,
-                    userScrollEnabled = !drag.active && resizeSlot == null && liveResize == null, flingBehavior = pageFling,
+                    userScrollEnabled = !drag.active && liveResize == null, flingBehavior = pageFling,
                     key = { if (it < firstHome) "feed" else if (it - firstHome == visibleHomePages) "library" else "home-${it - firstHome}" }) { physicalPage ->
                     val page = physicalPage - firstHome
                     // The pager already spans the full width; only the Home pages reserve the dock's
@@ -1162,7 +1136,7 @@ internal fun LauncherScreen(
                                 onFolder = { openFolderId = it },
                                 // The iOS layout: holding empty space goes straight into jiggle mode, as on an iPhone; its Edit menu has what the
                                 // side layout's empty-space sheet offers (a widget, the wallpaper and look).
-                                onEmptyWidget = { emptyCellIndex = it },
+                                onEmptyWidget = { if (!homeEditing) { homeEditing = true; UnoFeedback.play(Cue.LONG_PRESS, haptic) } },
                                 onRefresh = model::refresh,
                                 onDoubleTapEmpty = if (extras?.store?.state?.doubleTapLock == true) ({ lockFromHome(context) }) else null)
                         }
@@ -1471,7 +1445,7 @@ internal fun LauncherScreen(
                                 isValid = { x, y -> (placement.id != FOLDER_WIDGET || x * y >= 2) &&
                                     ((x == placement.spanX && y == placement.spanY) || resizeWidget(state.layout, widgetSlot, x, y) != state.layout) },
                                 onResize = { x, y -> model.resizeWidget(widgetSlot, x, y) },
-                                onStartResize = { _, _ -> startResize(widgetSlot); sheet = "" },
+                                onStartResize = { _, _ -> sheet = ""; homeEditing = true },
                                 onMoveToPage = { page ->
                                     (0 until HOME_CELLS).firstOrNull { local ->
                                         widgetCandidate(state.layout, placement.slot, page * HOME_CELLS + local,
@@ -1951,8 +1925,7 @@ internal fun LauncherScreen(
         }) { Text(stringResource(R.string.access_lost_message)) }
         holdMenu?.let { hold ->
             val red = Color(0xFFFF453A)
-            // Closing the menu ends the resize frame that came with it.
-            val close = { holdMenu = null; resizeSlot = null }
+            val close = { holdMenu = null }
             // A folder, small or large, has the reference's folder menu: Rename, Edit, Ungroup apps and Remove folder.
             val largeHeld = hold.widgetSlot?.let { model.placement(it) }?.takeIf { it.id == FOLDER_WIDGET }
             val items = if (largeHeld != null) listOf(
@@ -1989,115 +1962,7 @@ internal fun LauncherScreen(
             )
             // The window in the dim has the held widget's own outline: its Material shape if it has one (a rounded square round a cookie left a bright square).
             HoldMenu(hold.anchor, controlGlass, items, hold.widgetSlot?.let { slot -> model.placement(slot)?.let { WidgetShapes.outlineOf(it) } ?: Corner.widget }
-                ?: Corner.icon, onDismiss = close)
-        }
-        // Pixel's resize frame: a handle on each edge, each snapping to cells as it is dragged; the size is kept when the finger lifts, and a tap
-        // anywhere else (or Back) ends it. Drawn over the hold menu, which stays open beside it.
-        resizeSlot?.let { slot ->
-            val placement = model.placement(slot)
-            // Widget bounds are in root coordinates; this layer may start lower (inside the status bar's inset on the iOS layout), so its own
-            // corner is taken off, as the hold menu does.
-            var frameOrigin by remember { mutableStateOf(Offset.Zero) }
-            Box(Modifier.fillMaxSize().onGloballyPositioned { frameOrigin = it.positionInRoot() })
-            val bounds = drag.regions[DropTarget.Widget(slot)]?.bounds?.translate(-frameOrigin)
-            if (placement != null && bounds != null) {
-                val minW = resizeConstraints?.minimum?.width ?: 2
-                val minH = resizeConstraints?.minimum?.height ?: 2
-                val maxW = resizeConstraints?.maximum?.width ?: GRID_COLUMNS
-                val maxH = resizeConstraints?.maximum?.height ?: GRID_ROWS
-                val feasible = placement.page >= -1 && placement.row in 0 until GRID_ROWS &&
-                    !(placement.id >= 0 && resizeConstraints == null) && minW <= maxW && minH <= maxH
-                val unchanged = resizeColumn == placement.column && resizeRow == placement.row && resizeWidth == placement.spanX && resizeHeight == placement.spanY
-                fun validFrame(c: Int, r: Int, w: Int, h: Int) = feasible && (placement.id != FOLDER_WIDGET || w * h >= 2) &&
-                    ((c == placement.column && r == placement.row && w == placement.spanX && h == placement.spanY) ||
-                        reframeWidget(state.layout, slot, c, r, w, h) != state.layout)
-                val valid = validFrame(resizeColumn, resizeRow, resizeWidth, resizeHeight)
-                fun rowTop(row: Int) = homeRowTop(row, resizeTopPitch, resizeAppPitch)
-                fun commit(c: Int, r: Int, w: Int, h: Int) {
-                    if (validFrame(c, r, w, h) && !(c == placement.column && r == placement.row && w == placement.spanX && h == placement.spanY)) {
-                        model.reframeWidget(slot, c, r, w, h); UnoFeedback.play(Cue.TICK, haptic)
-                    }
-                    val now = model.placement(slot) ?: placement
-                    resizeColumn = now.column; resizeRow = now.row; resizeWidth = now.spanX; resizeHeight = now.spanY
-                }
-                // The iOS layout keeps a widget to the iOS sizes: a dragged size snaps to the nearest one that fits.
-                // [availW] and [availH] are the cells there are from the edge that stays put to the grid's far side.
-                fun snapped(w: Int, h: Int, availW: Int = GRID_COLUMNS - resizeColumn, availH: Int = GRID_ROWS - resizeRow): Pair<Int, Int> = if (!resizeIos) w to h else {
-                    val limit = WidgetSpan(minOf(maxW, availW).coerceAtLeast(minW), minOf(maxH, availH).coerceAtLeast(minH))
-                    val room = resizeConstraints?.let { it.copy(maximum = WidgetSpan(minOf(it.maximum.width, limit.width), minOf(it.maximum.height, limit.height))) }
-                        ?: WidgetSpanConstraints(WidgetSpan(minW, minH), WidgetSpan(minW, minH), limit, true, true)
-                    IosWidgetSizes.snap(WidgetSpan(w, h), room).let { it.width to it.height }
-                }
-                val density = LocalDensity.current
-                val left = bounds.left + (resizeColumn - placement.column) * resizePitchX
-                val top = bounds.top + rowTop(resizeRow) - rowTop(placement.row)
-                val widthPx = (bounds.width + (resizeWidth - placement.spanX) * resizePitchX).coerceAtLeast(resizePitchX)
-                val heightPx = (rowTop(resizeRow + resizeHeight) - rowTop(resizeRow) - resizeGapY).coerceAtLeast(resizePitchY)
-                val tint = if (valid) Color.White else Color(0xFFFF6B6B)
-                if (holdMenu == null) Box(Modifier.fillMaxSize().pointerInput(slot) { detectTapGestures { resizeSlot = null } }.testTag("widget-resize-scrim"))
-                // What the frame is for, said once it is the only thing up (the menu has gone): a new user would not guess the edges move.
-                if (holdMenu == null && feasible) Text(stringResource(R.string.resize_hint), color = Ink, textAlign = TextAlign.Center,
-                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp, start = 24.dp, end = 24.dp)
-                        .noticeSurface(Corner.pill, if (glassEnabled) homeBackdrop.wallpaper else null, glassTint, glassSettings).padding(horizontal = 18.dp, vertical = 12.dp)
-                        .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }.testTag("widget-resize-hint"))
-                val wider = stringResource(R.string.resize_wider); val narrower = stringResource(R.string.resize_narrower)
-                val taller = stringResource(R.string.resize_taller); val shorter = stringResource(R.string.resize_shorter)
-                Box(Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }
-                    .size(with(density) { widthPx.toDp() }, with(density) { heightPx.toDp() })
-                    .border(2.dp, tint, Corner.widget)
-                    .semantics {
-                        contentDescription = "Resize ${widgetLabel(placement.id, widgets)}, $resizeWidth by $resizeHeight"
-                        customActions = listOf(
-                            CustomAccessibilityAction(wider) { val (w, h) = snapped(resizeWidth + 1, resizeHeight); commit(resizeColumn, resizeRow, w, h); true },
-                            CustomAccessibilityAction(narrower) { val (w, h) = snapped(resizeWidth - 1, resizeHeight); commit(resizeColumn, resizeRow, w, h); true },
-                            CustomAccessibilityAction(taller) { val (w, h) = snapped(resizeWidth, resizeHeight + 1); commit(resizeColumn, resizeRow, w, h); true },
-                            CustomAccessibilityAction(shorter) { val (w, h) = snapped(resizeWidth, resizeHeight - 1); commit(resizeColumn, resizeRow, w, h); true },
-                        )
-                    }
-                    .testTag("widget-resize-preview-$slot")) {
-                    // One handle per edge, a short pill at its middle, as Pixel draws them.
-                    listOf(Alignment.CenterStart, Alignment.TopCenter, Alignment.CenterEnd, Alignment.BottomCenter).forEach { edge ->
-                        val horizontal = edge == Alignment.CenterStart || edge == Alignment.CenterEnd
-                        val leading = edge == Alignment.CenterStart || edge == Alignment.TopCenter
-                        val allowed = feasible && if (horizontal) resizeConstraints?.canResizeHorizontally != false else resizeConstraints?.canResizeVertically != false
-                        if (allowed) Box(Modifier.align(edge)
-                            .offset(x = when (edge) { Alignment.CenterStart -> (-22).dp; Alignment.CenterEnd -> 22.dp; else -> 0.dp },
-                                y = when (edge) { Alignment.TopCenter -> (-22).dp; Alignment.BottomCenter -> 22.dp; else -> 0.dp })
-                            .size(44.dp)
-                            .then(if (edge == Alignment.BottomCenter) Modifier.testTag("widget-resize-handle-$slot") else Modifier.testTag("widget-resize-handle-$slot-${if (horizontal) (if (leading) "left" else "right") else "top"}"))
-                            .pointerInput(slot, edge, resizeConstraints) {
-                                var d = 0f; var startC = 0; var startR = 0; var startW = 0; var startH = 0
-                                detectDragGestures(onDragStart = {
-                                    d = 0f; startC = resizeColumn; startR = resizeRow; startW = resizeWidth; startH = resizeHeight
-                                    // Resizing puts the menu away, as on Pixel; the frame stays until a tap elsewhere.
-                                    holdMenu = null
-                                }, onDragEnd = { commit(resizeColumn, resizeRow, resizeWidth, resizeHeight) },
-                                    onDragCancel = { commit(startC, startR, startW, startH) }) { change, amount ->
-                                    change.consume(); d += if (horizontal) amount.x else amount.y
-                                    if (horizontal) {
-                                        val (c, w) = dragFrameEdge(startC, startW, (d / resizePitchX).roundToInt(), leading, minW, maxW, GRID_COLUMNS)
-                                        // On the iOS layout the size snaps whole (Small, Medium, Large): both its sides are taken.
-                                        val (sw, sh) = snapped(w, startH, availW = if (leading) c + w else GRID_COLUMNS - c, availH = GRID_ROWS - startR)
-                                        resizeColumn = if (leading) c + w - sw else c; resizeWidth = sw; resizeHeight = sh
-                                    } else {
-                                        // Rows differ in height (widget rows and icon rows), so the edge goes to the row line nearest the finger.
-                                        val target = rowTop(if (leading) startR else startR + startH) + d
-                                        val line = (0..GRID_ROWS).minByOrNull { kotlin.math.abs(rowTop(it) - target) } ?: startR
-                                        val cells = line - (if (leading) startR else startR + startH)
-                                        val (r, h) = dragFrameEdge(startR, startH, cells, leading, minH, maxH, GRID_ROWS)
-                                        val (sw, sh) = snapped(startW, h, availW = GRID_COLUMNS - startC, availH = if (leading) r + h else GRID_ROWS - r)
-                                        resizeRow = if (leading) r + h - sh else r; resizeHeight = sh; resizeWidth = sw
-                                    }
-                                }
-                            }, contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(if (horizontal) 6.dp else 28.dp, if (horizontal) 28.dp else 6.dp).background(tint, CircleShape)
-                                .border(1.dp, Color.Black.copy(alpha = .25f), CircleShape))
-                        }
-                    }
-                    if (!feasible) Text(stringResource(com.jake.duolauncher.R.string.move_this_widget_into_the_six),
-                        color = Color.White, modifier = Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .65f)).padding(8.dp))
-                }
-            }
+                ?: Corner.icon, onResized = { holdMenu = null; homeEditing = true }, onDismiss = close)
         }
         appsById[selectedId]?.takeIf { menuAnchor != null && !menuMore }?.let { app ->
             val pinnedNow = state.layout.indexOfShortcut(app.id) != null
@@ -2161,24 +2026,6 @@ internal fun LauncherScreen(
                         extras?.store?.let { store -> store.setBadgeMuted(packageName, packageName !in BadgeMute.parse(store.state.badgeMuted)) }
                         selectedId = null
                     })
-            }
-        }
-        // Pixel's menu for a press on empty Home, at the place pressed: Wallpaper & style, Widgets, Home settings, and Edit Home (the wiggle mode).
-        emptyCellIndex?.let { index ->
-            val cell = drag.regions[DropTarget.Home(index)]?.bounds
-            val close = { emptyCellIndex = null }
-            val items = listOf(
-                HoldMenuItem(Icons.Rounded.Wallpaper, stringResource(R.string.empty_wallpaper_style), "empty-space-wallpaper") { close(); sheet = "settings:wallpaper" },
-                HoldMenuItem(Icons.Rounded.Widgets, stringResource(R.string.widgets), "empty-space-widgets") {
-                    widgetTargetIndex = index; widgetExactTarget = true; widgetSlot = model.nextWidgetSlot(); widgetPackage = null; widgetProfileSerial = null
-                    close(); sheet = "widgets"
-                },
-                HoldMenuItem(Icons.Rounded.Settings, stringResource(R.string.empty_home_settings), "empty-space-customize") { close(); customizationPage = CustomizationPage.OVERVIEW; sheet = "settings" },
-                HoldMenuItem(Icons.Rounded.DragIndicator, stringResource(R.string.edit_home_screen), "empty-space-edit") { close(); homeEditing = true },
-            )
-            if (cell != null) HoldMenu(cell, controlGlass, items, Corner.icon, onDismiss = close)
-            else GlassModalSheet(controlGlass, onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-                EmptySpaceActionSheet(onWidgets = items[1].onClick, onWallpaper = items[0].onClick, onCustomize = items[2].onClick, onClose = close, onEditHome = items[3].onClick)
             }
         }
         createFolderFirstId?.let { firstId ->

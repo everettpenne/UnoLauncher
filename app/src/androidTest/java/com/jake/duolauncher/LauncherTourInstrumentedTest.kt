@@ -58,8 +58,9 @@ class LauncherTourInstrumentedTest {
         val empty = (0 until HOME_CELLS).first { layout.slotAt(it) == null && it !in blocked }
         runCatching {
             compose.onNodeWithTag("home-cell-$empty").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
+            // Holding empty space enters Edit Home; its + menu offers Add widget.
             Thread.sleep(500); shot("sheet-empty-space")
-            compose.onNodeWithTag("empty-space-widgets").performClick()
+            compose.chooseFromEditHomeAddMenu("home-edit-add-widget")
             compose.waitUntil(10_000) { compose.onAllNodesWithTag("visual-widget-picker").fetchSemanticsNodes().isNotEmpty() }
             Thread.sleep(800); shot("sheet-widget-picker")
             UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
@@ -107,9 +108,7 @@ class LauncherTourInstrumentedTest {
         val blocked = layout.widgetPlacements.filter { it.page == 0 }.flatMap { it.coveredIndices() }.toSet()
         val free = (0 until HOME_CELLS).first { it !in blocked && layout.slotAt(it) == null && it >= 12 }
         compose.onNodeWithTag("home-cell-$free").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("empty-space-edit").fetchSemanticsNodes().isNotEmpty() }
-        shot("edit-0-menu")
-        compose.onNodeWithTag("empty-space-edit").performClick()
+        // Holding empty space goes straight into Edit Home; there is no empty-space menu to photograph any more.
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("home-edit-done", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         shot("edit-1-mode")
         compose.onNodeWithTag("home-edit-add").performClick()

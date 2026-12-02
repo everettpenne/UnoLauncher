@@ -55,9 +55,9 @@ class SharedGridIntegrationTest {
         try {
             compose.runOnIdle { model().removePlacement(DropTarget.Widget(0)) }
             val catalogBaseline = model().state.value.layout
+            // Holding empty space enters Edit Home; the + menu's Add widget opens the full catalog.
             compose.onNodeWithTag("home-cell-0").performTouchInput { longClick() }
-            compose.waitUntil(10_000) { compose.onAllNodesWithTag("empty-space-widgets").fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithTag("empty-space-widgets").performClick()
+            compose.chooseFromEditHomeAddMenu("home-edit-add-widget")
             // The picker slides in; on a slow emulator it is not there the instant the menu row is tapped.
             compose.waitUntil(30_000) { runCatching { compose.onNodeWithTag("visual-widget-picker").assertIsDisplayed() }.isSuccess }
             compose.waitForIdle()
@@ -156,25 +156,31 @@ class SharedGridIntegrationTest {
             compose.runOnIdle { model().placeWidget(WidgetPlacement(slot, id, 1, 0, 0, 1, 2)) }
             compose.onNodeWithContentDescription("Home page 2").performClick()
             compose.waitForIdle()
-            // Held and let go, as on Pixel: the menu opens and the resize frame comes round the widget; Back puts both away.
+            // Held and let go: the menu opens and the widget shows its corner resize arc; Back puts both away.
             compose.onNodeWithTag("widget-slot-$slot").performTouchInput { longClick() }
             compose.onNodeWithTag("hold-edit-widget").assertIsDisplayed()
-            compose.onNodeWithTag("widget-resize-preview-$slot").assertIsDisplayed()
+            compose.onNodeWithTag("resize-arc-widget-$slot").assertExists()
             pressBack()
-            compose.onNodeWithTag("widget-resize-preview-$slot").assertDoesNotExist()
+            compose.waitForIdle()
             compose.onNodeWithTag("hold-edit-widget").assertDoesNotExist()
+            compose.onNodeWithTag("resize-arc-widget-$slot").assertDoesNotExist()
             compose.onNodeWithTag("widget-slot-$slot").performTouchInput { longClick() }
             compose.onNodeWithTag("hold-edit-widget").performClick()
             compose.onNodeWithText("Customize").assertIsDisplayed()
             pressBack()
-            // The frame's right edge, dragged two cells: the size is kept when the finger lifts.
+            // The corner arc, dragged right about two cells: the size is kept when the finger lifts. The arc is only 44 dp across, so the
+            // distance comes from the widget's own width (one cell wide here), not the arc's.
             compose.onNodeWithTag("widget-slot-$slot").performTouchInput { longClick() }
-            compose.onNodeWithTag("widget-resize-handle-$slot-right").performTouchInput {
-                down(center); moveBy(Offset(width * 6f, 0f), 400); up()
+            val cellWidth = compose.onNodeWithTag("widget-slot-$slot").fetchSemanticsNode().boundsInRoot.width
+            compose.onNodeWithTag("resize-arc-widget-$slot").performTouchInput {
+                down(center); moveBy(Offset(cellWidth * 2f, 0f), 400); up()
             }
             compose.waitForIdle()
             val resized = requireNotNull(model().placement(slot))
-            assertTrue("Dragging the handle increases the widget width", resized.spanX > 1)
+            assertTrue("Dragging the arc increases the widget width", resized.spanX > 1)
+            // Touching the arc left Home in Edit Home; Done leaves it before the hold-and-drag below.
+            compose.onNodeWithTag("home-edit-done").performClick()
+            compose.waitForIdle()
             val options = manager.getAppWidgetOptions(id)
             assertTrue(options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) > 0)
 
@@ -213,8 +219,9 @@ class SharedGridIntegrationTest {
             compose.runOnIdle { model().applyDrop(pageAnchor, DropTarget.Home(47)) }
             compose.onNodeWithContentDescription("Home page 2").performClick()
             compose.waitForIdle()
+            // Holding empty space enters Edit Home; the + menu's Add widget targets the page shown (Screen 2).
             compose.onNodeWithTag("home-cell-24").performTouchInput { longClick() }
-            compose.onNodeWithTag("empty-space-widgets").performClick()
+            compose.chooseFromEditHomeAddMenu("home-edit-add-widget")
             compose.onNode(hasText("Search widgets") and hasSetTextAction())
                 .performTextInput(provider.loadLabel(compose.activity.packageManager).toString())
             compose.onNodeWithTag("widget-provider-${provider.provider.flattenToString()}").performScrollTo().performClick()
@@ -222,8 +229,8 @@ class SharedGridIntegrationTest {
             compose.waitUntil(40_000) { model().placement(slot)?.id?.let { it >= 0 } == true }
             val placed = requireNotNull(model().placement(slot))
             createdId = placed.id
-            assertEquals("The requested cell remains the widget's anchor", 24,
-                placed.page * HOME_CELLS + placed.row * GRID_COLUMNS + placed.column)
+            // The + menu's picker targets the page shown, not the exact cell held, so this checks the page.
+            assertEquals("The widget lands on the page it was requested from", 1, placed.page)
             assertEquals(provider.provider, manager.getAppWidgetInfo(placed.id)?.provider)
         } finally {
             compose.runOnIdle { model().restoreLayout(before) }
@@ -244,9 +251,11 @@ class SharedGridIntegrationTest {
             compose.onNodeWithTag("widget-slot-${widget.slot}").performTouchInput { longClick() }
             compose.onNodeWithText("Apply").assertIsDisplayed()
             compose.onNodeWithText("Resize on Home").performClick()
-            compose.onNodeWithTag("widget-resize-preview-${widget.slot}").assertIsDisplayed()
-            compose.onNode(hasText("Cancel") and hasClickAction() and
-                !hasContentDescription("Cancel widget setup")).performClick()
+            // Resize on Home closes the sheet and puts Home in Edit Home, the widget's corner arc showing; Done leaves without a change.
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("resize-arc-widget-${widget.slot}").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("resize-arc-widget-${widget.slot}").assertExists()
+            compose.onNodeWithTag("home-edit-done").performClick()
+            compose.waitForIdle()
             assertEquals(arranged, model().state.value.layout)
 
             compose.onNodeWithTag("app-pager").performTouchInput { swipeLeft() }

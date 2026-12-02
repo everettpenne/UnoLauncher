@@ -79,10 +79,10 @@ class WidgetPickerE2ETest {
         assertNull(model().state.value.homeSlots[24])
     }
 
+    /** Holds the empty cell [index] (which enters Edit Home), then the + menu's Add widget: the picker targets the page being shown. */
     private fun openCatalogAt(index: Int = 24) {
         compose.onNodeWithTag("home-cell-$index").performTouchInput { longClick() }
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("empty-space-widgets").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("empty-space-widgets").performClick()
+        compose.chooseFromEditHomeAddMenu("home-edit-add-widget")
         compose.onNodeWithTag("visual-widget-picker").assertIsDisplayed()
     }
 
@@ -221,7 +221,8 @@ class WidgetPickerE2ETest {
             placeByTap("OptionalConfigWidgetProvider")
             compose.waitUntil(10_000) { model().placement(slot)?.id?.let { it >= 0 } == true }
             val placed = requireNotNull(model().placement(slot))
-            assertEquals(24, placed.page * HOME_CELLS + placed.row * GRID_COLUMNS + placed.column)
+            // The + menu's picker targets the page shown (Screen 2), not the exact cell that was held.
+            assertEquals(1, placed.page)
             assertNull("Optional + reconfigurable must not leave a configuration transaction", controller().pendingPlacement)
             assertEquals(provider("OptionalConfigWidgetProvider").provider,
                 controller().manager.getAppWidgetInfo(placed.id)?.provider)

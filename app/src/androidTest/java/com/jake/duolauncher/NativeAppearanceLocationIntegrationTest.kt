@@ -165,7 +165,7 @@ class NativeAppearanceLocationIntegrationTest {
             assertEquals(packageName, automation.rootInActiveWindow?.packageName?.toString())
             assertNull("Location permission must be user initiated", find("Don’t allow"))
 
-            openNativeHomeCustomization(automation) { click("Home settings") }
+            openNativeHomeCustomization(automation) { click("Add to Home"); click("Customize"); click("Back") }
             click("Appearance")
             clickAfterScrolling("Sunset to Sunrise")
             val launcherBefore = launcherPrefs.all.toMap()

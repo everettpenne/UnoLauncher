@@ -148,7 +148,8 @@ private fun WidgetSlotBody(id: Int, slot: Int, controller: WidgetController, mod
     BoxWithConstraints(modifier.then(
         // In a Material shape: the card's own fill in that outline, or glass bent along it (the lobed lens), in place of the rounded square.
         // The Lock Screen clock sits bare on the wallpaper: a card behind its white type made it unreadable.
-        if (WidgetStyleRules.bare(id) && members.isEmpty()) Modifier
+        // A large folder draws its own tile (folderSurface), in the same material: a second one under it would double the glass.
+        if ((WidgetStyleRules.bare(id) || id == FOLDER_WIDGET) && members.isEmpty()) Modifier
         else if (com.jake.duolauncher.widgets.LocalOnPlate.current) Modifier.inflatedPlate(tileShape, LocalWidgetLook.current!!)
         // No tile: the widget straight on the wallpaper (still clipped to its shape, below, so what paints to its edge keeps the outline).
         else if (style == WidgetStyle.NONE) Modifier

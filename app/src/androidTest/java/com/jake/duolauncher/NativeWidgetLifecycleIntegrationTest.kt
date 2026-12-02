@@ -181,7 +181,7 @@ class NativeWidgetLifecycleIntegrationTest {
 
             tap("Home page 2")
             shell("appwidget revokebind --package com.jake.duolauncher --user 0")
-            openNativeHomeCustomization(automation) { click("Home settings") }; click("Home Screen")
+            openNativeHomeCustomization(automation) { click("Add to Home"); click("Customize"); click("Back") }; click("Home Screen")
             clickAfterScrolling("Add Widget")
             typeWidgetSearch(provider.loadLabel(main.packageManager).toString())
             click(provider.loadLabel(main.packageManager).toString())
@@ -197,7 +197,7 @@ class NativeWidgetLifecycleIntegrationTest {
             assertFalse("Canceling system widget consent must delete its allocated ID",
                 bindCanceledId in widgets.host.appWidgetIds)
 
-            openNativeHomeCustomization(automation) { click("Home settings") }; click("Home Screen")
+            openNativeHomeCustomization(automation) { click("Add to Home"); click("Customize"); click("Back") }; click("Home Screen")
             clickAfterScrolling("Add Widget")
             typeWidgetSearch(provider.loadLabel(main.packageManager).toString())
             click(provider.loadLabel(main.packageManager).toString())
@@ -237,7 +237,7 @@ class NativeWidgetLifecycleIntegrationTest {
             assertNull(model.placement(slot))
             assertFalse(canceledId in widgets.host.appWidgetIds)
 
-            openNativeHomeCustomization(automation) { click("Home settings") }; click("Home Screen")
+            openNativeHomeCustomization(automation) { click("Add to Home"); click("Customize"); click("Back") }; click("Home Screen")
             clickAfterScrolling("Add Widget")
             typeWidgetSearch(provider.loadLabel(main.packageManager).toString())
             click(provider.loadLabel(main.packageManager).toString())

@@ -502,6 +502,15 @@ class LauncherModel(application: Application) : AndroidViewModel(application) {
             .ifEmpty { folder.appIds })))
         return slot
     }
+    /** Puts a new 2 by 2 large folder holding [folder] on Home with its top-left at [index] (a category tile dropped from the App Library).
+     *  The widget's slot, or null when there was no room. */
+    internal fun addLargeFolder(index: Int, folder: com.jake.duolauncher.folders.LargeFolder): Int? {
+        val slot = nextWidgetSlot()
+        val next = HomeResizeRules.placeLargeFolderAt(mutable.value.layout, slot, index) ?: return null
+        if (!commitLayout(next)) return null
+        com.jake.duolauncher.folders.LargeFolders.put(slot, folder)
+        return slot
+    }
     fun ungroupFolder(folderId: String) = commitLayout(HomeResizeRules.ungroupFolder(mutable.value.layout, folderId))
     fun removeFolder(folderId: String) = commitLayout(HomeResizeRules.removeFolder(mutable.value.layout, folderId))
     fun ungroupLargeFolder(slot: Int, apps: List<String>) = commitLayout(HomeResizeRules.ungroupLargeFolder(mutable.value.layout, slot, apps))

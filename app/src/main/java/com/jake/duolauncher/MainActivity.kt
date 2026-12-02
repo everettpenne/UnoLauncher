@@ -152,6 +152,7 @@ class MainActivity : ComponentActivity() {
         WidgetStacks.init(this)
         HomeHabits.init(this)
         LargeFolders.init(this)
+        com.jake.duolauncher.search.LibraryCategoryOrder.init(this)
         WidgetData.init(this)
         IslandThemes.init(this)
         super.onCreate(savedInstanceState)

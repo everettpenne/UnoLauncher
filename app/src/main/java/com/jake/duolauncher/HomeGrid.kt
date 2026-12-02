@@ -501,6 +501,7 @@ internal fun SharedHomeGrid(
             }
         }
         pageWidgets.forEach { placement ->
+            if (placement.slot == drag.roomOnlySlot) return@forEach
             key("widget-${placement.slot}") {
                 // A widget scales with the icons beside it (Icon Size): it grows or shrinks about its own centre by the same amount an icon grows out of
                 // its box, so its top and bottom still meet the icons' and a square widget stays square.

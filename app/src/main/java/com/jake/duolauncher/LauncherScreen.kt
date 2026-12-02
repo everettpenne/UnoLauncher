@@ -506,7 +506,8 @@ internal fun LauncherScreen(
             model.placement(slot)?.let {
                 DropTarget.Home(adjustedWidgetDropIndex(raw.index, it, drag.source!!.bounds, drag.origin))
             } ?: raw
-        } else raw
+        } else if (raw is DropTarget.Home && drag.source?.category != null) DropTarget.Home(categoryDropIndex(raw.index, drag.source!!, drag.origin))
+        else raw
         val folderApp = (if (active && drag.moved) folderDropTarget(region, drag.pointer, drag.source, ::isFolderId, drag.folderHeld) else null)
             .also { drag.folderHeld = it }
         // A widget held over the middle of another widget would stack onto it.
@@ -588,6 +589,8 @@ internal fun LauncherScreen(
     } ?: session.targetIndex?.let { widgetCandidate(state.layout, session.slot, it, session.span.width, session.span.height) } }
     val dropHomePage = if (pager.currentPage >= visibleHomePages)
         lastHomePage.coerceIn(0, homePages - 1) else pager.currentPage.coerceIn(0, homePages)
+    val categorySlot = remember(drag.source?.category) { model.nextWidgetSlot() }
+    SideEffect { drag.roomOnlySlot = categorySlot.takeIf { drag.active && drag.source?.category != null } }
     val previewLayout = remember(state.layout, drag.source, insertionTarget, drag.moved, liveResize) {
         val id = drag.source?.appId
         when {
@@ -596,6 +599,9 @@ internal fun LauncherScreen(
             id != null && insertionTarget is DropTarget.Dock -> dropApp(state.layout, id, insertionTarget)
             drag.source?.target is DropTarget.Widget && insertionTarget is DropTarget.Home ->
                 moveWidget(state.layout, (drag.source!!.target as DropTarget.Widget).index, insertionTarget.index)
+            // A category tile over Home: the icons make room for the large folder it will become.
+            drag.source?.category != null && insertionTarget is DropTarget.Home ->
+                HomeResizeRules.placeLargeFolderAt(state.layout, categorySlot, insertionTarget.index) ?: state.layout
             else -> state.layout
         }
     }
@@ -611,7 +617,9 @@ internal fun LauncherScreen(
     LaunchedEffect(edgeActive, edge) {
         if (edge != 0) while (drag.active || widgetSession?.dragging == true) {
             delay(EDGE_TURN_MS)
-            val next = (pager.currentPage + edge).coerceIn(0, homePages)
+            // A category tile leaving the App Library goes to the Home page last shown, as an app taken from the library does.
+            val next = if (edge < 0 && drag.source?.category != null && pager.currentPage >= homePages) lastHomePage.coerceIn(0, homePages - 1)
+                else (pager.currentPage + edge).coerceIn(0, homePages)
             if ((!drag.active && widgetSession?.dragging != true) || next == pager.currentPage) break
             // Do not key this effect on currentPage: it changes halfway through the
             // animation and would cancel the turn before the inner grid is visible.
@@ -740,7 +748,8 @@ internal fun LauncherScreen(
         val holdShown = holdMenu != null
         if (holdShown && (moved || cancelled)) holdMenu = null
         val rawDestination = if (moved && !cancelled) drag.destination(drag.pointer, eligibleDragPages)?.target else null
-        val destination = if (rawDestination is DropTarget.Home && source.target is DropTarget.Widget) {
+        val destination = if (rawDestination is DropTarget.Home && source.category != null) DropTarget.Home(categoryDropIndex(rawDestination.index, source, drag.origin))
+        else if (rawDestination is DropTarget.Home && source.target is DropTarget.Widget) {
             model.placement(source.target.index)?.let {
                 DropTarget.Home(adjustedWidgetDropIndex(rawDestination.index, it, source.bounds, drag.origin))
             }
@@ -755,6 +764,15 @@ internal fun LauncherScreen(
         val folderOntoApp = if (moved && !cancelled && destination is DropTarget.Home)
             folderDropTarget(drag.destination(drag.pointer, eligibleDragPages), drag.pointer, source, ::isFolderId, drag.folderHeld)?.takeIf { it == drag.folderIntentApp } else null
         val changed = when {
+            // A category tile: let go over Home it becomes a large folder of its apps there; let go in the library it keeps its new place.
+            source.category != null -> when {
+                !moved || cancelled -> false
+                destination is DropTarget.Home -> LibraryCategoryDrag.groups[source.category]?.let { apps ->
+                    model.addLargeFolder(destination.index, LargeFolder(source.category.take(LargeFolderRules.MAX_TITLE),
+                        apps.map { it.id }.take(LargeFolderRules.MAX_APPS))) != null } ?: false
+                pager.currentPage >= visibleHomePages -> { LibraryCategoryDrag.previewOrder?.let(LibraryCategoryOrder::save); false }
+                else -> false
+            }
             stackOnto != null && source.target is DropTarget.Widget -> mergeWidgetIntoStack(stackOnto, source.target.index)
             largeFolderSlot != null && source.appId != null && LargeFolders.add(largeFolderSlot, source.appId) -> {
                 if (source.target is DropTarget.Home || source.target is DropTarget.Dock) model.removePlacement(source.target)
@@ -805,7 +823,7 @@ internal fun LauncherScreen(
                 else if (source.target is DropTarget.Widget) { widgetSlot = source.target.index; sheet = "widgetActions" }
                 else if (source.appId?.let(::isFolderId) == true) openFolderId = source.appId
                 else if (source.folderId != null) drag.folderMenuRequest = source.appId
-                else if (source.folderId == null) {
+                else if (source.folderId == null && source.category == null) {
                     selectedId = source.appId
                     if (menuAnchor == null && (source.target is DropTarget.Home || source.target is DropTarget.Library || source.target is DropTarget.Dock)) menuAnchor = source.bounds
                 }
@@ -839,7 +857,8 @@ internal fun LauncherScreen(
     }
 
     LaunchedEffect(drag.moved, drag.active) {
-        if (drag.active && drag.moved && drag.source?.target is DropTarget.Library && pager.currentPage >= homePages) {
+        // A category tile stays in the library while it is moved there (the tiles reorder); the left edge turns the page to Home.
+        if (drag.active && drag.moved && drag.source?.target is DropTarget.Library && drag.source?.category == null && pager.currentPage >= homePages) {
             withFrameNanos { }
             pager.scrollToPage(lastHomePage.coerceIn(0, homePages - 1))
         }
@@ -1892,36 +1911,7 @@ internal fun LauncherScreen(
                 launcherActivity.openSystemShade(ShadePanel.QUICK_SETTINGS)
             })
         }
-        drag.landing?.let { landing ->
-            val ghostPx = with(LocalDensity.current) { 66.dp.toPx() }
-            val progress = remember(landing.token) { androidx.compose.animation.core.Animatable(0f) }
-            LaunchedEffect(landing.token) {
-                drag.landingTarget = null
-                // A few frames for the new place to report itself (one on a page that is not drawn never will, and the glide is dropped).
-                var frames = 0
-                while (drag.landingTarget == null && frames < 6) { withFrameNanos { }; frames++ }
-                if (drag.landingTarget != null) progress.animateTo(1f, androidx.compose.animation.core.spring(.9f, 1400f))
-                if (drag.landing?.token == landing.token) { drag.landing = null; drag.landingTarget = null }
-            }
-            val to = drag.landingTarget
-            val landingApp = appsById[landing.id]
-            val landingFolder = state.layout.folder(landing.id)
-            Box(Modifier.offset {
-                    val t = progress.value
-                    val end = to?.center ?: landing.from
-                    val c = landing.from + (end - landing.from) * t - drag.rootOrigin
-                    IntOffset((c.x - ghostPx / 2).roundToInt(), (c.y - ghostPx / 2).roundToInt())
-                }
-                .size(66.dp)
-                .graphicsLayer {
-                    val t = progress.value
-                    val sc = 1.04f + ((to?.width ?: (ghostPx * 1.04f)) / ghostPx - 1.04f) * t
-                    scaleX = sc; scaleY = sc; shadowElevation = 14.dp.toPx() * (1f - t); shape = Corner.icon; clip = landingApp != null
-                }.testTag("drop-landing")) {
-                if (landingApp != null) Image(landingApp.image, null, Modifier.fillMaxSize())
-                else if (landingFolder != null) FolderTile(landingFolder, appsById, 66f, labels = false, drag = remember { HomeDragState() }, page = -99) { }
-            }
-        }
+        drag.landing?.let { DropLandingGhost(it, drag, appsById, state.layout) }
         if (drag.active) {
             if (drag.moved) {
                 if (pager.currentPage > 0) Box(Modifier.align(Alignment.CenterStart).width(6.dp).height(112.dp)
@@ -1929,79 +1919,7 @@ internal fun LauncherScreen(
                 if (pager.currentPage < homePages) Box(Modifier.align(Alignment.CenterEnd).width(6.dp).height(112.dp)
                     .background(Color.White.copy(alpha = if (edge > 0) .9f else .3f), Corner.pill).testTag("drag-edge-right"))
             }
-            // While the held app's menu is open (before the finger moves) the menu's own lifted icon stands for it: a second copy under the finger,
-            // 66 dp beside a row's 40 dp icon, read as a stray duplicate in the App Library.
-            // The picked-up icon lifts from exactly where it sat (it does not jump to centre on the finger), grows a little with a soft spring and
-            // a shadow, and eases over to sit just above the finger, so picking it up reads as one smooth motion.
-            val lift = remember { androidx.compose.animation.core.Animatable(0f) }
-            val ghostKey = drag.source?.target
-            LaunchedEffect(ghostKey) { lift.snapTo(0f); if (ghostKey != null) lift.animateTo(1f, androidx.compose.animation.core.spring(.62f, 420f)) }
-            val ghostDensity = LocalDensity.current
-            val ghostFrom = remember(ghostKey) {
-                drag.source?.let { src ->
-                    val b = src.bounds
-                    val centre = if (src.target is DropTarget.Home) Offset(b.center.x, b.top + minOf(b.height / 2f, with(ghostDensity) { 34.dp.toPx() })) else b.center
-                    centre - drag.origin
-                } ?: Offset.Zero
-            }
-            fun ghostCentre(size: Float): Offset {
-                val settled = Offset(0f, -size * .15f)
-                val t = lift.value.coerceIn(0f, 1.2f)
-                return drag.pointer - drag.rootOrigin + ghostFrom + (settled - ghostFrom) * t
-            }
-            appsById[drag.source?.appId]?.takeIf { menuAnchor == null || drag.moved }?.let { app ->
-                val size = 66.dp
-                val px = with(LocalDensity.current) { size.toPx() }
-                Image(app.image, "Moving ${app.label}", Modifier
-                    .offset { val c = ghostCentre(px); IntOffset((c.x - px / 2).roundToInt(), (c.y - px / 2).roundToInt()) }
-                    .size(size)
-                    .graphicsLayer { val sc = .9f + .14f * lift.value; scaleX = sc; scaleY = sc; shadowElevation = 14.dp.toPx() * lift.value
-                        shape = Corner.icon; clip = true }
-                    .testTag("drag-ghost"))
-            }
-            // A folder is carried as itself: its glass tile with its apps, not a card with its name.
-            drag.source?.appId?.let { state.layout.folder(it) }?.let { folder ->
-                val size = 66.dp
-                val px = with(LocalDensity.current) { size.toPx() }
-                Box(Modifier.offset { val c = ghostCentre(px); IntOffset((c.x - px / 2).roundToInt(), (c.y - px / 2).roundToInt()) }
-                    .graphicsLayer { val sc = .9f + .14f * lift.value; scaleX = sc; scaleY = sc; shadowElevation = 14.dp.toPx() * lift.value
-                        shape = Corner.icon; clip = false }
-                    .testTag("folder-drag-ghost")) {
-                    FolderTile(folder, appsById, size.value, labels = false, drag = remember { HomeDragState() }, page = -99) { }
-                }
-            }
-            // A dragged widget is its own picture under the finger, lifted a little, as on Pixel; the plain card only if it has not been drawn yet.
-            // Taken as a picture a frame after the drag starts (once the widget has been recorded), so it survives the widget's page being left.
-            val ghostTarget = drag.source?.target as? DropTarget.Widget
-            val ghostImage by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, ghostTarget) {
-                value = null
-                if (ghostTarget == null) return@produceState
-                withFrameNanos { }; withFrameNanos { }
-                value = WidgetGhosts.layers[ghostTarget.index]?.takeIf { it.size.width > 0 && it.size.height > 0 }?.let { runCatching { it.toImageBitmap() }.getOrNull() }
-            }
-            val ghostSource = drag.source
-            val ghostPicture = ghostImage
-            if (ghostPicture != null && ghostSource != null && ghostSource.widgetId != null) {
-                val grab = drag.origin - ghostSource.bounds.topLeft
-                val density = LocalDensity.current
-                Box(Modifier.offset { IntOffset((drag.pointer.x - grab.x).roundToInt(), (drag.pointer.y - grab.y).roundToInt()) }
-                    .size(with(density) { ghostSource.bounds.width.toDp() }, with(density) { ghostSource.bounds.height.toDp() })
-                    .graphicsLayer { scaleX = 1.05f; scaleY = 1.05f; shadowElevation = 18.dp.toPx(); shape = Corner.widget; clip = false }
-                    .drawBehind { drawImage(ghostPicture, dstSize = androidx.compose.ui.unit.IntSize(size.width.roundToInt(), size.height.roundToInt())) }.testTag("drag-ghost"))
-            } else drag.source?.widgetId?.let { id ->
-                val width = 144.dp; val height = 108.dp
-                val x = with(LocalDensity.current) { width.toPx() }
-                val y = with(LocalDensity.current) { height.toPx() }
-                Surface(Modifier.offset { IntOffset((drag.pointer.x - x / 2).roundToInt(), (drag.pointer.y - y * .65f).roundToInt()) }
-                    .size(width, height).testTag("drag-ghost").noticeSurface(Corner.large, if (glassEnabled) homeBackdrop.wallpaper else null, glassTint, glassSettings),
-                    color = Color.Transparent, shape = Corner.large) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Rounded.Widgets, null, tint = Ink)
-                        Spacer(Modifier.height(8.dp))
-                        Text(remember(id, widgets) { widgetLabel(id, widgets) }, color = Ink, maxLines = 2, textAlign = TextAlign.Center)
-                    }
-                }
-            }
+            DragGhosts(drag, appsById, state.layout, showAppGhost = menuAnchor == null || drag.moved, glassEnabled, homeBackdrop, glassTint, glassSettings, widgets)
             if (blockedDock) Surface(
                 Modifier.align(Alignment.TopCenter).statusBarsPadding()
                     .padding(top = 12.dp, start = 16.dp, end = 100.dp)
@@ -2422,3 +2340,139 @@ internal fun Modifier.libraryCardWithoutGlass(): Modifier =
     if (LocalPageGlass.current == null && UnoAesthetic.material(GlassKind.REGULAR) == com.jake.duolauncher.appearance.SurfaceMaterial.CARD)
         cardSurface(Corner.xlarge, Glass, depth = false) else this
 
+/** The top-left cell a category tile from the App Library lands on as a 2 by 2 large folder, keeping the point of the tile the finger holds
+ *  under the finger (as a moved widget does). */
+private fun categoryDropIndex(rawIndex: Int, source: DragRegion, grab: Offset): Int =
+    adjustedWidgetDropIndex(rawIndex, WidgetPlacement(0, FOLDER_WIDGET, homeCellPage(rawIndex), 0, 0, 2, 2), source.bounds, grab)
+
+/** The picture of a dropped app or folder gliding from where the finger let it go to its new place (see [DropLanding]). Its own composable,
+ *  so the screen's root lambda does not grow past what the release build's optimiser handles. */
+@Composable
+private fun DropLandingGhost(landing: DropLanding, drag: HomeDragState, appsById: Map<String, AppEntry>, layout: HomeLayout) {
+    val ghostPx = with(LocalDensity.current) { 66.dp.toPx() }
+    val progress = remember(landing.token) { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(landing.token) {
+        drag.landingTarget = null
+        // A few frames for the new place to report itself (one on a page that is not drawn never will, and the glide is dropped).
+        var frames = 0
+        while (drag.landingTarget == null && frames < 6) { withFrameNanos { }; frames++ }
+        if (drag.landingTarget != null) progress.animateTo(1f, androidx.compose.animation.core.spring(.9f, 1400f))
+        if (drag.landing?.token == landing.token) { drag.landing = null; drag.landingTarget = null }
+    }
+    val to = drag.landingTarget
+    val app = appsById[landing.id]
+    val folder = layout.folder(landing.id)
+    Box(Modifier.offset {
+            val t = progress.value
+            val end = to?.center ?: landing.from
+            val c = landing.from + (end - landing.from) * t - drag.rootOrigin
+            IntOffset((c.x - ghostPx / 2).roundToInt(), (c.y - ghostPx / 2).roundToInt())
+        }
+        .size(66.dp)
+        .graphicsLayer {
+            val t = progress.value
+            val sc = 1.04f + ((to?.width ?: (ghostPx * 1.04f)) / ghostPx - 1.04f) * t
+            scaleX = sc; scaleY = sc; shadowElevation = 14.dp.toPx() * (1f - t); shape = Corner.icon; clip = app != null
+        }.testTag("drop-landing")) {
+        if (app != null) Image(app.image, null, Modifier.fillMaxSize())
+        else if (folder != null) FolderTile(folder, appsById, 66f, labels = false, drag = remember { HomeDragState() }, page = -99) { }
+    }
+}
+
+/** A category tile from the App Library under the finger, as itself: a large folder's face, held where the finger took it. */
+@Composable
+private fun CategoryDragGhost(drag: HomeDragState, lift: Float) {
+    val src = drag.source ?: return
+    val apps = src.category?.let { LibraryCategoryDrag.groups[it] } ?: return
+    val grab = drag.origin - src.bounds.topLeft
+    val density = LocalDensity.current
+    Box(Modifier.offset { IntOffset((drag.pointer.x - drag.rootOrigin.x - grab.x).roundToInt(), (drag.pointer.y - drag.rootOrigin.y - grab.y).roundToInt()) }
+        .size(with(density) { src.bounds.width.toDp() }, with(density) { src.bounds.height.toDp() })
+        .graphicsLayer { val sc = .96f + .08f * lift; scaleX = sc; scaleY = sc; shadowElevation = 18.dp.toPx() * lift
+            shape = LargeFolderRules.shape(); clip = false }) {
+        LargeFolderTile(apps, Modifier.fillMaxSize().testTag("category-drag-ghost")) { }
+    }
+}
+
+/** What is under the finger while something is dragged on Home or out of the App Library: the app, folder, category tile or widget itself.
+ *  Its own composable: inlined, it made the screen's root lambda too big for the release build's optimiser (a class that failed to verify). */
+@Composable
+private fun DragGhosts(drag: HomeDragState, appsById: Map<String, AppEntry>, layout: HomeLayout, showAppGhost: Boolean, glassEnabled: Boolean,
+    homeBackdrop: com.jake.duolauncher.appearance.HomeBackdrop, glassTint: Color, glassSettings: com.jake.duolauncher.appearance.GlassSettings,
+    widgets: WidgetController) {
+    // While the held app's menu is open (before the finger moves) the menu's own lifted icon stands for it: a second copy under the finger,
+    // 66 dp beside a row's 40 dp icon, read as a stray duplicate in the App Library.
+    // The picked-up icon lifts from exactly where it sat (it does not jump to centre on the finger), grows a little with a soft spring and
+    // a shadow, and eases over to sit just above the finger, so picking it up reads as one smooth motion.
+    val lift = remember { androidx.compose.animation.core.Animatable(0f) }
+    val ghostKey = drag.source?.target
+    LaunchedEffect(ghostKey) { lift.snapTo(0f); if (ghostKey != null) lift.animateTo(1f, androidx.compose.animation.core.spring(.62f, 420f)) }
+    val ghostDensity = LocalDensity.current
+    val ghostFrom = remember(ghostKey) {
+        drag.source?.let { src ->
+            val b = src.bounds
+            val centre = if (src.target is DropTarget.Home) Offset(b.center.x, b.top + minOf(b.height / 2f, with(ghostDensity) { 34.dp.toPx() })) else b.center
+            centre - drag.origin
+        } ?: Offset.Zero
+    }
+    fun ghostCentre(size: Float): Offset {
+        val settled = Offset(0f, -size * .15f)
+        val t = lift.value.coerceIn(0f, 1.2f)
+        return drag.pointer - drag.rootOrigin + ghostFrom + (settled - ghostFrom) * t
+    }
+    appsById[drag.source?.appId]?.takeIf { showAppGhost }?.let { app ->
+        val size = 66.dp
+        val px = with(LocalDensity.current) { size.toPx() }
+        Image(app.image, "Moving ${app.label}", Modifier
+            .offset { val c = ghostCentre(px); IntOffset((c.x - px / 2).roundToInt(), (c.y - px / 2).roundToInt()) }
+            .size(size)
+            .graphicsLayer { val sc = .9f + .14f * lift.value; scaleX = sc; scaleY = sc; shadowElevation = 14.dp.toPx() * lift.value
+                shape = Corner.icon; clip = true }
+            .testTag("drag-ghost"))
+    }
+    // A category tile is carried as itself, a large folder's face, held where the finger took it.
+    CategoryDragGhost(drag, lift.value)
+    // A folder is carried as itself: its glass tile with its apps, not a card with its name.
+    drag.source?.appId?.let { layout.folder(it) }?.let { folder ->
+        val size = 66.dp
+        val px = with(LocalDensity.current) { size.toPx() }
+        Box(Modifier.offset { val c = ghostCentre(px); IntOffset((c.x - px / 2).roundToInt(), (c.y - px / 2).roundToInt()) }
+            .graphicsLayer { val sc = .9f + .14f * lift.value; scaleX = sc; scaleY = sc; shadowElevation = 14.dp.toPx() * lift.value
+                shape = Corner.icon; clip = false }
+            .testTag("folder-drag-ghost")) {
+            FolderTile(folder, appsById, size.value, labels = false, drag = remember { HomeDragState() }, page = -99) { }
+        }
+    }
+    // A dragged widget is its own picture under the finger, lifted a little, as on Pixel; the plain card only if it has not been drawn yet.
+    // Taken as a picture a frame after the drag starts (once the widget has been recorded), so it survives the widget's page being left.
+    val ghostTarget = drag.source?.target as? DropTarget.Widget
+    val ghostImage by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, ghostTarget) {
+        value = null
+        if (ghostTarget == null) return@produceState
+        withFrameNanos { }; withFrameNanos { }
+        value = WidgetGhosts.layers[ghostTarget.index]?.takeIf { it.size.width > 0 && it.size.height > 0 }?.let { runCatching { it.toImageBitmap() }.getOrNull() }
+    }
+    val ghostSource = drag.source
+    val ghostPicture = ghostImage
+    if (ghostPicture != null && ghostSource != null && ghostSource.widgetId != null) {
+        val grab = drag.origin - ghostSource.bounds.topLeft
+        val density = LocalDensity.current
+        Box(Modifier.offset { IntOffset((drag.pointer.x - grab.x).roundToInt(), (drag.pointer.y - grab.y).roundToInt()) }
+            .size(with(density) { ghostSource.bounds.width.toDp() }, with(density) { ghostSource.bounds.height.toDp() })
+            .graphicsLayer { scaleX = 1.05f; scaleY = 1.05f; shadowElevation = 18.dp.toPx(); shape = Corner.widget; clip = false }
+            .drawBehind { drawImage(ghostPicture, dstSize = androidx.compose.ui.unit.IntSize(size.width.roundToInt(), size.height.roundToInt())) }.testTag("drag-ghost"))
+    } else drag.source?.widgetId?.let { id ->
+        val width = 144.dp; val height = 108.dp
+        val x = with(LocalDensity.current) { width.toPx() }
+        val y = with(LocalDensity.current) { height.toPx() }
+        Surface(Modifier.offset { IntOffset((drag.pointer.x - x / 2).roundToInt(), (drag.pointer.y - y * .65f).roundToInt()) }
+            .size(width, height).testTag("drag-ghost").noticeSurface(Corner.large, if (glassEnabled) homeBackdrop.wallpaper else null, glassTint, glassSettings),
+            color = Color.Transparent, shape = Corner.large) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Rounded.Widgets, null, tint = Ink)
+                Spacer(Modifier.height(8.dp))
+                Text(remember(id, widgets) { widgetLabel(id, widgets) }, color = Ink, maxLines = 2, textAlign = TextAlign.Center)
+            }
+        }
+    }
+}

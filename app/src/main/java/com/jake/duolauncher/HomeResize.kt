@@ -136,6 +136,23 @@ internal object HomeResizeRules {
         return next
     }
 
+    /**
+     * Home with a new large folder (widget [slot], [spanX] by [spanY]) put down with its top-left at [index], kept on the grid: what is in its
+     * way is pushed aside (see [placePushing]), or where that cannot be, it goes to the nearest place on that page where it fits. Null when the
+     * page has no room for it. A category tile dropped from the App Library lands this way.
+     */
+    fun placeLargeFolderAt(layout: HomeLayout, slot: Int, index: Int, spanX: Int = 2, spanY: Int = 2): HomeLayout? {
+        val page = homeCellPage(index)
+        if (page !in -1..layout.pageCount || layout.placement(slot) != null) return null
+        val local = homeCellLocal(index)
+        val placement = WidgetPlacement(slot, FOLDER_WIDGET, page, (local % GRID_COLUMNS).coerceAtMost(GRID_COLUMNS - spanX),
+            (local / GRID_COLUMNS).coerceAtMost(GRID_ROWS - spanY), spanX, spanY)
+        placePushing(layout, placement).takeIf { it.placement(slot) == placement }?.let { return it }
+        val near = nearestWidgetSpot(layout, slot, homeCellIndex(page, placement.row * GRID_COLUMNS + placement.column), spanX, spanY) ?: return null
+        val at = homeCellLocal(near)
+        return placeWidget(layout, placement.copy(column = at % GRID_COLUMNS, row = at / GRID_COLUMNS)).takeIf { it.placement(slot) != null }
+    }
+
     private fun framesOverlap(a: WidgetPlacement, b: WidgetPlacement) = a.page == b.page &&
         a.column < b.column + b.spanX && b.column < a.column + a.spanX && a.row < b.row + b.spanY && b.row < a.row + a.spanY
 

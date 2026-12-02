@@ -185,13 +185,19 @@ internal val LocalFaceStretch = androidx.compose.runtime.staticCompositionLocalO
  */
 @Composable
 internal fun LargeFolderFace(slot: Int, onOpenOptions: () -> Unit) {
-    val folder = LargeFolders.of(slot)
     val apps = HomeAppsBridge.apps
+    LargeFolderTile(LargeFolders.of(slot).appIds.mapNotNull(apps::get), Modifier.fillMaxSize().testTag("large-folder-$slot"), onOpenOptions)
+}
+
+/** A large folder's face for [all] (in order): its glass tile and as many icons as fit, the rest in a small cluster in the last place. Home's
+ *  large folders and the App Library's category tiles are both drawn with it. */
+@Composable
+internal fun LargeFolderTile(all: List<AppEntry>, modifier: Modifier, onOpenOptions: () -> Unit) {
     val dark = DuoAppearanceRuntime.dark
     val glass = LocalPageGlass.current
     // The same frosted glass as a folder's small tile (the blurred wallpaper, a faint tint and a fine bright rim), so a folder grown large
     // reads as the same folder, bigger. Its icons are Home's size; its name is drawn under the tile by the grid, as an app's label is.
-    Box(Modifier.fillMaxSize().testTag("large-folder-$slot")
+    Box(modifier
         .frostedGlass(LargeFolderRules.shape(), if (dark) Color.Black.copy(alpha = .22f) else Color.White.copy(alpha = .26f), elevated = false, card = false) {
             this.then(if (glass != null) Modifier.clip(LargeFolderRules.shape()).background(GlassFinish.tint(glass.tint.copy(alpha = GlassKind.CLEAR.tintAlpha)))
                 .background(GlassFinish.Sheen) else Modifier.clip(LargeFolderRules.shape()).background(Glass.copy(alpha = .62f)))
@@ -208,7 +214,6 @@ internal fun LargeFolderFace(slot: Int, onOpenOptions: () -> Unit) {
             val (columns, rows) = LargeFolderRules.grid(innerW, innerH, homeIcon)
             val capacity = columns * rows
             val icon = LargeFolderRules.iconFor(innerW, innerH, columns, rows, homeIcon)
-            val all = folder.appIds.mapNotNull(apps::get)
             // More apps than room: the last place holds a little grid of the next four, as an iPhone's large folder does.
             val overflow = all.size > capacity && capacity > 1
             val shown = all.take(if (overflow) capacity - 1 else capacity)

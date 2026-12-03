@@ -1,5 +1,7 @@
 package com.jake.duolauncher.widgets
 
+import com.jake.duolauncher.R
+
 import com.jake.duolauncher.appearance.*
 
 import com.jake.duolauncher.*
@@ -30,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Calendar
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** The Screen time widget: its face (the drawing) and its own helpers. Registered in [UnoWidgets].
@@ -46,59 +47,86 @@ internal fun ScreenTimeFace(slot: Int, onOptions: () -> Unit) {
     val previewing = LocalWidgetPreview.current
     var editingGoal by remember { mutableStateOf(false) }
     val goalMin = ScreenTime.goalMinutes(WidgetData.get(slot, "goal"))
-    val allowed = previewing || hasUsageAccess(context)
-    val live by produceState(emptyList<ScreenTime.AppUsage>(), allowed) {
-        while (true) {
-            value = if (hasUsageAccess(context)) withContext(Dispatchers.IO) { readUsageToday(context) } else emptyList()
-            delay(5 * 60_000L)
-        }
+    // Whether Usage access is granted is a binder call: asked off the main thread, once and again each time Home comes back (the person
+    // may have just switched it on in Settings), never while drawing. Unknown (null) until the first answer, so "Allow" does not flash.
+    var resumes by remember { mutableIntStateOf(0) }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { resumes++ }
+    val access by produceState<Boolean?>(null, resumes) { value = withContext(Dispatchers.IO) { hasUsageAccess(context) } }
+    val allowed = previewing || access != false
+    val onScreen = rememberOnScreen()
+    val live by rememberWhileResumed(emptyList<ScreenTime.AppUsage>(), 5 * 60_000L, key = access, active = access == true && onScreen.visible) {
+        withContext(Dispatchers.IO) { readUsageToday(context) }
     }
     val usages = if (previewing) ScreenTime.SAMPLE_USAGES else live
     val accent = widgetAccent(WidgetColors.Violet)
-    GlassCard(onClick = { if (!hasUsageAccess(context)) openUsageAccess(context) else editingGoal = true },
-        modifier = Modifier.testTag("uno-screentime-$slot")) {
+    GlassCard(onClick = { if (access == false) openUsageAccess(context) else editingGoal = true },
+        modifier = Modifier.testTag("uno-screentime-$slot").onScreen(onScreen)) {
         val ink = LocalGlassInk.current
-        CardTitle(Icons.Rounded.HourglassTop, "Screen time", widgetAccent(WidgetColors.Violet))
+        CardTitle(Icons.Rounded.HourglassTop, stringResource(R.string.w_screen_time_title), accent)
         if (!allowed) {
             Text(stringResource(com.jake.duolauncher.R.string.screen_time_allow), color = ink.soft(), style = UnoType.caption1)
             Spacer(Modifier.height(8.dp))
-            GlassButton("Allow", { openUsageAccess(context) }, tag = "screentime-allow")
+            GlassButton(stringResource(R.string.w_allow), { openUsageAccess(context) }, tag = "screentime-allow")
         } else {
             val total = ScreenTime.totalMinutes(usages)
             val over = ScreenTime.overGoal(total, goalMin)
-            Text(ScreenTime.formatDuration(total), color = ink.primary, style = WidgetType.number(30.sp),
-                maxLines = 1, modifier = Modifier.testTag("screentime-total"))
-            Text(stringResource(com.jake.duolauncher.R.string.screen_time_today), color = ink.soft(), style = WidgetType.caption)
-            Spacer(Modifier.height(4.dp))
-            LinearProgressIndicator(progress = { ScreenTime.goalProgress(total, goalMin) },
-                modifier = Modifier.fillMaxWidth().height(5.dp).clip(Corner.pill),
-                color = if (over) widgetAccent(WidgetColors.Warm) else accent,
-                trackColor = ink.soft(.20f), gapSize = 0.dp, drawStopIndicator = {})
-            Text("of your ${ScreenTime.formatDuration(goalMin)} goal", color = ink.soft(), style = WidgetType.caption, maxLines = 1)
-            Spacer(Modifier.height(4.dp))
-            // Two apps: a third ran off the bottom of the small widget, cut through its middle.
-            ScreenTime.topApps(usages).take(2).forEach { app ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 1.dp).testTag("screentime-app-${app.packageName}"),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(ScreenTime.displayName(app), color = ink.soft(), style = UnoType.caption1, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Text(ScreenTime.formatDuration(app.minutes), color = ink.primary, style = UnoType.caption1, maxLines = 1)
+            val known = previewing || access == true
+            val apps = ScreenTime.topApps(usages)
+            // A 2 by 2 shows the day's total and the bar toward the goal; the most-used apps join only where there is room for them, beside
+            // the total on a wide widget or under it on a tall one, so nothing is cut through its middle.
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val wide = maxWidth > maxHeight * 1.5f && maxWidth >= 240.dp
+                val rowsUnder = if (wide) 0 else ScreenTime.appRowsThatFit(maxHeight.value)
+                val boxWidth = maxWidth
+                val summary: @Composable (Modifier) -> Unit = { mod ->
+                    Column(mod, verticalArrangement = Arrangement.Center) {
+                        FittedHero(if (known) ScreenTime.formatDuration(total) else "—", ink.primary, if (wide) boxWidth * .5f else boxWidth,
+                            Modifier.testTag("screentime-total"))
+                        Text(stringResource(com.jake.duolauncher.R.string.screen_time_today), color = ink.soft(), style = WidgetType.caption)
+                        Spacer(Modifier.height(4.dp))
+                        LinearProgressIndicator(progress = { ScreenTime.goalProgress(total, goalMin) },
+                            modifier = Modifier.fillMaxWidth().height(5.dp).clip(Corner.pill),
+                            color = if (over) widgetAccent(WidgetColors.Warm) else accent,
+                            trackColor = ink.soft(.20f), gapSize = 0.dp, drawStopIndicator = {})
+                        Text(stringResource(R.string.w_screen_time_goal, ScreenTime.formatDuration(goalMin)), color = ink.soft(), style = WidgetType.caption, maxLines = 1)
+                    }
+                }
+                if (wide) Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { summary(Modifier.fillMaxWidth()) }
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) { apps.forEach { AppUsageRow(it) } }
+                } else Column(Modifier.fillMaxSize()) {
+                    summary(Modifier.fillMaxWidth())
+                    if (rowsUnder > 0) Spacer(Modifier.height(6.dp))
+                    apps.take(rowsUnder).forEach { AppUsageRow(it) }
                 }
             }
         }
     }
     if (editingGoal) {
-        GlassDialog(onDismissRequest = { editingGoal = false }, title = "Daily goal", actions = {
-            GlassButton("Done", { editingGoal = false }, prominent = true, tag = "screentime-goal-done")
+        GlassDialog(onDismissRequest = { editingGoal = false }, title = stringResource(R.string.w_daily_goal), actions = {
+            GlassButton(stringResource(R.string.w_done), { editingGoal = false }, prominent = true, tag = "screentime-goal-done")
         }) {
-            GlassNote("Show a bar toward this much screen time each day.")
+            GlassNote(stringResource(R.string.w_screen_time_goal_help))
+            val selected = stringResource(R.string.w_selected)
             listOf(60, 120, 180, 240, 360).forEach { minutes ->
                 GlassRow(ScreenTime.formatDuration(minutes), onClick = {
                     WidgetData.set(slot, "goal", minutes.toString()); editingGoal = false
                 }, modifier = Modifier.testTag("screentime-goal-$minutes"),
-                trailing = { if (minutes == goalMin) Icon(Icons.Rounded.Check, "Selected", tint = accent) })
+                trailing = { if (minutes == goalMin) Icon(Icons.Rounded.Check, selected, tint = accent) })
             }
         }
+    }
+}
+
+/** One of the most-used apps: its name, and its time today. */
+@Composable
+private fun AppUsageRow(app: ScreenTime.AppUsage) {
+    val ink = LocalGlassInk.current
+    Row(Modifier.fillMaxWidth().padding(vertical = 1.dp).testTag("screentime-app-${app.packageName}"), verticalAlignment = Alignment.CenterVertically) {
+        Text(ScreenTime.displayName(app), color = ink.soft(), style = UnoType.caption1, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(ScreenTime.formatDuration(app.minutes), color = ink.primary, style = UnoType.caption1, maxLines = 1)
     }
 }
 
@@ -173,4 +201,12 @@ internal object ScreenTime {
         if (goalMinutes <= 0) 0f else (totalMinutes.toFloat() / goalMinutes).coerceIn(0f, 1f)
 
     fun overGoal(totalMinutes: Int, goalMinutes: Int): Boolean = goalMinutes > 0 && totalMinutes > goalMinutes
+
+    /** The summary (hero total, "today", the goal bar and its line) takes about this much height, in dp. */
+    const val SUMMARY_DP = 92f
+    /** One app's row, in dp. */
+    const val APP_ROW_DP = 20f
+
+    /** How many app rows fit under the summary in [heightDp]: none in a 2 by 2, up to [TOP] in a taller widget. */
+    fun appRowsThatFit(heightDp: Float): Int = ((heightDp - SUMMARY_DP - 6f) / APP_ROW_DP).toInt().coerceIn(0, TOP)
 }

@@ -485,7 +485,30 @@ class LauncherModel(application: Application) : AndroidViewModel(application) {
     fun moveWidgetTo(slot: Int, index: Int) = commitLayout(moveWidget(mutable.value.layout, slot, index))
     fun resizeWidget(slot: Int, spanX: Int, spanY: Int) = commitLayout(resizeWidget(mutable.value.layout, slot, spanX, spanY))
     fun reframeWidget(slot: Int, column: Int, row: Int, spanX: Int, spanY: Int) = commitLayout(reframeWidget(mutable.value.layout, slot, column, row, spanX, spanY))
-    fun placeWidget(placement: WidgetPlacement) = commitLayout(placeWidget(mutable.value.layout, placement))
+    fun placeWidget(placement: WidgetPlacement): Boolean {
+        val before = placement(placement.slot)?.id
+        return commitLayout(placeWidget(mutable.value.layout, placement)).also { placed ->
+            if (placed && WidgetStyleRules.replaced(before, placement.id)) forgetReplacedWidget(placement.slot)
+        }
+    }
+    /**
+     * Switches the widget in [slot] to [newId], another face of its family (Customize › Look › Face). Not a replacement: only the placement's
+     * id changes, so its saved data, persona, tile, shape, look, place and size all stay (forgetReplacedWidget is not called). Refused for
+     * an id outside its family (WidgetFamilies.retype). One Undo step, as any layout edit is.
+     */
+    fun retypeWidget(slot: Int, newId: Int): Boolean =
+        com.jake.duolauncher.widgets.WidgetFamilies.retype(mutable.value.layout, slot, newId)?.let(::commitLayout) ?: false
+    /**
+     * A widget replaced by another (Customize › Replace) keeps its slot's tile and shape (a shape the new widget cannot take is simply not drawn,
+     * WidgetShapeRules.eligible), but not the old widget's look or its saved data (a clock's typeface, a counter's count), which belong to it.
+     * Done here, not on Home: an app's widget lands after its setup screen returns, which may be before Home is drawn again.
+     */
+    private fun forgetReplacedWidget(slot: Int) {
+        val app = getApplication<Application>()
+        com.jake.duolauncher.widgets.WidgetLooks.clear(app, slot)
+        com.jake.duolauncher.widgets.WidgetData.init(app)
+        com.jake.duolauncher.widgets.WidgetData.clear(slot)
+    }
     /** Resizes the widget in [slot] from its corner to [spanX] by [spanY], pushing widgets in the way aside (HomeResizeRules.reframeNearest). */
     fun resizeFromCorner(slot: Int, spanX: Int, spanY: Int) =
         HomeResizeRules.reframeNearest(mutable.value.layout, slot, spanX, spanY, spanX, spanY)?.let { commitLayout(it.first) } ?: false
@@ -571,6 +594,7 @@ class LauncherModel(application: Application) : AndroidViewModel(application) {
         if (statePayloadInvalid) return
         val old = mutable.value
         val existing = old.layout.placement(slot)
+        if (WidgetStyleRules.replaced(existing?.id, id)) forgetReplacedWidget(slot)
         val next = when {
             id == EMPTY_WIDGET -> removePlacement(old.layout, DropTarget.Widget(slot))
             existing != null -> old.layout.copy(widgetPlacements = old.widgetPlacements.map { if (it.slot == slot) it.copy(id = id) else it },

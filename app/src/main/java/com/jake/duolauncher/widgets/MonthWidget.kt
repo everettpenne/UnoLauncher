@@ -1,5 +1,7 @@
 package com.jake.duolauncher.widgets
 
+import com.jake.duolauncher.R
+
 import com.jake.duolauncher.island.*
 import com.jake.duolauncher.appearance.*
 
@@ -10,6 +12,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -25,15 +29,21 @@ import java.util.Locale
 
 @Composable
 internal fun MonthFace(slot: Int, onOptions: () -> Unit) {
-    val today = rememberNow(60_000).toLocalDate()
+    // Today's ring moves at midnight; nothing else on the face changes.
+    val onScreen = rememberOnScreen()
+    val today = rememberAlignedNow(TickUnit.Midnight, onScreen.visible).toLocalDate()
     val month = YearMonth.from(today)
     val first = WeekFields.of(Locale.getDefault()).firstDayOfWeek
     val cells = remember(month, first) { MonthGrid.cells(month, first) }
-    GlassCard(onClick = onOptions, padding = 12.dp, modifier = Modifier.testTag("uno-month-$slot")) {
+    GlassCard(onClick = onOptions, padding = 12.dp, modifier = Modifier.testTag("uno-month-$slot").onScreen(onScreen)) {
         val ink = LocalGlassInk.current
         val accent = widgetAccent(WidgetColors.Rose)
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(month.format(DateTimeFormatter.ofPattern("MMMM")), color = ink.primary, style = UnoType.footnote.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
+        // The month is the title, so the persona's Title switch hides it as it hides a CardTitle: keeping its space, unseen and unheard.
+        val titleShown = LocalWidgetPersona.current.showTitle
+        Row(verticalAlignment = Alignment.Bottom, modifier = if (titleShown) Modifier else Modifier.alpha(0f).clearAndSetSemantics { }) {
+            // The month is this widget's title: in the persona's typeface and colour when it has them, as a CardTitle would be.
+            Text(month.format(DateTimeFormatter.ofPattern("MMMM")), color = personaHeadline(ink.primary, ink.primary, LocalWidgetStyle.current == WidgetStyle.CARD),
+                style = UnoType.footnote.copy(fontWeight = FontWeight.SemiBold, fontFamily = WidgetType.personaFamily() ?: UnoType.footnote.fontFamily), maxLines = 1)
             Text("\u00A0${month.year}", color = ink.soft(), style = UnoType.caption2, maxLines = 1)
         }
         Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {

@@ -66,31 +66,39 @@ import kotlinx.coroutines.delay
 internal fun WidgetSlot(id: Int, slot: Int, controller: WidgetController, modifier: Modifier, onAdd: () -> Unit,
     /** Whether the widget is as wide as it is tall: only then is it drawn in its Material shape, which is kept for when it is square again. */
     square: Boolean = true,
+    /** Draws an app's widget in place of its live view: Customize's preview shows the provider's picture, since a second live view of a
+     *  widget would take its updates from the one on Home. Null on Home. */
+    appFace: (@Composable (android.appwidget.AppWidgetProviderInfo) -> Unit)? = null,
     /** Draws a built-in widget: its id and the slot that owns its saved data (a stacked widget keeps the slot it had). */
     fallback: @Composable (faceId: Int, faceSlot: Int) -> Unit) {
-    // The widget's own style, else the default (Appearance › Widgets); a card needs no glass behind it, a glass widget keeps today's.
-    val style = WidgetStyleRules.resolve(WidgetStyles.own(slot), LocalPageGlass.current?.widgetStyle ?: WidgetStyle.CARD, LocalPageGlass.current != null,
+    val stacked = WidgetStacks.stacks[slot].orEmpty().isNotEmpty()
+    // The widget's own style, else its default: Appearance › Widgets, or no tile for an app's widget or the Lock Screen clock on its own
+    // (WidgetStyleRules.defaultFor). A card needs no glass behind it, a glass widget keeps today's.
+    val style = WidgetStyleRules.resolve(WidgetStyles.own(slot),
+        WidgetStyleRules.defaultFor(id, stacked, LocalPageGlass.current?.widgetStyle ?: WidgetStyle.CARD), LocalPageGlass.current != null,
         hyperAvailable = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU)
     // A small Uno widget can take one of Material's shapes (its options, with Appearance › Style at Balanced or Expressive).
     val shapeContext = androidx.compose.ui.platform.LocalContext.current
     remember { WidgetShapes.load(shapeContext); WidgetLooks.load(shapeContext); true }
     // Widget options › Look: an inflated widget sits on its own black plate, or on the tile it chose (any style, or none), kept apart from
-    // its standard style.
-    val look = WidgetLooks.resolve(slot, id, WidgetStacks.stacks[slot].orEmpty().isNotEmpty())
-    val lobed = WidgetShapeRules.outline(WidgetShapeRules.resolve(WidgetShapes.own(slot), id, WidgetStacks.stacks[slot].orEmpty().isNotEmpty(), Expression.now.widgetShapes, square))
+    // its standard style. In a stack each page has its own look (provided page by page in WidgetSlotBody), and the stack's one tile is what
+    // they all sit on: an inflated page's plate or tile choice never changes it, so the glass stays the same as the stack turns.
+    val look = if (stacked) null else WidgetLooks.resolve(slot, id)
+    val lobed = WidgetShapeRules.outline(WidgetShapeRules.resolve(WidgetShapes.own(slot), id, stacked, Expression.now.widgetShapes, square))
     val inflatedTile = if (look == null) null else com.jake.duolauncher.widgets.WidgetLookRules.tile(WidgetLooks.tile(slot), LocalPageGlass.current != null,
         hyperAvailable = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU)
     val onPlate = look != null && inflatedTile == null
     val drawnStyle = if (look == null) style else inflatedTile ?: WidgetStyle.CARD
     CompositionLocalProvider(LocalWidgetStyle provides drawnStyle, LocalSlotPaints provides true, LocalWidgetShape provides lobed, LocalWidgetLook provides look,
         com.jake.duolauncher.widgets.LocalOnPlate provides onPlate, com.jake.duolauncher.widgets.LocalLettering provides WidgetLooks.lettering(slot)) {
-        WidgetSlotBody(id, slot, controller, modifier, onAdd, fallback, drawnStyle, square)
+        WidgetSlotBody(id, slot, controller, modifier, onAdd, fallback, drawnStyle, square, appFace)
     }
 }
 
 @Composable
 private fun WidgetSlotBody(id: Int, slot: Int, controller: WidgetController, modifier: Modifier, onAdd: () -> Unit,
-    fallback: @Composable (faceId: Int, faceSlot: Int) -> Unit, style: WidgetStyle, square: Boolean) {
+    fallback: @Composable (faceId: Int, faceSlot: Int) -> Unit, style: WidgetStyle, square: Boolean,
+    appFace: (@Composable (android.appwidget.AppWidgetProviderInfo) -> Unit)?) {
     var restoreMessage by remember(slot) { mutableStateOf<String?>(null) }
     val glass = LocalPageGlass.current
     // A stack shows one widget at a time: the base widget, then each widget merged into it.
@@ -152,9 +160,10 @@ private fun WidgetSlotBody(id: Int, slot: Int, controller: WidgetController, mod
     val shaped = morphing != null || restLobed != null
     BoxWithConstraints(modifier.then(
         // In a Material shape: the card's own fill in that outline, or glass bent along it (the lobed lens), in place of the rounded square.
-        // The Lock Screen clock sits bare on the wallpaper: a card behind its white type made it unreadable.
+        // (The Lock Screen clock on its own has no tile by default, WidgetStyleRules.defaultFor, but takes one chosen for it; on a tile its
+        // white takes the tile's ink.)
         // A large folder draws its own tile (folderSurface), in the same material: a second one under it would double the glass.
-        if ((WidgetStyleRules.bare(id) || id == FOLDER_WIDGET) && members.isEmpty()) Modifier
+        if (id == FOLDER_WIDGET && members.isEmpty()) Modifier
         else if (com.jake.duolauncher.widgets.LocalOnPlate.current) Modifier.inflatedPlate(tileShape, LocalWidgetLook.current!!)
         // No tile: the widget straight on the wallpaper (still clipped to its shape, below, so what paints to its edge keeps the outline).
         else if (style == WidgetStyle.NONE) Modifier
@@ -210,14 +219,15 @@ private fun WidgetSlotBody(id: Int, slot: Int, controller: WidgetController, mod
                         style = MaterialTheme.typography.bodySmall)
                     restoreMessage?.let { Text(it, color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center) }
-                    Row {
+                    // Buttons inside a widget are flat, in the panel's own ink, with no glass of their own (as GlassCard's are).
+                    Row { CompositionLocalProvider(LocalWidgetControlsFlat provides true, LocalKitInk provides Ink) {
                         GlassButton(onClick = {
                             if (!controller.rebindRestoredWidget(slot, contentSize = displayedContentSize))
                                 restoreMessage = "That provider or profile isn’t available. Choose a replacement."
                         },
                             modifier = Modifier.testTag("widget-restore-reconnect-$slot")) { Text(stringResource(com.jake.duolauncher.R.string.reconnect)) }
                         GlassButton(onClick = onAdd, modifier = Modifier.testTag("widget-restore-replace-$slot")) { Text(stringResource(com.jake.duolauncher.R.string.replace)) }
-                    }
+                    } }
                 }
             }
             return@BoxWithConstraints
@@ -228,11 +238,22 @@ private fun WidgetSlotBody(id: Int, slot: Int, controller: WidgetController, mod
         // drawing the removed widget (it left the list but was still in the stack). Keyed by id, a removed widget's page is torn down.
         val pageContentFor: @Composable (Int, Boolean) -> Unit = { pageId, isBase ->
             // Each widget of a stack keeps its content inside its own shape, whichever the stack is morphing to or from.
-            val ownLobed = if (members.isEmpty()) LocalWidgetShape.current else pageLobed((listOf(id) + members).indexOf(pageId).coerceAtLeast(0))
-            CompositionLocalProvider(LocalWidgetShape provides ownLobed) {
+            val pageIndex = (listOf(id) + members).indexOf(pageId).coerceAtLeast(0)
+            val ownLobed = if (members.isEmpty()) LocalWidgetShape.current else pageLobed(pageIndex)
+            // In a stack each widget keeps its own Look, kept under the same key as its shape; its figures are drawn on the stack's tile,
+            // never on a plate of their own (an app's widget has no look: WidgetLookRules.eligible).
+            val lookKey = WidgetShapeRules.stackKey(slot, pageIndex, members)
+            val ownLook = if (members.isEmpty()) LocalWidgetLook.current
+                else WidgetLooks.resolve(lookKey, WidgetShapeRules.stackWidgetId(id, pageIndex, members))
+            // Its persona (typeface, colour, title, lively figures) is kept with its data: the slot, or an Uno member's own old slot.
+            val persona = com.jake.duolauncher.widgets.rememberWidgetPersona(if (StackRules.isUno(pageId)) StackRules.unoSlot(pageId) else slot)
+            CompositionLocalProvider(LocalWidgetShape provides ownLobed, LocalWidgetLook provides ownLook, com.jake.duolauncher.widgets.LocalWidgetPersona provides persona,
+                com.jake.duolauncher.widgets.LocalOnPlate provides (if (members.isEmpty()) com.jake.duolauncher.widgets.LocalOnPlate.current else false),
+                com.jake.duolauncher.widgets.LocalLettering provides (if (members.isEmpty()) com.jake.duolauncher.widgets.LocalLettering.current else WidgetLooks.lettering(lookKey))) {
             val info = remember(pageId) { if (pageId >= 0) controller.manager.getAppWidgetInfo(pageId) else null }
             if (StackRules.isUno(pageId)) key(pageId) { fallback(StackRules.unoWidgetId(pageId), StackRules.unoSlot(pageId)) }
             else if (info == null) { if (isBase) fallback(id, slot) }
+            else if (appFace != null) key(pageId) { appFace(info) }
             else {
                 key(pageId) {
                     AndroidView(factory = { context -> controller.host.createView(context, pageId, info) },
@@ -382,34 +403,38 @@ internal fun stackable(placement: WidgetPlacement, controller: WidgetController)
     (placement.id >= 0 && controller.manager.getAppWidgetInfo(placement.id) != null) ||
         placement.id == CLOCK_WIDGET || placement.id == DATE_WIDGET || UnoWidgets.byId(placement.id) != null
 
-/** The name of a stack member: an Uno widget's own name, or the Android widget's label. */
 /** A widget's name for a list of widgets (Home Screen settings): Uno's own by id, an app's widget by the label its provider gives. */
 internal object WidgetNames {
     /** The name of one of Uno's own widgets, or null for an app's widget. Pure, so it is unit-tested. */
-    fun builtIn(id: Int): String? = when (id) {
-        CLOCK_WIDGET -> "Clock"
-        DATE_WIDGET -> "Date"
-        INFO_WIDGET -> "Widget panel"
-        FOLDER_WIDGET -> "Large folder"
+    // A face of a family (the Analog Clock, the Moon) is named by its family ("Clock", "Sky") wherever a widget is named: to the person
+    // it is one widget drawn another way. Its face's name is the second line where there is room for one ([face], [withFace]).
+    fun builtIn(id: Int): String? = WidgetFamilies.of(id)?.name ?: when (id) {
+        INFO_WIDGET -> "Widget Panel"
+        FOLDER_WIDGET -> "Large Folder"
         NEEDS_BINDING_WIDGET -> "Saved widget"
         else -> if (id < 0) com.jake.duolauncher.widgets.UnoWidgets.byId(id)?.label else null
     }
+
+    /** The name of the face [id] is ("Analog"), or null for a widget in no family. */
+    fun face(id: Int): String? = WidgetFamilies.face(id)?.name
+
+    /** The name and the face on one line ("Clock · Analog"), for a list where two faces of one family can sit side by side (a stack's
+     *  widgets); the name alone for a widget in no family. */
+    fun withFace(id: Int): String? = builtIn(id)?.let { name -> face(id)?.let { "$name · $it" } ?: name }
 
     fun of(context: android.content.Context, id: Int): String = builtIn(id)
         ?: runCatching { android.appwidget.AppWidgetManager.getInstance(context).getAppWidgetInfo(id)?.loadLabel(context.packageManager) }.getOrNull()
         ?: "Widget"
 }
 
-internal fun stackMemberLabel(code: Int, controller: WidgetController) =
-    if (StackRules.isUno(code)) widgetLabel(StackRules.unoWidgetId(code), controller) else widgetLabel(code, controller)
+/** A stack member's name, with its face, since a stack may hold two faces of one family ("Clock · Card" and "Clock · Analog"). */
+internal fun stackMemberLabel(code: Int, controller: WidgetController) = if (StackRules.isUno(code))
+    WidgetNames.withFace(StackRules.unoWidgetId(code)) ?: widgetLabel(StackRules.unoWidgetId(code), controller) else widgetLabel(code, controller)
 
 internal fun widgetLabel(id: Int, controller: WidgetController) = when (id) {
-    CLOCK_WIDGET -> "Clock"
-    DATE_WIDGET -> "Date"
-    INFO_WIDGET -> "Widget panel"
-    FOLDER_WIDGET -> "Large folder"
     EMPTY_WIDGET -> "Add widget"
-    else -> UnoWidgets.byId(id)?.label ?: controller.label(id)
+    NEEDS_BINDING_WIDGET -> controller.label(id)
+    else -> WidgetNames.builtIn(id) ?: controller.label(id)
 }
 
 @Composable
@@ -472,7 +497,7 @@ internal fun MovableWidget(id: Int, slot: Int, controller: WidgetController, dra
 internal fun UnoWidgetFace(faceId: Int, faceSlot: Int, onAdd: () -> Unit, open: (Int) -> () -> Unit) {
     when (faceId) {
         CLOCK_WIDGET -> ClockCard(open(faceId))
-        DATE_WIDGET -> DateCard(open(faceId))
+        DATE_WIDGET -> DateCard(faceSlot, open(faceId))
         FOLDER_WIDGET -> LargeFolderFace(faceSlot)
         INFO_WIDGET -> if (faceSlot % 3 == 2) ExpandedCard(onAdd) else GlassCard(onClick = onAdd) {
             val ink = LocalGlassInk.current
@@ -483,11 +508,13 @@ internal fun UnoWidgetFace(faceId: Int, faceSlot: Int, onAdd: () -> Unit, open: 
         else -> {
             val library = UnoWidgets.byId(faceId)
             if (library != null) library.face(faceSlot, open(faceId))
-            else Surface(Modifier.fillMaxSize().clickable(onClick = onAdd), color = Glass.copy(alpha = .18f),
-                shape = Corner.widget, border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .25f))) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Rounded.Add, null, tint = Color.White)
-                    Text(if (faceId >= 0) "Widget unavailable" else "Add widget", color = Color.White, fontSize = 12.sp)
+            // On the slot's own tile and in its ink, as every widget is: it was white over a pale surface of its own, whatever the tile.
+            else GlassCard(padding = 12.dp, onClick = onAdd) {
+                val ink = LocalGlassInk.current
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Rounded.Add, null, tint = ink.primary)
+                    Text(stringResource(if (faceId >= 0) com.jake.duolauncher.R.string.widget_unavailable else com.jake.duolauncher.R.string.add_widget),
+                        color = ink.primary, fontSize = 12.sp)
                 }
             }
         }
@@ -500,16 +527,13 @@ internal fun UnoWidgetFace(faceId: Int, faceSlot: Int, onAdd: () -> Unit, open: 
  */
 @Composable
 internal fun WidgetCustomizePreview(placement: WidgetPlacement, controller: WidgetController, modifier: Modifier) {
-    val appMembers = WidgetStacks.stacks[placement.slot].orEmpty().any { !StackRules.isUno(it) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     Box(modifier) {
-        if (placement.id < 0 && !appMembers) WidgetSlot(placement.id, placement.slot, controller, Modifier.fillMaxSize(), onAdd = {},
-            square = placement.spanX == placement.spanY) { faceId, faceSlot -> UnoWidgetFace(faceId, faceSlot, {}, { {} }) }
-        else {
-            val context = androidx.compose.ui.platform.LocalContext.current
-            val info = remember(placement.id) { if (placement.id >= 0) controller.manager.getAppWidgetInfo(placement.id) else null }
-            if (info != null) WidgetProviderPreview(WidgetCatalogEntry(info, info.loadLabel(context.packageManager).toString(), "", ""),
-                WidgetSpan(placement.spanX, placement.spanY), Modifier.fillMaxSize().clip(Corner.widget))
-        }
+        // Always as the slot draws it, so the tile chosen for an app's widget is drawn behind it here too, and a stack shows its Uno base
+        // even when an app's widget is stacked on it (that drew nothing). An app's widget is its provider's picture, never a live view.
+        WidgetSlot(placement.id, placement.slot, controller, Modifier.fillMaxSize(), onAdd = {}, square = placement.spanX == placement.spanY,
+            appFace = { info -> WidgetProviderPreview(WidgetCatalogEntry(info, info.loadLabel(context.packageManager).toString(), "", ""),
+                WidgetSpan(placement.spanX, placement.spanY), Modifier.fillMaxSize()) }) { faceId, faceSlot -> UnoWidgetFace(faceId, faceSlot, {}, { {} }) }
         Box(Modifier.matchParentSize().pointerInput(Unit) {
             awaitPointerEventScope { while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.forEach { it.consume() } }
         }.then(Modifier.clearAndSetSemantics { }))

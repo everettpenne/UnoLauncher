@@ -103,7 +103,9 @@ class PersonalityTest {
             assertTrue("${o.lobes} lobes: $fit", fit > .4f && fit <= 1f)
         }
         assertFalse(WidgetShapeRules.eligible(com.jake.duolauncher.widgets.UnoWidgets.LOCK_CLOCK))
-        assertTrue(WidgetStyleRules.bare(com.jake.duolauncher.widgets.UnoWidgets.LOCK_CLOCK)); assertFalse(WidgetStyleRules.bare(CLOCK_WIDGET))
+        // The Lock Screen clock alone has no tile by default (a chosen one is drawn); the Clock card follows the launcher-wide tile.
+        assertEquals(WidgetStyle.NONE, WidgetStyleRules.defaultFor(com.jake.duolauncher.widgets.UnoWidgets.LOCK_CLOCK, false, WidgetStyle.CARD))
+        assertEquals(WidgetStyle.CARD, WidgetStyleRules.defaultFor(CLOCK_WIDGET, false, WidgetStyle.CARD))
     }
 
     @Test fun aShapedWidgetsContentIsDrawnSmallEnoughToStayInsideTheDips() {
@@ -151,9 +153,11 @@ class PersonalityTest {
     }
 
     @Test fun unosOwnWidgetsHaveNamesForTheSettingsList() {
-        assertEquals("Clock", WidgetNames.builtIn(CLOCK_WIDGET)); assertEquals("Date", WidgetNames.builtIn(DATE_WIDGET))
+        assertEquals("Clock", WidgetNames.builtIn(CLOCK_WIDGET)); assertEquals("Calendar", WidgetNames.builtIn(DATE_WIDGET))
         assertEquals("Battery", WidgetNames.builtIn(com.jake.duolauncher.widgets.UnoWidgets.BATTERY))
-        assertEquals("Lock Screen clock", WidgetNames.builtIn(com.jake.duolauncher.widgets.UnoWidgets.LOCK_CLOCK))
+        // A face of a family is named by its family (WidgetFamilies): the Lock Screen clock is Clock's Big Type face.
+        assertEquals("Clock", WidgetNames.builtIn(com.jake.duolauncher.widgets.UnoWidgets.LOCK_CLOCK))
+        assertEquals("Screen Time", WidgetNames.builtIn(com.jake.duolauncher.widgets.UnoWidgets.SCREEN_TIME))
         // An app's widget is named by its provider, not here.
         assertNull(WidgetNames.builtIn(42))
     }

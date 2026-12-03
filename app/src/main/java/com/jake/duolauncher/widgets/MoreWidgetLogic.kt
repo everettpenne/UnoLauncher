@@ -53,15 +53,46 @@ internal object BreatheLogic {
     /** Box breathing: four seconds in, hold, out, hold. */
     const val STEP_MS = 4_000L
     const val SESSION_MS = 64_000L
+    const val DEFAULT_ROUNDS = 4
+    val ROUNDS = listOf(3, 4, 6, 8)
 
-    enum class Step(val label: String) { IN("Breathe in"), HOLD_IN("Hold"), OUT("Breathe out"), HOLD_OUT("Hold") }
+    enum class Step { IN, HOLD_IN, OUT, HOLD_OUT }
+
+    /** One part of a breath: what to do and for how long. */
+    data class Phase(val step: Step, val ms: Long)
+
+    /** The patterns, saved by [key]: box (4-4-4-4, the default), relax (4-7-8: in, hold, a long breath out) and calm (5 in, 5 out). */
+    enum class Pattern(val key: String, val phases: List<Phase>) {
+        BOX("box", listOf(Phase(Step.IN, 4_000), Phase(Step.HOLD_IN, 4_000), Phase(Step.OUT, 4_000), Phase(Step.HOLD_OUT, 4_000))),
+        RELAX("relax", listOf(Phase(Step.IN, 4_000), Phase(Step.HOLD_IN, 7_000), Phase(Step.OUT, 8_000))),
+        CALM("calm", listOf(Phase(Step.IN, 5_000), Phase(Step.OUT, 5_000)));
+
+        val roundMs: Long get() = phases.sumOf { it.ms }
+
+        companion object { fun of(raw: String?): Pattern = entries.firstOrNull { it.key == raw } ?: BOX }
+    }
+
+    /** The saved number of rounds, or the default when unset or not one of [ROUNDS]. */
+    fun rounds(raw: String?): Int = raw?.toIntOrNull()?.takeIf { it in ROUNDS } ?: DEFAULT_ROUNDS
+
+    /** How long a session of [rounds] rounds of [pattern] lasts. Box, four rounds, is the minute it always was (64 s). */
+    fun sessionMs(pattern: Pattern, rounds: Int): Long = pattern.roundMs * rounds.coerceAtLeast(1)
+
+    /** Which phase a session [t] ms in is at, counted from the start (0, 1, 2 … across rounds), so a change of phase can be felt. */
+    fun phaseIndex(t: Long, pattern: Pattern): Int {
+        val round = (t.coerceAtLeast(0L) / pattern.roundMs).toInt()
+        var within = t.coerceAtLeast(0L) % pattern.roundMs
+        pattern.phases.forEachIndexed { i, phase -> if (within < phase.ms) return round * pattern.phases.size + i; within -= phase.ms }
+        return round * pattern.phases.size + pattern.phases.lastIndex
+    }
 
     /** Where a session [t] ms in is: its step, and how open the circle is (0 small to 1 full), easing in and out. */
-    fun at(t: Long): Pair<Step, Float> {
-        val step = Step.entries[((t / STEP_MS) % 4).toInt()]
-        val f = (t % STEP_MS).toFloat() / STEP_MS
+    fun at(t: Long, pattern: Pattern = Pattern.BOX): Pair<Step, Float> {
+        var within = t.coerceAtLeast(0L) % pattern.roundMs
+        val phase = pattern.phases.first { p -> (within < p.ms).also { if (!it) within -= p.ms } }
+        val f = within.toFloat() / phase.ms
         val ease = (1 - kotlin.math.cos(Math.PI * f).toFloat()) / 2
-        return step to when (step) { Step.IN -> ease; Step.HOLD_IN -> 1f; Step.OUT -> 1f - ease; Step.HOLD_OUT -> 0f }
+        return phase.step to when (phase.step) { Step.IN -> ease; Step.HOLD_IN -> 1f; Step.OUT -> 1f - ease; Step.HOLD_OUT -> 0f }
     }
 }
 
@@ -77,6 +108,32 @@ internal object YearDotsLogic {
 }
 
 internal object DiceLogic {
+    /** What the widget throws, saved by [key]: two dice (the default), one die, a twenty-sided die, a coin, or a yes-or-no answer.
+     *  The throw is kept in the widget's `a` (and `b` for the second die), each 1 to [sides]. */
+    enum class Kind(val key: String, val sides: Int, val count: Int) {
+        PAIR("pair", 6, 2), ONE("one", 6, 1), D20("d20", 20, 1), COIN("coin", 2, 1), YES_NO("yesno", 2, 1);
+
+        /** Drawn as a die with pips (the others as a figure or a word). */
+        val pips: Boolean get() = sides == 6
+
+        companion object { fun of(raw: String?): Kind = entries.firstOrNull { it.key == raw } ?: PAIR }
+    }
+
+    /** The word a coin or a yes-or-no throw shows, or none for dice. */
+    enum class Word { HEADS, TAILS, YES, NO }
+
+    fun word(kind: Kind, n: Int): Word? = when (kind) {
+        Kind.COIN -> if (n == 1) Word.HEADS else Word.TAILS
+        Kind.YES_NO -> if (n == 1) Word.YES else Word.NO
+        else -> null
+    }
+
+    /** A fresh throw: [Kind.count] values, each 1 to [Kind.sides]. */
+    fun roll(kind: Kind, random: kotlin.random.Random = kotlin.random.Random.Default): List<Int> = List(kind.count) { random.nextInt(1, kind.sides + 1) }
+
+    /** A saved value for [kind]: the saved one when it is a face this kind has, otherwise [fallback] brought into range. */
+    fun saved(kind: Kind, raw: String?, fallback: Int): Int = raw?.toIntOrNull()?.takeIf { it in 1..kind.sides } ?: fallback.coerceIn(1, kind.sides)
+
     /** Where a die's pips sit for [n], on a 3 by 3 grid (column, row). */
     fun pips(n: Int): List<Pair<Int, Int>> = when (n) {
         1 -> listOf(1 to 1)

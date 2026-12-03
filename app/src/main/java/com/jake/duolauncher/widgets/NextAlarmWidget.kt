@@ -1,5 +1,7 @@
 package com.jake.duolauncher.widgets
 
+import com.jake.duolauncher.R
+
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.draw.clip
@@ -45,10 +47,16 @@ internal fun NextAlarmFace(slot: Int, onOptions: () -> Unit) {
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         onDispose { runCatching { context.unregisterReceiver(receiver) } }
     }
-    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(60_000L); nowMs = System.currentTimeMillis(); info = readNextAlarm(context) } }
-    GlassCard(onClick = { if (!sendTapAction(context, info?.showIntent)) onOptions() }, modifier = Modifier.testTag("uno-next-alarm-$slot")) {
+    // On each whole minute, only while Home is in front and the widget on screen (and at once on each return), the alarm read off the main thread.
+    val onScreen = rememberOnScreen()
+    val minute = rememberAlignedNow(TickUnit.Minute, onScreen.visible)
+    LaunchedEffect(minute) {
+        nowMs = System.currentTimeMillis()
+        info = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { readNextAlarm(context) }
+    }
+    GlassCard(onClick = { if (!sendTapAction(context, info?.showIntent)) onOptions() }, modifier = Modifier.testTag("uno-next-alarm-$slot").onScreen(onScreen)) {
         val ink = LocalGlassInk.current
-        CardTitle(Icons.Rounded.Alarm, "Next alarm", widgetAccent(WidgetColors.Warm))
+        CardTitle(Icons.Rounded.Alarm, stringResource(R.string.w_next_alarm_title), widgetAccent(WidgetColors.Warm))
         val alarm = info
         val preview = LocalWidgetPreview.current
         if (alarm == null && !preview) {

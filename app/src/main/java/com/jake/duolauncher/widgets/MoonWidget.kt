@@ -1,5 +1,8 @@
 package com.jake.duolauncher.widgets
 
+import com.jake.duolauncher.R
+import androidx.compose.ui.res.stringResource
+
 import androidx.compose.ui.graphics.drawscope.clipPath
 import com.jake.duolauncher.island.*
 import com.jake.duolauncher.appearance.*
@@ -30,15 +33,16 @@ import java.time.ZoneOffset
 
 @Composable
 internal fun MoonFace(slot: Int, onOptions: () -> Unit) {
-    val now = rememberNow(10 * 60_000L)
+    val onScreen = rememberOnScreen()
+    val now = rememberAlignedNow(TickUnit.TenMinutes, onScreen.visible)
     val at = now.atZone(ZoneId.systemDefault()).withZoneSameInstant(ZoneOffset.UTC)
     // The picker's preview shows a fixed, photogenic gibbous moon rather than tonight's.
     val previewing = LocalWidgetPreview.current
     val cycle = if (previewing) SAMPLE_CYCLE else MoonPhase.cycle(at)
     val litFraction = if (previewing) SAMPLE_LIT else MoonPhase.illumination(at)
-    GlassCard(onClick = onOptions, modifier = Modifier.testTag("uno-moon-$slot")) {
+    GlassCard(onClick = onOptions, modifier = Modifier.testTag("uno-moon-$slot").onScreen(onScreen)) {
         val ink = LocalGlassInk.current
-        CardTitle(Icons.Rounded.Bedtime, "Moon", widgetAccent(WidgetColors.Gold))
+        CardTitle(Icons.Rounded.Bedtime, stringResource(R.string.w_moon_title), widgetAccent(WidgetColors.Gold))
         val haloColor = widgetAccent(WidgetColors.Gold)
         Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxHeight().aspectRatio(1f)) {
@@ -67,7 +71,7 @@ internal fun MoonFace(slot: Int, onOptions: () -> Unit) {
             }
         }
         Text(MoonPhase.name(cycle), color = ink.primary, style = UnoType.footnote.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), maxLines = 1, modifier = Modifier.align(Alignment.CenterHorizontally))
-        Text("${(litFraction * 100).toInt()}% lit", color = ink.soft(), style = WidgetType.caption, maxLines = 1,
+        Text(stringResource(R.string.w_moon_lit, (litFraction * 100).toInt()), color = ink.soft(), style = personaFigures(WidgetType.caption), maxLines = 1,
             modifier = Modifier.align(Alignment.CenterHorizontally))
         // What is coming: the nearer of the next full and the next new moon.
         Text(MoonPhase.nextText(MoonPhase.next(at)), color = ink.soft(), style = WidgetType.caption, maxLines = 1,

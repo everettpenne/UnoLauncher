@@ -12,16 +12,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InflatedWidgetsTest {
-    @Test fun onlyAWidgetWithAnInflatedFaceIsDrawnInflatedAndNeverInAStack() {
+    @Test fun onlyAWidgetWithAnInflatedFaceIsDrawnInflatedInAStackToo() {
         val clock = UnoWidgets.ANALOG_CLOCK
         assertTrue(WidgetLookRules.eligible(clock))
         assertFalse(WidgetLookRules.eligible(UnoWidgets.NOTE)); assertFalse(WidgetLookRules.eligible(7))
-        assertEquals(InflatedPalette.ICE, WidgetLookRules.resolve(WidgetLook.INFLATED, null, clock, stacked = false))
-        assertEquals(InflatedPalette.SUNSET, WidgetLookRules.resolve(WidgetLook.INFLATED, InflatedPalette.SUNSET, clock, stacked = false))
-        assertNull(WidgetLookRules.resolve(WidgetLook.INFLATED, InflatedPalette.SUNSET, clock, stacked = true))
-        assertNull(WidgetLookRules.resolve(WidgetLook.STANDARD, InflatedPalette.SUNSET, clock, stacked = false))
-        assertNull(WidgetLookRules.resolve(null, null, clock, stacked = false))
-        assertNull(WidgetLookRules.resolve(WidgetLook.INFLATED, null, UnoWidgets.NOTE, stacked = false))
+        assertEquals(InflatedPalette.ICE, WidgetLookRules.resolve(WidgetLook.INFLATED, null, clock))
+        assertEquals(InflatedPalette.SUNSET, WidgetLookRules.resolve(WidgetLook.INFLATED, InflatedPalette.SUNSET, clock))
+        assertNull(WidgetLookRules.resolve(WidgetLook.STANDARD, InflatedPalette.SUNSET, clock))
+        assertNull(WidgetLookRules.resolve(null, null, clock))
+        assertNull(WidgetLookRules.resolve(WidgetLook.INFLATED, null, UnoWidgets.NOTE))
+    }
+
+    @Test fun aStackedWidgetsLookIsReadUnderItsMemberCodeAndAnAppWidgetHasNone() {
+        // A clock that joined a stack from slot 12 is kept under its member code, as its shape is; the stack's first widget under the slot.
+        val code = StackRules.unoCode(CLOCK_WIDGET, 12)
+        val members = listOf(code, 7)
+        assertEquals(code, WidgetShapeRules.stackKey(30, 1, members))
+        assertEquals(30, WidgetShapeRules.stackKey(30, 0, members))
+        val clockId = WidgetShapeRules.stackWidgetId(UnoWidgets.NOTE, 1, members)
+        assertEquals(InflatedPalette.MINT, WidgetLookRules.resolve(WidgetLook.INFLATED, InflatedPalette.MINT, clockId))
+        // The app's widget on page 2: its key is its Android id, and it never has a look, whatever is saved there.
+        assertNull(WidgetLookRules.resolve(WidgetLook.INFLATED, InflatedPalette.MINT, WidgetShapeRules.stackWidgetId(UnoWidgets.NOTE, 2, members)))
     }
 
     @Test fun savedNamesReadBackAndUnknownOnesAreIgnored() {

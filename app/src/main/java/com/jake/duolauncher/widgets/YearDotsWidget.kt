@@ -1,5 +1,8 @@
 package com.jake.duolauncher.widgets
 
+import com.jake.duolauncher.R
+import androidx.compose.ui.res.stringResource
+
 import com.jake.duolauncher.appearance.*
 import com.jake.duolauncher.*
 import androidx.compose.foundation.Canvas
@@ -29,14 +32,16 @@ import java.time.LocalDate
 /** The Year in dots widget: a dot for each day of the year, the days gone filled and today in the accent. */
 @Composable
 internal fun YearDotsFace(slot: Int, onOptions: () -> Unit) {
-    val today = rememberNow(60 * 60_000L).toLocalDate()
+    val onScreen = rememberOnScreen()
+    val today = rememberAlignedNow(TickUnit.Midnight, onScreen.visible).toLocalDate()
     val days = today.lengthOfYear()
     val gone = today.dayOfYear
-    GlassCard(onClick = onOptions, modifier = Modifier.testTag("uno-year-dots-$slot")) {
+    val described = stringResource(R.string.w_year_dots_described, gone, days)
+    GlassCard(onClick = onOptions, modifier = Modifier.testTag("uno-year-dots-$slot").onScreen(onScreen)) {
         val ink = LocalGlassInk.current
         val accent = widgetAccent(WidgetColors.Violet)
         CardTitle(Icons.Rounded.CalendarMonth, today.year.toString(), accent)
-        Canvas(Modifier.weight(1f).fillMaxWidth().padding(vertical = 6.dp).semantics { contentDescription = "Day $gone of $days" }) {
+        Canvas(Modifier.weight(1f).fillMaxWidth().padding(vertical = 6.dp).semantics { contentDescription = described }) {
             val cols = YearDotsLogic.columns(days, size.width, size.height)
             val rows = (days + cols - 1) / cols
             val cell = minOf(size.width / cols, size.height / rows)
@@ -47,6 +52,6 @@ internal fun YearDotsFace(slot: Int, onOptions: () -> Unit) {
                 drawCircle(when { i + 1 == gone -> accent; i + 1 < gone -> ink.primary.copy(alpha = .75f); else -> ink.soft(.2f) }, if (i + 1 == gone) r * 1.3f else r, c)
             }
         }
-        Text("Day $gone · ${days - gone} left", color = ink.soft(), style = WidgetType.caption, maxLines = 1)
+        Text(androidx.compose.ui.res.pluralStringResource(R.plurals.w_year_dots_caption, days - gone, gone, days - gone), color = ink.soft(), style = WidgetType.caption, maxLines = 1)
     }
 }

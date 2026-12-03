@@ -28,7 +28,7 @@ enum class WidgetStyle { CARD, GLASS, HYPER, FROSTED, NONE }
 
 /** What decides a widget's style, pure so it is unit-tested. */
 internal object WidgetStyleRules {
-    /** The widget's own choice if it made one, else the global default, as [available] can draw it: with glass switched off everywhere a
+    /** The widget's own choice if it made one, else its default (see [defaultFor]), as [available] can draw it: with glass switched off everywhere a
      *  glass style is a card, but No tile stays No tile. */
     fun resolve(own: WidgetStyle?, default: WidgetStyle, glassAvailable: Boolean, hyperAvailable: Boolean = true): WidgetStyle =
         available(own ?: default, glassAvailable, hyperAvailable)
@@ -55,13 +55,25 @@ internal object WidgetStyleRules {
     fun key(slot: Int) = "$PREFIX$slot"
     fun parse(value: String?): WidgetStyle? = WidgetStyle.entries.firstOrNull { it.name == value }
 
-    /** A widget drawn straight on the wallpaper, with no card or glass behind it: the Lock Screen clock, whose white type a card would hide. */
-    fun bare(id: Int): Boolean = id == com.jake.duolauncher.widgets.UnoWidgets.LOCK_CLOCK
+    /**
+     * The style a widget with no style of its own follows. On its own, an app's widget (it draws its own background, so a tile behind it was a
+     * second one) and the Lock Screen clock (made to sit on the wallpaper, as iOS's does) have no tile; either still takes a tile chosen for it
+     * in Customize. Every other widget, and any stack, follows [launcherDefault] (Appearance › Widgets): a stack has one tile for all its pages.
+     */
+    fun defaultFor(id: Int, stacked: Boolean, launcherDefault: WidgetStyle): WidgetStyle =
+        if (!stacked && (id >= 0 || id == com.jake.duolauncher.widgets.UnoWidgets.LOCK_CLOCK)) WidgetStyle.NONE else launcherDefault
+
+    /**
+     * Whether putting [newId] in a slot that held [oldId] is a replacement, after which the slot keeps its tile and shape but not the old
+     * widget's look or saved data. Not the same widget set again, not a slot that was empty, and not a saved widget being reconnected.
+     */
+    fun replaced(oldId: Int?, newId: Int): Boolean =
+        oldId != null && oldId != newId && oldId != EMPTY_WIDGET && oldId != NEEDS_BINDING_WIDGET && newId != EMPTY_WIDGET
 }
 
 /**
  * Each widget's own style, kept in the "appearance" preferences under `widgetStyle_<slot>` so a layout backup carries it with the other
- * appearance settings. A widget with no entry follows the global default (Appearance › Widgets).
+ * appearance settings. A widget with no entry follows its default (WidgetStyleRules.defaultFor: Appearance › Widgets, or no tile).
  */
 internal object WidgetStyles {
     private val overrides = mutableStateMapOf<Int, WidgetStyle>()

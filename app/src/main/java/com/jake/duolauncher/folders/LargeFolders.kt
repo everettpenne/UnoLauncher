@@ -216,13 +216,15 @@ internal fun LargeFolderFace(slot: Int) {
     // While its panel is open the icons step aside (a quick fade, as a small folder's tile does), so the panel reads as the face grown.
     val iconsGone by androidx.compose.animation.core.animateFloatAsState(if (HomeAppsBridge.openSlot == slot) 1f else 0f,
         androidx.compose.animation.core.tween(120), label = "large folder icons")
+    // Its own Style from Customize, when it chose one; else the launcher-wide tile, as every folder's.
     LargeFolderTile(folder.appIds.mapNotNull(apps::get), Modifier.fillMaxSize().onGloballyPositioned { bounds = it.boundsInRoot() }
-        .testTag("large-folder-$slot"), title = folder.title, iconsAlpha = { 1f - iconsGone }) { HomeAppsBridge.openFolder(slot, bounds) }
+        .testTag("large-folder-$slot"), title = folder.title, iconsAlpha = { 1f - iconsGone }, ownStyle = WidgetStyles.own(slot)) { HomeAppsBridge.openFolder(slot, bounds) }
 }
 
 /**
  * The tile a folder is drawn on, small or large: the material of Home's widgets, taken from the launcher-wide widget tile (Appearance ›
- * Widgets, which Appearance › Look sets), never one widget's own choice, so a folder beside a widget is made of the same thing. Card is the
+ * Widgets, which Appearance › Look sets), so a folder beside a widget is made of the same thing; a large folder may choose its own [own] in
+ * Customize, as a widget may (a small one-cell folder always follows the launcher-wide tile). Card is the
  * widget card; Frosted the frosted widget; Hyper Glass the hyper widget; Glass the widget's clear glass. No tile would leave a folder with no
  * container, so it is Frosted. With Reduce Transparency every folder is the card, as every widget is. Only the material follows the widget:
  * [shape] is the folder's own.
@@ -232,12 +234,14 @@ internal fun LargeFolderFace(slot: Int) {
  * draw live glass, it draws the clear material in plain fills, with the same tint and sheen.
  */
 @Composable
-internal fun Modifier.folderSurface(shape: androidx.compose.ui.graphics.Shape, live: Boolean): Modifier {
+internal fun Modifier.folderSurface(shape: androidx.compose.ui.graphics.Shape, live: Boolean,
+    /** A large folder's own Style (Customize), or null to follow the launcher-wide tile, as a small folder always does. */
+    own: WidgetStyle? = null): Modifier {
     val glass = LocalPageGlass.current
     val dark = DuoAppearanceRuntime.dark
     // The frosted tint of a frosted widget (WidgetSlots' frostedWidget, which is private there): the same values.
     val frostTint = if (dark) Color.Black.copy(alpha = .22f) else Color.White.copy(alpha = .26f)
-    val style = folderTileStyle(glass)
+    val style = folderTileStyle(glass, own)
     if (glass == null) {
         // Reduce Transparency: the card, as a widget is.
         if (style == WidgetStyle.CARD) return widgetCard(shape)
@@ -264,11 +268,12 @@ internal fun Modifier.folderSurface(shape: androidx.compose.ui.graphics.Shape, l
 }
 
 /** The widget tile a folder takes under [glass] (see [folderSurface]): the card with Reduce Transparency, null outside Home's pages with glass on
- *  (no page glass to take it from), else the launcher-wide widget tile, with No tile as Frosted. */
-private fun folderTileStyle(glass: PageGlass?): WidgetStyle? {
+ *  (no page glass to take it from), else a large folder's [own] Style or the launcher-wide widget tile, with No tile as Frosted (a folder
+ *  needs a container). */
+private fun folderTileStyle(glass: PageGlass?, own: WidgetStyle? = null): WidgetStyle? {
     if (glass == null) return if (!UnoAesthetic.glass) WidgetStyle.CARD else null
     val hyperAvailable = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
-    return WidgetStyleRules.resolve(null, glass.widgetStyle, glassAvailable = true, hyperAvailable = hyperAvailable)
+    return WidgetStyleRules.resolve(own, glass.widgetStyle, glassAvailable = true, hyperAvailable = hyperAvailable)
         .let { if (it == WidgetStyle.NONE) WidgetStyle.FROSTED else it }
 }
 
@@ -286,7 +291,9 @@ private fun Modifier.clearFolderFill(shape: androidx.compose.ui.graphics.Shape, 
 /** A large folder's face for [all] (in order): its glass tile and as many icons as fit, the rest in a small cluster in the last place.
  *  [title] names it to a screen reader; [iconsAlpha] fades the icons (not the tile) while the folder's panel is open. */
 @Composable
-internal fun LargeFolderTile(all: List<AppEntry>, modifier: Modifier, title: String = "", iconsAlpha: () -> Float = { 1f }, onOpenOptions: () -> Unit) {
+internal fun LargeFolderTile(all: List<AppEntry>, modifier: Modifier, title: String = "", iconsAlpha: () -> Float = { 1f },
+    /** Its own Style (see [folderSurface]); null follows the launcher-wide tile. */
+    ownStyle: WidgetStyle? = null, onOpenOptions: () -> Unit) {
     // A screen reader hears what a tap on the tile does: the folder opens, with how many apps are in it. The cluster's small icons carry no
     // names of their own, so they are not read out as part of this. An empty folder's prompt ("Tap to choose apps") already says it.
     val description = if (all.isEmpty()) null
@@ -295,7 +302,7 @@ internal fun LargeFolderTile(all: List<AppEntry>, modifier: Modifier, title: Str
     // bigger, and a folder beside a widget is made of what the widget is. Its icons are Home's size; its name is drawn under the tile by the
     // grid, as an app's label is.
     Box(modifier
-        .folderSurface(LargeFolderRules.shape(), live = true)
+        .folderSurface(LargeFolderRules.shape(), live = true, own = ownStyle)
         .clickable(onClick = onOpenOptions)
         .semantics { description?.let { contentDescription = it } }) {
         BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { alpha = iconsAlpha() }) {
@@ -312,7 +319,7 @@ internal fun LargeFolderTile(all: List<AppEntry>, modifier: Modifier, title: Str
             val shown = all.take(if (overflow) capacity - 1 else capacity)
             val rest = if (overflow) all.drop(capacity - 1).take(4) else emptyList()
             // On the card (near-white in light mode) the prompt takes the card's ink; on glass it is white.
-            val onCard = folderTileStyle(LocalPageGlass.current) == WidgetStyle.CARD
+            val onCard = folderTileStyle(LocalPageGlass.current, ownStyle) == WidgetStyle.CARD
             if (shown.isEmpty()) Text(stringResource(com.jake.duolauncher.R.string.large_folder_choose_apps),
                 color = (if (onCard) cardInk().color else Color.White).copy(alpha = .8f),
                 style = UnoType.caption1, modifier = Modifier.padding(pad.dp))

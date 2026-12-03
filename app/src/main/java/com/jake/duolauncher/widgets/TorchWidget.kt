@@ -1,5 +1,8 @@
 package com.jake.duolauncher.widgets
 
+import com.jake.duolauncher.R
+import androidx.compose.ui.res.stringResource
+
 import com.jake.duolauncher.appearance.*
 import com.jake.duolauncher.*
 import androidx.compose.foundation.Canvas
@@ -52,23 +55,25 @@ internal fun TorchFace(slot: Int, onOptions: () -> Unit) {
         onDispose { runCatching { manager?.unregisterTorchCallback(callback) } }
     }
     val scope = rememberCoroutineScope()
+    val onWord = stringResource(R.string.w_torch_on_described); val offWord = stringResource(R.string.w_torch_off_described)
     GlassCard(onClick = {
         val id = cameraId
         if (id == null || manager == null) onOptions()
         else scope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { manager.setTorchMode(id, !on) } }
     }, modifier = Modifier.testTag("uno-torch-$slot")) {
         val ink = LocalGlassInk.current
-        val accent = widgetAccent(WidgetColors.Gold)
-        CardTitle(Icons.Rounded.FlashlightOn, "Torch", accent)
+        val accent = widgetAccent(WidgetColors.Warm)
+        CardTitle(Icons.Rounded.FlashlightOn, stringResource(R.string.w_torch_title), accent)
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             Box(Modifier.fillMaxHeight(.78f).aspectRatio(1f).clip(CircleShape).background(if (on) accent else ink.soft(.16f))
-                .semantics { contentDescription = if (on) "Torch on" else "Torch off" }, contentAlignment = Alignment.Center) {
+                .semantics { contentDescription = if (on) onWord else offWord }, contentAlignment = Alignment.Center) {
                 Icon(if (on) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff, null,
                     // On, the icon takes the colour that reads on the accent (black on a pale one, white on a deep one).
                     tint = if (on) onInk(GlassInk(accent)) else ink.primary, modifier = Modifier.fillMaxSize(.5f))
             }
         }
-        Text(when { cameraId == null && !previewing -> "No torch on this phone"; on -> "On · tap to turn off"; else -> "Tap to turn on" },
+        // The state, not an instruction: the big button says what a tap does.
+        Text(stringResource(when { cameraId == null && !previewing -> R.string.w_torch_none; on -> R.string.w_torch_on; else -> R.string.w_torch_off }),
             color = ink.soft(), style = WidgetType.caption, maxLines = 1, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }

@@ -16,6 +16,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.delay
 import java.time.LocalDateTime
 
@@ -39,7 +41,11 @@ internal fun CardTitle(icon: androidx.compose.ui.graphics.vector.ImageVector, te
     val ink = LocalGlassInk.current
     val onCard = com.jake.duolauncher.LocalWidgetStyle.current == com.jake.duolauncher.WidgetStyle.CARD
     val tint = accent?.let { WidgetType.legibleAccent(it, ink.primary, onCard) } ?: ink.soft()
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    // The persona can hide the title. It keeps its space, unseen and unheard, so a face laid out round it (the figures at the foot of a
+    // SpaceBetween column) does not jump to the top of the tile.
+    val hidden = !LocalWidgetPersona.current.showTitle
+    Row(verticalAlignment = Alignment.CenterVertically,
+        modifier = if (hidden) Modifier.alpha(0f).clearAndSetSemantics { } else Modifier) {
         androidx.compose.material3.Icon(icon, null, tint = tint, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(5.dp))
         Text(text, color = tint, style = UnoType.caption2.copy(fontWeight = if (accent != null) FontWeight.SemiBold else UnoType.caption2.fontWeight),
@@ -61,7 +67,13 @@ internal fun WidgetTime(time: String, color: Color, modifier: Modifier = Modifie
 /** iOS widget type: the large figure (a time, a count, a percentage) is semibold, tightly tracked and with figures of one width, where
  * these widgets used thin Light figures. Pure, so the accent rule is unit-tested. */
 internal object WidgetType {
-    fun number(size: androidx.compose.ui.unit.TextUnit): androidx.compose.ui.text.TextStyle {
+    /** The style for a big figure at [size], in the widget's persona typeface when it has one (see [numberStyle]). */
+    @Composable
+    fun number(size: androidx.compose.ui.unit.TextUnit): androidx.compose.ui.text.TextStyle = numberStyle(size, LocalWidgetPersona.current)
+
+    /** [number] without a composition: the persona's typeface and axes when it names one this phone has, else the launcher's own figures. */
+    fun numberStyle(size: androidx.compose.ui.unit.TextUnit, persona: WidgetPersona = WidgetPersona.DEFAULT): androidx.compose.ui.text.TextStyle {
+        WidgetTypefaces.find(persona.typeface)?.let { return figureStyle(it, persona.axes, size) }
         // Appearance › Style set to Expressive: the figure in the heavy display face, as Pixel's widgets set theirs. Same size and line, so no
         // widget's layout moves; only the weight and the face change.
         if (com.jake.duolauncher.appearance.Expression.now.displayNumerals) {
@@ -78,7 +90,26 @@ internal object WidgetType {
      *  big number between them (22 to 46 sp) and two of caption. */
     val HERO = 40.sp
     val HERO_TIME = 34.sp
-    val hero get() = number(HERO)
+    val hero @Composable get() = number(HERO)
+
+    /**
+     * Big figures in [face] with [axes] at [size]: the same size and line as the launcher's own, so a widget's layout does not move. The
+     * declared weight is the font's own wght, and no bold is synthesised on top of it. A display face drawn larger than Inter (Script, Tall)
+     * is not made larger here, since a small widget has no room to spare.
+     */
+    fun figureStyle(face: WidgetTypeface, axes: Map<String, Float>, size: androidx.compose.ui.unit.TextUnit): androidx.compose.ui.text.TextStyle {
+        val display = face.display?.let { com.jake.duolauncher.appearance.DisplayFonts.style(it) }
+        val scale = (display?.scale ?: 1f).coerceAtMost(1f)
+        return androidx.compose.ui.text.TextStyle(fontFamily = WidgetTypefaces.family(face.key, axes),
+            fontWeight = WidgetTypefaces.declaredWeight(face, WidgetTypefaces.axisValues(face, axes)),
+            fontSynthesis = androidx.compose.ui.text.font.FontSynthesis.None, fontSize = size * scale, lineHeight = size * 1.06f,
+            letterSpacing = ((display?.trackingEm ?: face.trackingEm) * size.value * scale).sp, fontFeatureSettings = "tnum")
+    }
+
+    /** The persona's family for a widget's own headline or a clock face's text, or null when it has none (keep the widget's own). */
+    @Composable
+    fun personaFamily(): androidx.compose.ui.text.font.FontFamily? = LocalWidgetPersona.current.let { p ->
+        WidgetTypefaces.find(p.typeface)?.let { WidgetTypefaces.family(it.key, p.axes) } }
     val caption get() = UnoType.caption1
     /** A word set beside the big number, on its baseline ("23 days"). */
     val unit get() = UnoType.footnote.copy(fontWeight = FontWeight.Medium)

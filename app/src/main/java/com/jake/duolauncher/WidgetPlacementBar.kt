@@ -102,7 +102,8 @@ internal fun PlacementBuiltinFace(builtinId: Int?, providerLabel: String?, span:
                 Spacer(Modifier.weight(1f))
                 Icon(if (builtinId == INFO_WIDGET) Icons.Rounded.Widgets else Icons.Rounded.Folder, null, tint = ink.primary,
                     modifier = Modifier.size(22.dp).align(Alignment.CenterHorizontally))
-                Text(providerLabel ?: when (builtinId) { FOLDER_WIDGET, FOLDER_WIDE_PICK, FOLDER_TALL_PICK -> "Large folder"; else -> "Widget panel" },
+                Text(providerLabel ?: if (builtinId == INFO_WIDGET) WidgetNames.builtIn(INFO_WIDGET).orEmpty()
+                    else stringResource(com.jake.duolauncher.R.string.widget_large_folder),
                     color = ink.primary, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2,
                     modifier = Modifier.align(Alignment.CenterHorizontally))
                 Spacer(Modifier.weight(1f))

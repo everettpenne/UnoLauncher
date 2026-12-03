@@ -1,5 +1,9 @@
 package com.jake.duolauncher.widgets
 
+import com.jake.duolauncher.R
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+
 import com.jake.duolauncher.appearance.*
 import com.jake.duolauncher.panel.*
 
@@ -72,7 +76,9 @@ internal fun PhotosFace(slot: Int, onOptions: () -> Unit) {
     }
     val sourceUris = if (albumId != null) albumUris else manual
     val ordered = remember(sourceUris, shuffle) { PhotoGallery.order(sourceUris, shuffle) }
-    val epochSecond = rememberNow(60_000).atZone(ZoneId.systemDefault()).toEpochSecond()
+    // Wakes exactly when the picture is due to change (the rotation counts whole intervals from 1970), and not while off screen.
+    val onScreen = rememberOnScreen()
+    val epochSecond = rememberAlignedNow(TickUnit.EpochEvery(intervalMin * 60_000L), onScreen.visible).atZone(ZoneId.systemDefault()).toEpochSecond()
     val index = PhotoGallery.indexFor(ordered.size, epochSecond, intervalMin * 60L, salt = slot.toLong())
     val currentUri = ordered.getOrNull(index)
     val picture by produceState<ImageBitmap?>(null, currentUri) {
@@ -85,7 +91,18 @@ internal fun PhotosFace(slot: Int, onOptions: () -> Unit) {
     }
     var previewOpen by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
-    GlassCard(onClick = { previewOpen = true }, modifier = Modifier.testTag("uno-photos-$slot"),
+    // With nothing chosen yet, a tap goes straight to Android's picker: the preview of no photos was an empty "1 of 0".
+    // Coming back with nothing chosen opens the menu instead, which is also the way to an album.
+    val pickPhotos = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNullOrEmpty()) menuOpen = true else keepPicked(context, slot, manual, uris)
+    }
+    GlassCard(onClick = {
+        when {
+            sourceUris.isNotEmpty() -> previewOpen = true
+            albumId == null -> runCatching { pickPhotos.launch(arrayOf("image/*")) }.onFailure { menuOpen = true }
+            else -> menuOpen = true   // An empty album, or one without access: the menu says why and how to fix it.
+        }
+    }, modifier = Modifier.testTag("uno-photos-$slot").onScreen(onScreen),
         padding = if (sourceUris.isEmpty() && !LocalWidgetPreview.current) 14.dp else 0.dp,
         // A picture fills whatever shape the widget has; the words shown when there is none are fitted inside it like any widget's.
         bleed = !(sourceUris.isEmpty() && !LocalWidgetPreview.current)) {
@@ -97,27 +114,35 @@ internal fun PhotosFace(slot: Int, onOptions: () -> Unit) {
                 Image(sample, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
             sourceUris.isEmpty() -> {
-                CardTitle(Icons.Rounded.PhotoLibrary, "Photos")
-                Text(when {
-                    albumId != null && !PhotoAlbums.hasAccess(context) -> "Allow Photos access to show this album."
-                    albumId != null -> "This album is empty."
-                    else -> "Tap to choose photos"
-                }, color = ink.soft(), style = UnoType.footnote)
+                CardTitle(Icons.Rounded.PhotoLibrary, stringResource(R.string.w_photos_title), widgetAccent(WidgetColors.Blue))
+                Text(stringResource(when {
+                    albumId != null && !PhotoAlbums.hasAccess(context) -> R.string.w_photos_allow_album
+                    albumId != null -> R.string.w_photos_album_empty
+                    else -> R.string.w_photos_choose
+                }), color = ink.soft(), style = UnoType.footnote)
             }
-            picture != null -> Image(picture!!, "Photo ${index + 1} of ${ordered.size}",
+            picture != null -> Image(picture!!, stringResource(R.string.w_photos_position, index + 1, ordered.size),
                 Modifier.fillMaxSize().testTag("photos-image"), contentScale = ContentScale.Crop)
         }
     }
     if (previewOpen) {
         val albumName = WidgetData.get(slot, "albumName")
         PhotoPreview(uris = ordered, startIndex = index,
-            title = if (albumId != null) albumName.ifBlank { "Album" } else "",
+            title = if (albumId != null) albumName.ifBlank { stringResource(R.string.w_photos_album) } else "",
             onDismiss = { previewOpen = false },
             onSettings = { previewOpen = false; menuOpen = true })
     }
     if (menuOpen) {
         PhotosMenu(slot, intervalMin, shuffle, albumId, manual, onDismiss = { menuOpen = false })
     }
+}
+
+/** Keeps the pictures picked in Android's document picker: read access to each is made to last, and they become the widget's source. */
+private fun keepPicked(context: Context, slot: Int, manual: List<String>, uris: List<Uri>?) {
+    if (uris.isNullOrEmpty()) return
+    uris.forEach { runCatching { context.contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
+    WidgetData.set(slot, "photos", PhotoGallery.serialize(PhotoGallery.addAll(manual, uris.map { it.toString() })))
+    WidgetData.set(slot, "album", "")
 }
 
 /** A full-screen preview: swipe between the pictures, tap the picture or the cross to leave, and open the customization
@@ -136,22 +161,22 @@ private fun PhotoPreview(uris: List<String>, startIndex: Int, title: String,
                         ?: withContext(Dispatchers.IO) { decodeSampled(context, uri, PhotoGallery.PREVIEW_DECODE_PX) }
                             ?.also { PhotoCache.put(uri, PhotoGallery.PREVIEW_DECODE_PX, it) }
                 }
-                if (bitmap != null) Image(bitmap!!, "Photo ${page + 1} of ${uris.size}",
+                if (bitmap != null) Image(bitmap!!, stringResource(R.string.w_photos_position, page + 1, uris.size),
                     Modifier.fillMaxSize().testTag("photos-preview-image"), contentScale = ContentScale.Fit)
             }
             Row(Modifier.align(Alignment.TopCenter).fillMaxWidth()
                 .background(Color.Black.copy(alpha = .55f)).padding(start = 8.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text("${pager.currentPage + 1} of ${uris.size}" + if (title.isNotEmpty()) " · $title" else "",
+                Text(stringResource(R.string.w_photos_page, pager.currentPage + 1, uris.size) + if (title.isNotEmpty()) " · $title" else "",
                     color = Color.White, style = UnoType.subheadline.copy(fontWeight = FontWeight.Medium),
                     modifier = Modifier.weight(1f).padding(start = 8.dp), maxLines = 1)
                 CompositionLocalProvider(LocalKitInk provides Color.White) {
                     GlassIconButton(onClick = onSettings, modifier = Modifier.testTag("photos-preview-settings")) {
-                        Icon(Icons.Rounded.Tune, "Photo settings")
+                        Icon(Icons.Rounded.Tune, stringResource(R.string.w_photos_settings))
                     }
                     Spacer(Modifier.width(8.dp))
                     GlassIconButton(onClick = onDismiss, modifier = Modifier.testTag("photos-preview-close")) {
-                        Icon(Icons.Rounded.Close, "Close")
+                        Icon(Icons.Rounded.Close, stringResource(R.string.w_close))
                     }
                     Spacer(Modifier.width(8.dp))
                 }
@@ -172,35 +197,32 @@ private fun PhotosMenu(slot: Int, intervalMin: Long, shuffle: Boolean, albumId: 
         value = if (showAlbums) withContext(Dispatchers.IO) { PhotoAlbums.list(context) } else emptyList()
     }
     val requestPhotos = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { albumRefresh++ }
-    val pickPhotos = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (!uris.isNullOrEmpty()) {
-            uris.forEach { runCatching { context.contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
-            WidgetData.set(slot, "photos", PhotoGallery.serialize(PhotoGallery.addAll(manual, uris.map { it.toString() })))
-            WidgetData.set(slot, "album", "")
-        }
-    }
-    GlassDialog(onDismissRequest = onDismiss, title = "Photos settings", modifier = Modifier.testTag("photos-menu"),
-        actions = { GlassButton("Done", onDismiss, prominent = true, tag = "photos-done") }) {
-        GlassHeading("CHANGE EVERY")
-        GlassChips(PhotoGallery.INTERVALS, intervalMin, { minutes -> if (minutes >= 60) "${minutes / 60} h" else "$minutes min" },
+    val pickPhotos = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> keepPicked(context, slot, manual, uris) }
+    val hoursFormat = stringResource(R.string.w_photos_every_hours); val minutesFormat = stringResource(R.string.w_photos_every_minutes)
+    GlassDialog(onDismissRequest = onDismiss, title = stringResource(R.string.w_photos_settings), modifier = Modifier.testTag("photos-menu"),
+        actions = { GlassButton(stringResource(R.string.w_done), onDismiss, prominent = true, tag = "photos-done") }) {
+        GlassHeading(stringResource(R.string.w_photos_change_every))
+        GlassChips(PhotoGallery.INTERVALS, intervalMin, { minutes -> if (minutes >= 60) hoursFormat.format(minutes / 60) else minutesFormat.format(minutes) },
             { minutes -> WidgetData.set(slot, "interval", minutes.toString()) }, tagPrefix = "photos-interval", key = { it.toString() })
-        GlassSwitchRow("Shuffle", shuffle, { WidgetData.set(slot, "shuffle", if (it) "1" else "") },
-            help = "Mix the order so the same first photo does not always lead.", tag = "photos-shuffle")
+        GlassSwitchRow(stringResource(R.string.w_photos_shuffle), shuffle, { WidgetData.set(slot, "shuffle", if (it) "1" else "") },
+            help = stringResource(R.string.w_photos_shuffle_help), tag = "photos-shuffle")
         GlassDivider()
-        GlassHeading("WHERE THE PHOTOS COME FROM")
-        GlassRow("Chosen photos", onClick = { pickPhotos.launch(arrayOf("image/*")) }, modifier = Modifier.testTag("photos-choose"),
-            subtitle = "${manual.size} photo${if (manual.size == 1) "" else "s"} · tap to add more",
-            trailing = if (albumId != null) ({ GlassButton("Use these", { WidgetData.set(slot, "album", "") }, tag = "photos-source-manual") }) else null)
+        GlassHeading(stringResource(R.string.w_photos_source))
+        val useThese = stringResource(R.string.w_photos_use_these)
+        GlassRow(stringResource(R.string.w_photos_chosen), onClick = { pickPhotos.launch(arrayOf("image/*")) }, modifier = Modifier.testTag("photos-choose"),
+            subtitle = pluralStringResource(R.plurals.w_photos_chosen_count, manual.size, manual.size),
+            trailing = if (albumId != null) ({ GlassButton(useThese, { WidgetData.set(slot, "album", "") }, tag = "photos-source-manual") }) else null)
         if (!PhotoAlbums.hasAccess(context)) {
-            GlassRow("Use an album", onClick = { requestPhotos.launch(PhotoAlbums.permissions()) }, modifier = Modifier.testTag("photos-allow"),
-                subtitle = "Needs Photos & media access: read only, to list your albums and show them.",
-                trailing = { GlassButton("Allow", { requestPhotos.launch(PhotoAlbums.permissions()) }) })
+            val allow = stringResource(R.string.w_allow)
+            GlassRow(stringResource(R.string.w_photos_use_album), onClick = { requestPhotos.launch(PhotoAlbums.permissions()) }, modifier = Modifier.testTag("photos-allow"),
+                subtitle = stringResource(R.string.w_photos_album_access),
+                trailing = { GlassButton(allow, { requestPhotos.launch(PhotoAlbums.permissions()) }) })
         } else {
-            GlassRow(if (albumId != null) WidgetData.get(slot, "albumName").ifBlank { "Album" } else "Choose an album",
+            GlassRow(if (albumId != null) WidgetData.get(slot, "albumName").ifBlank { stringResource(R.string.w_photos_album) } else stringResource(R.string.w_photos_choose_album),
                 onClick = { showAlbums = !showAlbums }, modifier = Modifier.testTag("photos-album-toggle"),
-                subtitle = if (showAlbums) "Tap to hide the list" else "Tap to pick one of your albums")
+                subtitle = stringResource(if (showAlbums) R.string.w_photos_hide_list else R.string.w_photos_pick_album))
             if (showAlbums) {
-                if (albums.isEmpty()) GlassNote("No albums found.")
+                if (albums.isEmpty()) GlassNote(stringResource(R.string.w_photos_no_albums))
                 albums.forEach { album ->
                     AlbumRow(album, selected = album.bucketId == albumId, onClick = {
                         WidgetData.set(slot, "album", album.bucketId)
@@ -209,7 +231,7 @@ private fun PhotosMenu(slot: Int, intervalMin: Long, shuffle: Boolean, albumId: 
                 }
             }
         }
-        GlassNote("Android grants read access to the chosen pictures or album only; they are shown on this phone and never sent anywhere.")
+        GlassNote(stringResource(R.string.w_photos_privacy))
     }
 }
 
@@ -222,14 +244,14 @@ private fun AlbumRow(album: PhotoAlbum, selected: Boolean, onClick: () -> Unit) 
             ?: withContext(Dispatchers.IO) { decodeSampled(context, uri, 96) }?.also { PhotoCache.put(uri, 96, it) } }
     }
     GlassRow("${album.name}", onClick = onClick, modifier = Modifier.testTag("photos-album-${album.bucketId}"),
-        subtitle = "${album.count} photo${if (album.count == 1) "" else "s"}",
+        subtitle = pluralStringResource(R.plurals.w_photos_count, album.count, album.count),
         leading = {
             Box(Modifier.size(44.dp).clip(Corner.small).background(Color.Black.copy(alpha = .12f)), contentAlignment = Alignment.Center) {
                 if (cover != null) Image(cover!!, album.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 else Icon(Icons.Rounded.PhotoLibrary, null)
             }
         },
-        trailing = { if (selected) Icon(Icons.Rounded.Check, "Selected", tint = LocalWallpaperAccent.current?.accent ?: IosOrange) })
+        trailing = { if (selected) Icon(Icons.Rounded.Check, stringResource(R.string.w_selected), tint = LocalWallpaperAccent.current?.accent ?: IosOrange) })
 }
 
 /** A small in-memory cache of decoded pictures, keyed by URI and target size. Dropped entries are left to the garbage

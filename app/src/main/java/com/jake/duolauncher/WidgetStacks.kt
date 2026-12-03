@@ -49,6 +49,22 @@ internal object StackRules {
         return if (left.isEmpty()) stacks - slot else stacks + (slot to left)
     }
 
+    /**
+     * The stacks with the Uno widget [code] in [slot]'s stack switched to [newId], another face of its family (WidgetFamilies), and its
+     * new member code; null when nothing may change (not an Uno member there, not a sibling face, or that code already in a stack). The
+     * new code keeps the member's old slot, so its saved data and persona stay with it, and it keeps its place in the stack (its page).
+     */
+    fun retype(stacks: Map<Int, List<Int>>, slot: Int, code: Int, newId: Int): Pair<Map<Int, List<Int>>, Int>? {
+        val members = stacks[slot] ?: return null
+        val at = members.indexOf(code)
+        if (at < 0 || !isUno(code)) return null
+        val oldId = unoWidgetId(code)
+        if (oldId == newId || !com.jake.duolauncher.widgets.WidgetFamilies.sameFamily(oldId, newId)) return null
+        val next = unoCode(newId, unoSlot(code))
+        if (stacks.values.any { next in it }) return null
+        return (stacks + (slot to members.toMutableList().also { it[at] = next })) to next
+    }
+
     /** Widget ids that must not be pruned: members of stacks whose base widget is still on Home. A stack whose base
      * was removed is dropped (its members are then pruned with it) rather than left as a ghost.
      */
@@ -93,6 +109,13 @@ internal object WidgetStacks {
     }
 
     fun remove(slot: Int, id: Int) = commit(StackRules.remove(stacks, slot, id))
+
+    /** Switches the Uno member [code] of [slot]'s stack to the face [newId] (StackRules.retype). Its new code, or null when nothing changed.
+     *  What is kept under the code (its shape and look) is moved by the caller, which has a Context. */
+    fun retype(slot: Int, code: Int, newId: Int): Int? {
+        val (next, newCode) = StackRules.retype(stacks, slot, code, newId) ?: return null
+        commit(next); return newCode
+    }
 
     /** Read straight from storage so the model can ask without a Compose dependency. */
     fun retainedIds(placedSlots: Set<Int>): Set<Int> = StackRules.retained(stacks, placedSlots)

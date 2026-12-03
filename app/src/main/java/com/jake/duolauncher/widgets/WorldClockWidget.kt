@@ -1,5 +1,7 @@
 package com.jake.duolauncher.widgets
 
+import com.jake.duolauncher.R
+
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
@@ -35,13 +37,14 @@ import java.time.temporal.ChronoUnit
 
 @Composable
 internal fun WorldClockFace(slot: Int, onOptions: () -> Unit) {
-    val now = rememberNow(60_000).atZone(ZoneId.systemDefault())
+    val onScreen = rememberOnScreen()
+    val now = rememberAlignedNow(TickUnit.Minute, onScreen.visible).atZone(ZoneId.systemDefault())
     val is24Hour = android.text.format.DateFormat.is24HourFormat(LocalContext.current)
     val zones = WorldClock.parseZones(WidgetData.get(slot, "zones"))
     var editing by remember { mutableStateOf(false) }
-    GlassCard(onClick = { editing = true }, modifier = Modifier.testTag("uno-world-clock-$slot")) {
+    GlassCard(onClick = { editing = true }, modifier = Modifier.testTag("uno-world-clock-$slot").onScreen(onScreen)) {
         val ink = LocalGlassInk.current
-        CardTitle(Icons.Rounded.Public, "World clock", widgetAccent(WidgetColors.Blue))
+        CardTitle(Icons.Rounded.Public, stringResource(R.string.w_world_clock_title), widgetAccent(WidgetColors.Blue))
         if (zones.isEmpty()) Text(stringResource(com.jake.duolauncher.R.string.tap_to_add_a_place), color = ink.soft(), style = UnoType.footnote)
         else Column(Modifier.weight(1f).fillMaxWidth().padding(top = 2.dp), verticalArrangement = Arrangement.Center) {
             zones.forEach { zoneId ->
@@ -56,7 +59,7 @@ internal fun WorldClockFace(slot: Int, onOptions: () -> Unit) {
                     // "+1" or "-1": the place is a day ahead of, or behind, this phone (the full words took the room the name needs).
                     row.dayNote?.let { Text(if (it == "Tomorrow") "+1" else "\u22121", color = ink.soft(.75f), fontSize = 11.sp, maxLines = 1,
                         modifier = Modifier.padding(end = 4.dp).semantics { contentDescription = it }) }
-                    Text(row.time, color = ink.primary, style = UnoType.subheadline.copy(fontWeight = FontWeight.Medium), maxLines = 1)
+                    Text(row.time, color = ink.primary, style = personaFigures(UnoType.subheadline.copy(fontWeight = FontWeight.Medium)), maxLines = 1)
                 }
             }
         }
@@ -64,21 +67,21 @@ internal fun WorldClockFace(slot: Int, onOptions: () -> Unit) {
     if (editing) {
         var draft by remember { mutableStateOf(zones) }
         var query by remember { mutableStateOf("") }
-        GlassDialog(onDismissRequest = { editing = false }, title = "World clock", actions = {
-            GlassButton("Cancel", { editing = false })
-            GlassButton("Save", {
+        GlassDialog(onDismissRequest = { editing = false }, title = stringResource(R.string.w_world_clock_title), actions = {
+            GlassButton(stringResource(R.string.w_cancel), { editing = false })
+            GlassButton(stringResource(R.string.w_save), {
                 WidgetData.set(slot, "zones", WorldClock.serializeZones(draft))
                 editing = false
             }, prominent = true, tag = "world-clock-save")
         }) {
-            if (draft.isEmpty()) GlassNote("Add up to ${WorldClock.MAX_CITIES} places; each shows its time here, and tomorrow or yesterday when it is on another day.")
+            if (draft.isEmpty()) GlassNote(androidx.compose.ui.res.pluralStringResource(R.plurals.w_world_clock_note, WorldClock.MAX_CITIES, WorldClock.MAX_CITIES))
             draft.forEachIndexed { index, zoneId ->
                 GlassRow(WorldClock.cityFor(zoneId)?.label ?: zoneId, onClick = { draft = WorldClock.removeAt(draft, index) },
                     modifier = Modifier.testTag("world-clock-remove-$index"),
-                    trailing = { Icon(Icons.Rounded.Close, "Remove ${WorldClock.cityFor(zoneId)?.label ?: zoneId}") })
+                    trailing = { Icon(Icons.Rounded.Close, stringResource(R.string.w_world_clock_remove, WorldClock.cityFor(zoneId)?.label ?: zoneId)) })
             }
             if (draft.size < WorldClock.MAX_CITIES) {
-                GlassTextField(query, { query = it }, placeholder = "Add a place", singleLine = true, tag = "world-clock-search")
+                GlassTextField(query, { query = it }, placeholder = stringResource(R.string.w_world_clock_add), singleLine = true, tag = "world-clock-search")
                 WorldClock.search(query, draft).forEach { city ->
                     GlassRow(city.label, onClick = { draft = WorldClock.add(draft, city.zoneId); query = "" },
                         modifier = Modifier.testTag("world-clock-add-${city.tag}"),

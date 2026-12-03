@@ -38,7 +38,8 @@ class UnoWidgetPickerPreviewTest {
         try {
             openPicker()
             val faces = mapOf(UnoWidgets.BATTERY to "uno-battery-", UnoWidgets.NOTE to "uno-note-", UnoWidgets.COUNTER to "uno-counter-",
-                UnoWidgets.MEDIA_PLAYER to "uno-media-player-", UnoWidgets.LIQUID_BATTERY to "uno-liquid-battery-", UnoWidgets.WORLD_CLOCK to "uno-world-clock-")
+                UnoWidgets.MEDIA_PLAYER to "uno-media-player-", UnoWidgets.WORLD_CLOCK to "uno-world-clock-")
+            // (The Liquid battery is a face of Battery now: the picker lists the family once, by its leader, and the face is chosen in Customize.)
             faces.forEach { (id, prefix) ->
                 compose.onNodeWithTag("widget-catalog-list", useUnmergedTree = true).performScrollToNode(hasTestTag("widget-builtin-$id"))
                 compose.waitForIdle()

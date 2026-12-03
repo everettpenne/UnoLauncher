@@ -81,6 +81,19 @@ internal val LocalKitInk = androidx.compose.runtime.compositionLocalOf<Color?> {
 
 internal val GlassInkOnPanel: Color @Composable get() = LocalKitInk.current ?: MaterialTheme.colorScheme.onSurface
 
+/** True inside a Home widget's face (GlassCard provides it, with the widget's ink as [LocalKitInk]): a button or chip there is a plain tinted
+ *  capsule in the widget's own text colour, with no glass of its own. A lens of the page behind it, on a widget's tile, was a second
+ *  material on the first and took the wallpaper's colour, not the widget's. */
+internal val LocalWidgetControlsFlat = androidx.compose.runtime.compositionLocalOf { false }
+
+/** Leaves a widget's face: a dialog opened from a widget is a panel of its own, so its controls are the panel's again (its glass and its
+ *  ink), not the widget's. A dialog's content inherits the locals of where it was opened, which is inside the widget. */
+@Composable
+internal fun OutsideWidgetFace(content: @Composable () -> Unit) {
+    val inWidget = LocalWidgetControlsFlat.current
+    CompositionLocalProvider(LocalWidgetControlsFlat provides false, LocalKitInk provides (if (inWidget) null else LocalKitInk.current), content = content)
+}
+
 /** The wallpaper accent, or iOS orange when there is none, and the ink that reads on it. */
 @Composable private fun accentPair(): Pair<Color, Color> {
     val a = LocalWallpaperAccent.current
@@ -99,13 +112,13 @@ internal fun GlassDialog(
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit,
-) {
+) = OutsideWidgetFace {
     val glass = LocalPageGlass.current
     if (glass == null) {
         AlertDialog(onDismissRequest = onDismissRequest, modifier = modifier, title = { Text(title) },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp), content = content) },
             confirmButton = { Row(horizontalArrangement = Arrangement.spacedBy(8.dp), content = actions) })
-        return
+        return@OutsideWidgetFace
     }
     val shape = Corner.xlarge
     val panelBackdrop = rememberLayerBackdrop()
@@ -346,9 +359,10 @@ internal fun GlassButton(onClick: () -> Unit, modifier: Modifier = Modifier, ena
     val (accent, accentInk) = accentPair()
     val ink = GlassInkOnPanel
     val shape = Corner.pill
-    val glass = LocalPageGlass.current
+    // In a widget's face: the flat capsule, in the widget's ink (LocalWidgetControlsFlat).
+    val glass = if (LocalWidgetControlsFlat.current) null else LocalPageGlass.current
     val press = rememberGlassPress()
-    val content_ = (if (prominent) accentInk else ink).copy(alpha = if (enabled) 1f else .45f)
+    val content_ =(if (prominent) accentInk else ink).copy(alpha = if (enabled) 1f else .45f)
     // With glass on, the button is a lensed glass capsule that responds to the finger; with it off, the flat pill it always was.
     val look = if (glass != null) Modifier.glassControlSurface(glass, press,
             tint = if (prominent) accent.copy(alpha = if (enabled) 1f else .45f) else null,
@@ -379,7 +393,7 @@ internal fun GlassChip(selected: Boolean, onClick: () -> Unit, label: @Composabl
     val (accent, accentInk) = accentPair()
     val ink = GlassInkOnPanel
     val shape = Corner.pill
-    val glass = LocalPageGlass.current
+    val glass = if (LocalWidgetControlsFlat.current) null else LocalPageGlass.current
     val press = rememberGlassPress()
     // Set to Expressive, the selected chip rests squarer than its neighbours (Material's toggle), springing there as the choice moves.
     val restTarget = if (selected && Expression.now.restsSquare) 1f else 0f
@@ -449,8 +463,10 @@ internal fun GlassAlertDialog(onDismissRequest: () -> Unit, confirmButton: @Comp
     dismissButton: (@Composable () -> Unit)? = null, title: (@Composable () -> Unit)? = null, text: (@Composable () -> Unit)? = null) {
     val glass = LocalPageGlass.current
     if (glass == null) {
-        AlertDialog(onDismissRequest = onDismissRequest, confirmButton = confirmButton, modifier = modifier,
-            dismissButton = dismissButton, title = title, text = text)
+        OutsideWidgetFace {
+            AlertDialog(onDismissRequest = onDismissRequest, confirmButton = confirmButton, modifier = modifier,
+                dismissButton = dismissButton, title = title, text = text)
+        }
         return
     }
     GlassDialog(onDismissRequest, "", modifier, actions = { dismissButton?.invoke(); confirmButton() }) {

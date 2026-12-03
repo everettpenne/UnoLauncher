@@ -244,7 +244,8 @@ internal fun LauncherScreen(
     // A large folder whose Home widget is gone takes its contents with it.
     LaunchedEffect(state.widgetPlacements, WidgetStacks.stacks) {
         val placedSlots = state.widgetPlacements.map { it.slot }.toSet()
-        WidgetData.prune(state.widgetPlacements.filter { UnoWidgets.byId(it.id) != null }.map { it.slot }.toSet() +
+        // The Clock and Date widgets are outside the library but keep data too (their persona), so their slots are kept.
+        WidgetData.prune(state.widgetPlacements.filter { WidgetPersonas.keepsData(it.id) }.map { it.slot }.toSet() +
             WidgetStacks.unoMemberSlots(placedSlots))
         LargeFolders.prune(state.widgetPlacements.filter { it.id == FOLDER_WIDGET }
             .associate { it.slot to "${it.page}:${it.column}:${it.row}:${it.spanX}:${it.spanY}" }) }
@@ -452,6 +453,11 @@ internal fun LauncherScreen(
     // A removed widget's own style, shape and look are forgotten with it, however it was removed: its slot number is used again by the next one.
     val forgetWidgetLook: (Int) -> Unit = { slot ->
         WidgetStyles.set(launcherActivity, slot, null); WidgetShapes.set(launcherActivity, slot, null); WidgetLooks.clear(launcherActivity, slot)
+        // And what its stack kept for each of Uno's widgets in it, under their member codes (an app's widget's code is its Android id, which may
+        // be another widget's slot, and it has no shape or look to forget).
+        WidgetStacks.members(slot).filter(StackRules::isUno).forEach { code ->
+            WidgetShapes.set(launcherActivity, code, null); WidgetLooks.clear(launcherActivity, code)
+        }
     }
     // A widget just removed, and the layout's revision just after: "Widget removed · Undo" for five seconds. Its look is kept until then, so
     // Undo brings it back as it was; Undo only reverts the removal if nothing else on Home has changed since.
@@ -624,11 +630,32 @@ internal fun LauncherScreen(
     }
     // Folds the widget in [otherSlot] into the stack behind [baseSlot]. An Android widget is remembered as a member before its grid spot is
     // removed (so it is not unbound); an Uno widget joins under a code that keeps its slot, so its saved data goes with it.
+    // It keeps its own shape and look in the stack: they move from its old slot to its member code, which is where a stack looks for them
+    // (WidgetShapeRules.stackKey). Its tile does not: a stack has one, its base's. Its saved data needs no move, since the code carries its slot.
+    // An app's widget has no shape or look, and its code (its Android id) may be another widget's slot, so nothing is written under it.
     fun mergeWidgetIntoStack(baseSlot: Int, otherSlot: Int): Boolean {
         val other = model.placement(otherSlot) ?: return false
+        val code = if (other.id >= 0) other.id else StackRules.unoCode(other.id, other.slot)
         return (if (other.id >= 0) WidgetStacks.add(baseSlot, other.id).also { if (it) widgets.remove(other.slot) }
-        else WidgetStacks.add(baseSlot, StackRules.unoCode(other.id, other.slot)).also { if (it) model.removePlacement(DropTarget.Widget(other.slot)) })
-            .also { if (it) stackedAtRevision = model.state.value.editRevision }
+        else WidgetStacks.add(baseSlot, code).also { if (it) model.removePlacement(DropTarget.Widget(other.slot)) })
+            .also { merged ->
+                if (!merged) return@also
+                stackedAtRevision = model.state.value.editRevision
+                if (StackRules.isUno(code)) {
+                    WidgetShapes.set(launcherActivity, code, WidgetShapes.own(other.slot))
+                    WidgetLooks.move(launcherActivity, other.slot, code)
+                }
+                WidgetStyles.set(launcherActivity, other.slot, null); WidgetShapes.set(launcherActivity, other.slot, null); WidgetLooks.clear(launcherActivity, other.slot)
+            }
+    }
+    // Switches the Uno widget [code] stacked behind [baseSlot] to [newId], another face of its family. Its code changes (it carries the
+    // widget's id), so what the stack keeps under the code moves to the new one, as mergeWidgetIntoStack moves it there: its shape and look.
+    // Its saved data and persona need no move: the new code keeps its old slot.
+    fun retypeStackMember(baseSlot: Int, code: Int, newId: Int): Boolean {
+        val newCode = WidgetStacks.retype(baseSlot, code, newId) ?: return false
+        WidgetShapes.set(launcherActivity, newCode, WidgetShapes.own(code)); WidgetShapes.set(launcherActivity, code, null)
+        WidgetLooks.move(launcherActivity, code, newCode)
+        return true
     }
     /** The sizes a placed widget can take: a large folder's own, an app widget's from its provider, none for Uno's (any size that fits). */
     fun constraintsFor(placement: WidgetPlacement): WidgetSpanConstraints? = if (placement.id == FOLDER_WIDGET) FOLDER_SPAN_CONSTRAINTS
@@ -1504,8 +1531,15 @@ internal fun LauncherScreen(
                                     widgetExactTarget = false; sheet = "widgets"
                                 },
                                 onRemove = { removeWidgetWithUndo(widgetSlot); sheet = "" }, widgetName = widgetLabel(placement.id, widgets),
+                                faceName = WidgetNames.face(placement.id).orEmpty(),
+                                // A face is chosen in place: the widget (or the stacked one) keeps its slot, data and look, and only its id changes.
+                                onFace = { page, newId ->
+                                    if (page <= 0) model.retypeWidget(widgetSlot, newId)
+                                    else WidgetStacks.members(widgetSlot).getOrNull(page - 1)?.let { retypeStackMember(widgetSlot, it, newId) }
+                                },
                                 onClose = { sheet = "" },
-                                ownStyle = WidgetStyles.own(widgetSlot), defaultStyle = appearance.widgetStyle,
+                                ownStyle = WidgetStyles.own(widgetSlot),
+                                defaultStyle = WidgetStyleRules.defaultFor(placement.id, WidgetStacks.members(widgetSlot).isNotEmpty(), appearance.widgetStyle),
                                 onStyle = { WidgetStyles.set(launcherActivity, widgetSlot, it) },
                                 onEditFolder = if (placement.id == FOLDER_WIDGET) {{ sheet = "largeFolder" }} else null,
                                 // At its size on Home (made smaller to fit the sheet), over Home's own glass so a glass style looks as it will.
@@ -1528,6 +1562,8 @@ internal fun LauncherScreen(
                                     // An Uno widget in the stack has no Android id to release: forgetting it is all there is to do, and
                                     // its saved data is pruned once nothing refers to its slot.
                                     WidgetStacks.remove(widgetSlot, memberId); if (!StackRules.isUno(memberId)) widgets.pruneUnusedIds()
+                                    // Its shape and look in the stack go with it, so nothing is left for a later widget under the same code.
+                                    else { WidgetShapes.set(launcherActivity, memberId, null); WidgetLooks.clear(launcherActivity, memberId) }
                                 })
                         }
                         "largeFolder" -> LargeFolderEditor(widgetSlot, state.apps) { sheet = "widgetActions" }
@@ -1541,7 +1577,7 @@ internal fun LauncherScreen(
                                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             state.widgetPlacements.filter { it.slot != widgetSlot && stackable(it, widgets) }
                                 .forEach { other ->
-                                    ActionRow(Icons.Rounded.Widgets, "${widgetLabel(other.id, widgets)}  ·  page ${other.page + 1}", {
+                                    ActionRow(Icons.Rounded.Widgets, "${WidgetNames.withFace(other.id) ?: widgetLabel(other.id, widgets)}  ·  page ${other.page + 1}", {
                                         // Remember it as a stack member first, so removing its grid spot doesn't unbind it.
                                         mergeWidgetIntoStack(widgetSlot, other.slot)
                                         sheet = ""

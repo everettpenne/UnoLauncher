@@ -134,9 +134,10 @@ internal object WidgetLookRules {
     fun parsePalette(value: String?): InflatedPalette? = InflatedPalette.entries.firstOrNull { it.name == value }
     fun parseLettering(value: String?): InflatedLettering? = InflatedLettering.entries.firstOrNull { it.name == value }
 
-    /** The palette a widget is drawn inflated in, or null for its standard look (also for a stack, or a widget with no inflated face). */
-    fun resolve(look: WidgetLook?, palette: InflatedPalette?, id: Int, stacked: Boolean): InflatedPalette? =
-        if (look != WidgetLook.INFLATED || stacked || !eligible(id)) null else palette ?: InflatedPalette.ICE
+    /** The palette a widget is drawn inflated in, or null for its standard look (or a widget with no inflated face). A widget in a stack keeps
+     *  its own look there too: an inflated clock stays inflated as the stack turns, its figures drawn on the stack's one tile. */
+    fun resolve(look: WidgetLook?, palette: InflatedPalette?, id: Int): InflatedPalette? =
+        if (look != WidgetLook.INFLATED || !eligible(id)) null else palette ?: InflatedPalette.ICE
 
     /**
      * Where each of a dial's four numerals sits, as the centre of its ink in a unit square, in the order they are drawn (the later on top):
@@ -262,8 +263,22 @@ internal object WidgetLooks {
     /** The tile an inflated widget sits on, or null for its black plate. Kept apart from the widget's standard style. */
     fun tile(slot: Int): WidgetStyle? = tiles[slot]
 
-    /** The palette the widget in [slot] is drawn inflated in now, or null. */
-    fun resolve(slot: Int, id: Int, stacked: Boolean): InflatedPalette? = WidgetLookRules.resolve(looks[slot], palettes[slot], id, stacked)
+    /** The palette the widget [id] kept under [slot] (a stack member's under its stack key) is drawn inflated in now, or null. */
+    fun resolve(slot: Int, id: Int): InflatedPalette? = WidgetLookRules.resolve(looks[slot], palettes[slot], id)
+
+    /**
+     * Moves a widget's look, palette and lettering from [from] to [to]: a widget joining a stack takes its look with it, to the key the stack
+     * keeps it under. Its plate or tile choice is not taken: in a stack the stack's one tile is what every widget sits on.
+     */
+    fun move(context: Context, from: Int, to: Int) {
+        if (from == to) return
+        val look = looks[from]; val palette = palettes[from]; val lettering = letterings[from]
+        clear(context, to)
+        look?.let { setLook(context, to, it) }
+        palette?.let { setPalette(context, to, it) }
+        lettering?.let { setLettering(context, to, it) }
+        clear(context, from)
+    }
 
     fun setLook(context: Context, slot: Int, look: WidgetLook?) {
         val edit = context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit()

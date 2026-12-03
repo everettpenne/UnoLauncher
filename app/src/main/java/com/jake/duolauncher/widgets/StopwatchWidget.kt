@@ -50,7 +50,8 @@ internal fun StopwatchFace(slot: Int, onOptions: () -> Unit) {
                 .clickable { WidgetData.set(slot, "banked", "0") }.semantics { contentDescription = "Reset stopwatch" }.testTag("stopwatch-reset"),
                 contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Refresh, null, tint = ink.primary, modifier = Modifier.size(16.dp)) }
         }
-        Text(StopwatchLogic.format(elapsed), color = ink.primary, style = WidgetType.number(if (elapsed >= 3_600_000) 28.sp else 38.sp), maxLines = 1,
+        // In even cells, so a persona's typeface without tabular figures does not jitter as it counts.
+        TabularFigures(StopwatchLogic.format(elapsed), WidgetType.number(if (elapsed >= 3_600_000) 28.sp else 38.sp).copy(color = ink.primary),
             modifier = Modifier.align(Alignment.CenterHorizontally).testTag("stopwatch-time"))
         Text(if (running) "Tap to pause" else if (elapsed > 0) "Paused · tap to go on" else "Tap to start", color = ink.soft(), style = WidgetType.caption,
             maxLines = 1, modifier = Modifier.align(Alignment.CenterHorizontally))

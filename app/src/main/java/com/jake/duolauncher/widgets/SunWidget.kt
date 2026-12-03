@@ -1,5 +1,7 @@
 package com.jake.duolauncher.widgets
 
+import com.jake.duolauncher.R
+
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import com.jake.duolauncher.island.*
@@ -25,7 +27,10 @@ import java.time.format.DateTimeFormatter
 @Composable
 internal fun SunFace(slot: Int, onOptions: () -> Unit) {
     val context = LocalContext.current
-    val today = rememberNow(10 * 60_000L).toLocalDate()
+    // The sun moves along its path every ten minutes; the times themselves change with the date.
+    val onScreen = rememberOnScreen()
+    val tenMinutes = rememberAlignedNow(TickUnit.TenMinutes, onScreen.visible)
+    val today = tenMinutes.toLocalDate()
     val previewing = LocalWidgetPreview.current
     val schedule = remember(today, previewing) {
         val prefs = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
@@ -35,16 +40,16 @@ internal fun SunFace(slot: Int, onOptions: () -> Unit) {
         if (lat == null || lon == null) null else runCatching { solarSchedule(today, lat, lon, ZoneId.systemDefault()) }.getOrNull()
     }
     val format = DateTimeFormatter.ofPattern(if (android.text.format.DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a")
-    GlassCard(onClick = onOptions, modifier = Modifier.testTag("uno-sun-$slot")) {
+    GlassCard(onClick = onOptions, modifier = Modifier.testTag("uno-sun-$slot").onScreen(onScreen)) {
         val ink = LocalGlassInk.current
-        CardTitle(Icons.Rounded.WbSunny, "Sun", widgetAccent(WidgetColors.Warm))
+        CardTitle(Icons.Rounded.WbSunny, stringResource(R.string.w_sun_title), widgetAccent(WidgetColors.Warm))
         when {
             schedule == null -> Text(stringResource(com.jake.duolauncher.R.string.set_a_place_in_wallpaper_glass), color = ink.soft(), style = UnoType.caption1)
             schedule.polar == PolarDaylight.DAY -> Text(stringResource(com.jake.duolauncher.R.string.the_sun_does_not_set_today), color = ink.primary, style = UnoType.subheadline)
             schedule.polar == PolarDaylight.NIGHT -> Text(stringResource(com.jake.duolauncher.R.string.the_sun_does_not_rise_today), color = ink.primary, style = UnoType.subheadline)
             else -> {
                 val rise = requireNotNull(schedule.sunrise); val set = requireNotNull(schedule.sunset)
-                val sunNow = rememberNow(60_000L).atZone(rise.zone)
+                val sunNow = tenMinutes.atZone(rise.zone)
                 val across = ((sunNow.toEpochSecond() - rise.toEpochSecond()).toFloat() / (set.toEpochSecond() - rise.toEpochSecond()).coerceAtLeast(1L)).coerceIn(0f, 1f)
                 val accent = widgetAccent(WidgetColors.Warm)
                 // The sun's path over the day: a dome from sunrise to sunset, with the sun where it is now (below the horizon at night).
@@ -69,8 +74,9 @@ internal fun SunFace(slot: Int, onOptions: () -> Unit) {
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(rise.format(format), color = ink.primary, style = UnoType.footnote.copy(fontWeight = FontWeight.Medium), maxLines = 1)
-                    Text(set.format(format), color = ink.primary, style = UnoType.footnote.copy(fontWeight = FontWeight.Medium), maxLines = 1)
+                    val times = personaFigures(UnoType.footnote.copy(fontWeight = FontWeight.Medium))
+                    Text(rise.format(format), color = ink.primary, style = times, maxLines = 1)
+                    Text(set.format(format), color = ink.primary, style = times, maxLines = 1)
                 }
                 Text(SunText.dayLength(rise, set), color = ink.soft(), style = WidgetType.caption, maxLines = 1)
             }

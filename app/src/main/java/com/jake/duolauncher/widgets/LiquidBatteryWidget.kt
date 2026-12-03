@@ -1,5 +1,7 @@
 package com.jake.duolauncher.widgets
 
+import com.jake.duolauncher.R
+
 import com.jake.duolauncher.island.*
 import com.jake.duolauncher.panel.*
 import com.jake.duolauncher.appearance.*
@@ -50,7 +52,7 @@ import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.math.PI
-import kotlinx.coroutines.delay
+import androidx.compose.ui.res.stringResource
 
 /** The Liquid battery widget: its face (the drawing) and its own helpers. Registered in [UnoWidgets].
  *
@@ -62,8 +64,12 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun LiquidBatteryFace(slot: Int, onOptions: () -> Unit) {
     val context = LocalContext.current
-    val reading by produceState(BatterySnapshot(-1, false, null)) {
-        while (true) { value = readBattery(context); delay(30_000) }
+    // On another Home page it is off the screen: the ripple and the battery reads stop there (it kept running, sixty times a second, on
+    // pages not showing).
+    val onScreen = rememberOnScreen()
+    // Read off the main thread (it is a binder call), every half minute while Home is in front and the widget is on screen.
+    val reading by rememberWhileResumed(BatterySnapshot(-1, false, null), 30_000L, active = onScreen.visible) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { readBattery(context) }
     }
     val tiltEnabled = remember { context.getSharedPreferences("appearance", Context.MODE_PRIVATE).getBoolean("tiltHighlight", false) }
     val tilt = rememberSurfaceTilt(tiltEnabled)
@@ -75,11 +81,9 @@ internal fun LiquidBatteryFace(slot: Int, onOptions: () -> Unit) {
         android.provider.Settings.Global.getFloat(context.contentResolver,
             android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
     }
-    // On another Home page it is off the screen: the ripple stops there (it kept running, sixty times a second, on pages not showing).
-    var onScreen by remember { mutableStateOf(true) }
     val phase: Float
     val rise: Float
-    if (previewing || !animationsOn || !onScreen) { phase = 1.1f; rise = .35f }
+    if (previewing || !animationsOn || !onScreen.visible) { phase = 1.1f; rise = .35f }
     else {
         val transition = rememberInfiniteTransition(label = "liquid-battery")
         val ripple by transition.animateFloat(0f, 2f * PI.toFloat(),
@@ -88,8 +92,8 @@ internal fun LiquidBatteryFace(slot: Int, onOptions: () -> Unit) {
         phase = ripple; rise = bubbling
     }
     // The whole card is the vessel: the liquid fills it from the bottom, edge to edge.
-    GlassCard(onClick = onOptions, modifier = Modifier.testTag("uno-liquid-battery-$slot")
-        .onGloballyPositioned { val b = it.boundsInWindow(); val now = b.width > 1f && b.height > 1f; if (now != onScreen) onScreen = now }, padding = 0.dp) {
+    val status = reading.toFull ?: stringResource(if (reading.charging) R.string.w_battery_charging else R.string.w_battery_on_battery)
+    GlassCard(onClick = onOptions, modifier = Modifier.testTag("uno-liquid-battery-$slot").onScreen(onScreen), padding = 0.dp) {
         val ink = LocalGlassInk.current
         val fill = LiquidBattery.fill(reading.percent)
         val accent = LocalWallpaperAccent.current?.accent
@@ -127,16 +131,16 @@ internal fun LiquidBatteryFace(slot: Int, onOptions: () -> Unit) {
             // The words: white where the liquid is behind them, the glass ink where it is not.
             val onLiquid = fill > .5f
             val primary = if (onLiquid) Color.White else ink.primary
-            Row(Modifier.padding(start = 14.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (reading.charging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryStd, null,
-                    tint = if (fill > .84f) Color.White.copy(alpha = .85f) else ink.soft(), modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(androidx.compose.ui.res.stringResource(com.jake.duolauncher.R.string.battery_widget_title), color = if (fill > .84f) Color.White.copy(alpha = .85f) else ink.soft(), style = UnoType.caption1)
+            // The shared title row, so the library's title and type options reach this widget too; over a full tank it is set in white.
+            CompositionLocalProvider(LocalGlassInk provides if (fill > .84f) GlassInk(Color.White) else ink) {
+                Box(Modifier.padding(start = 14.dp, top = 12.dp)) {
+                    CardTitle(if (reading.charging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryStd, stringResource(R.string.battery_widget_title))
+                }
             }
             val shadow = if (onLiquid) androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .28f), Offset(0f, 2f), 8f) else null
-            Text(if (reading.percent >= 0) "${reading.percent}%" else "—", color = primary, style = WidgetType.number(36.sp).copy(shadow = shadow),
+            Text(if (reading.percent >= 0) "${reading.percent}%" else "—", color = primary, style = WidgetType.hero.copy(shadow = shadow),
                 modifier = Modifier.align(Alignment.Center).offset(y = 6.dp).testTag("liquid-battery-percent"))
-            Text(reading.toFull ?: if (reading.charging) "Charging" else "On battery",
+            Text(status,
                 color = if (fill > .12f) Color.White.copy(alpha = .92f) else ink.soft(),
                 style = UnoType.caption2.copy(shadow = if (fill > .12f) androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .25f), Offset(0f, 1f), 4f) else null),
                 maxLines = 1,
@@ -206,12 +210,13 @@ internal object LiquidBattery {
     const val MAX_TILT = .3f
     private const val G = 9.81f
 
-    /** The liquid's colour: green while charging, orange when low, red when nearly empty, otherwise the wallpaper accent (or a clear blue). */
+    /** The liquid's colour, from the widgets' shared palette: green while charging, orange when low, red when nearly empty, otherwise the
+     *  wallpaper accent (or the family's blue). */
     fun liquidColor(percent: Int, charging: Boolean, accent: Color?): Color = when {
-        charging -> Color(0xFF34C759)
-        percent in 0..10 -> Color(0xFFFF453A)
-        percent in 0..20 -> Color(0xFFFF9500)
-        else -> accent ?: Color(0xFF38A8FF)
+        charging -> WidgetColors.Green
+        percent in 0..10 -> WidgetColors.Red
+        percent in 0..20 -> WidgetColors.Warm
+        else -> accent ?: WidgetColors.Blue
     }
 
     /** A bubble rising through the liquid: [x] across the width, [y] up from the bottom as a fraction of the liquid's depth, [size] relative. */

@@ -46,6 +46,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 
 @Composable
 internal fun AppPicker(apps: List<AppEntry>, dockSlot: Int?, onSelect: (AppEntry) -> Unit, onClear: () -> Unit,
@@ -114,6 +116,10 @@ internal fun WidgetActions(
     preview: (@Composable () -> Unit)? = null,
     /** The widget's name, under the title, so it is clear which widget is being changed. */
     widgetName: String = "",
+    /** The face it shows, for a widget in a family (WidgetFamilies): a line under its name ("Clock", then "Analog"). */
+    faceName: String = "",
+    /** Switches the widget on a page (0: the widget itself, or a stack's first; then each stacked widget) to another face of its family. */
+    onFace: ((page: Int, newId: Int) -> Unit)? = null,
 ) {
     val sheetMaxHeight = with(LocalDensity.current) {
         (LocalWindowInfo.current.containerSize.height * .88f).toDp()
@@ -130,19 +136,23 @@ internal fun WidgetActions(
     val lookContext = androidx.compose.ui.platform.LocalContext.current
     remember { com.jake.duolauncher.widgets.WidgetLooks.load(lookContext); true }
     val inflatable = com.jake.duolauncher.widgets.WidgetLookRules.eligible(placement.id) && stackMembers.isEmpty()
-    val inflated = com.jake.duolauncher.widgets.WidgetLooks.resolve(placement.slot, placement.id, stackMembers.isNotEmpty()) != null
+    // A stack's pages choose their looks below (Looks); the stack itself has one tile, its Style, whatever its first widget's look.
+    val inflated = stackMembers.isEmpty() && com.jake.duolauncher.widgets.WidgetLooks.resolve(placement.slot, placement.id) != null
     // Three tabs, as a phone's widget editor groups it: how it looks, how big it is, and where it sits. The widget stays in view above them.
     var tab by rememberSaveable(placement.slot) { mutableStateOf(CustomizeTab.LOOK) }
     Column(Modifier.fillMaxWidth().heightIn(max = sheetMaxHeight).padding(horizontal = 24.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) {
                 Text(stringResource(com.jake.duolauncher.R.string.widget_options), style = com.jake.duolauncher.appearance.Heads.sheet)
-                if (widgetName.isNotBlank()) Text(widgetName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (widgetName.isNotBlank()) Text(widgetName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("widget-customize-name"))
+                if (faceName.isNotBlank()) Text(faceName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("widget-customize-face"))
             }
             IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close Customize") }
         }
         // The widget itself, live, pinned above the choices: every choice changes it here at once. A screen reader hears what it is.
-        val previewLabel = stringResource(com.jake.duolauncher.R.string.customize_preview, widgetName)
+        val previewLabel = stringResource(com.jake.duolauncher.R.string.customize_preview, if (faceName.isBlank()) widgetName else "$widgetName, $faceName")
         preview?.let { Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).clearAndSetSemantics { contentDescription = previewLabel }
             .testTag("widget-customize-preview"), contentAlignment = Alignment.Center) { it() } }
         SegmentRow(CustomizeTab.entries, tab, { it.label }, { "widget-customize-tab-${it.name.lowercase()}" }) { tab = it }
@@ -150,44 +160,10 @@ internal fun WidgetActions(
         Column(Modifier.weight(1f, fill = false).heightIn(min = 300.dp).verticalScroll(rememberScrollState()).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when (tab) {
                 CustomizeTab.LOOK -> {
-                    if (inflatable) {
-                        CustomizeHeading(stringResource(com.jake.duolauncher.R.string.widget_look), "Inflated gives it big, puffy figures.")
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.selectableGroup().testTag("widget-look-${placement.slot}")) {
-                            com.jake.duolauncher.widgets.WidgetLook.entries.forEach { look ->
-                                val isInflated = look == com.jake.duolauncher.widgets.WidgetLook.INFLATED
-                                SwatchTile(stringResource(if (isInflated) com.jake.duolauncher.R.string.widget_look_inflated else com.jake.duolauncher.R.string.widget_look_standard),
-                                    com.jake.duolauncher.widgets.WidgetLooks.look(placement.slot) == look, "widget-look-${look.name.lowercase()}-${placement.slot}",
-                                    { com.jake.duolauncher.widgets.WidgetLooks.setLook(lookContext, placement.slot, look) }, Modifier.weight(1f), height = 64.dp) {
-                                    LookSample(isInflated, com.jake.duolauncher.widgets.WidgetLooks.palette(placement.slot))
-                                }
-                            }
-                        }
-                    }
-                    if (inflated) {
-                        CustomizeHeading(stringResource(com.jake.duolauncher.R.string.widget_look_colour))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.horizontalScroll(rememberScrollState()).selectableGroup().testTag("widget-palette-${placement.slot}")) {
-                            com.jake.duolauncher.widgets.InflatedPalette.entries.forEach { palette ->
-                                val on = com.jake.duolauncher.widgets.WidgetLooks.palette(placement.slot) == palette
-                                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clip(Corner.medium)
-                                    .selectable(on, role = Role.RadioButton) { com.jake.duolauncher.widgets.WidgetLooks.setPalette(lookContext, placement.slot, palette) }
-                                    .semantics(mergeDescendants = true) { }
-                                    .testTag("widget-palette-${palette.name.lowercase()}-${placement.slot}").padding(4.dp)) {
-                                    Box(Modifier.size(44.dp).border(if (on) 3.dp else 0.dp, launcherAccent().first, CircleShape).padding(if (on) 5.dp else 0.dp)
-                                        .clip(CircleShape).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(palette.deepColor, palette.paleColor))))
-                                    Text(palette.label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
-                                }
-                            }
-                        }
-                        CustomizeHeading(stringResource(com.jake.duolauncher.R.string.widget_look_lettering), "How the figures sit together.")
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("widget-lettering-${placement.slot}")) {
-                            com.jake.duolauncher.widgets.InflatedLettering.entries.forEach { lettering ->
-                                GlassChip(com.jake.duolauncher.widgets.WidgetLooks.lettering(placement.slot) == lettering,
-                                    onClick = { com.jake.duolauncher.widgets.WidgetLooks.setLettering(lookContext, placement.slot, lettering) },
-                                    label = { Text(lettering.label) },
-                                    modifier = Modifier.testTag("widget-lettering-${lettering.name.lowercase()}-${placement.slot}"))
-                            }
-                        }
-                    }
+                    // First, which face it shows, for a widget in a family: the rest of the sheet (its look, tile, shape, persona) follows the
+                    // face chosen, since choosing one changes the widget's id and keeps everything else.
+                    onFace?.let { FaceChoices(placement, stackMembers, widgetName, it) }
+                    if (inflatable) InflatedLookChoices(placement.slot, "${placement.slot}", lookContext)
                     // What the widget sits on: pictures of each tile, not their names alone.
                     if (inflated) {
                         val tile = com.jake.duolauncher.widgets.WidgetLooks.tile(placement.slot)
@@ -207,9 +183,10 @@ internal fun WidgetActions(
                         val drawnDefault = WidgetStyleRules.available(defaultStyle, com.jake.duolauncher.appearance.UnoAesthetic.glass,
                             com.jake.duolauncher.appearance.UnoAesthetic.hyperAvailable)
                         SwatchGrid(Modifier.testTag("widget-style-${placement.slot}")) {
-                            SwatchTile(stringResource(com.jake.duolauncher.R.string.widget_style_default, WidgetStyleRules.label(drawnDefault)), ownStyle == null,
+                            SwatchTile(stringResource(com.jake.duolauncher.R.string.widget_style_default, widgetStyleName(drawnDefault)), ownStyle == null,
                                 "widget-style-default-${placement.slot}", { change(null) }, it) { StyleSample(drawnDefault) }
-                            widgetStyleChoices().forEach { style ->
+                            // A large folder needs a container (folderSurface draws No tile as Frosted), so it is not offered No tile.
+                            widgetStyleChoices().filter { placement.id != FOLDER_WIDGET || it != WidgetStyle.NONE }.forEach { style ->
                                 SwatchTile(widgetStyleName(style), ownStyle == style, "widget-style-${style.name.lowercase()}-${placement.slot}", { change(style) }, it) { StyleSample(style) }
                             }
                         }
@@ -250,6 +227,20 @@ internal fun WidgetActions(
                             }
                         }
                     }
+                    // A stack: a look for each of its widgets that has an inflated face, kept with it as it joins or leaves the stack. Its figures
+                    // are drawn on the stack's one tile (its Style, above), so no plate or tile is chosen here.
+                    if (stackMembers.isNotEmpty()) {
+                        val codes = stackMembers.map { it.first }
+                        val lookPages = (listOf(widgetName.ifBlank { "First widget" }) + stackMembers.map { it.second }).withIndex()
+                            .filter { (page, _) -> com.jake.duolauncher.widgets.WidgetLookRules.eligible(WidgetShapeRules.stackWidgetId(placement.id, page, codes)) }
+                        if (lookPages.isNotEmpty()) {
+                            CustomizeHeading(stringResource(com.jake.duolauncher.R.string.widget_stack_looks), stringResource(com.jake.duolauncher.R.string.widget_stack_looks_detail))
+                            lookPages.forEach { (page, name) ->
+                                Text(name, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                InflatedLookChoices(WidgetShapeRules.stackKey(placement.slot, page, codes), "${placement.slot}-$page", lookContext)
+                            }
+                        }
+                    }
                     // A stack: a shape for each of its widgets that can have one. The stack takes the shape of the widget it shows, and
                     // morphs from one to the next as it turns.
                     if (stackMembers.isNotEmpty()) {
@@ -277,8 +268,36 @@ internal fun WidgetActions(
                             }
                         }
                     }
+                    // Its persona: typeface, colour, title and lively figures (widgets/WidgetPersonaEditor.kt). A widget on its own only, for now.
+                    if (com.jake.duolauncher.widgets.WidgetPersonas.keepsData(placement.id) && stackMembers.isEmpty()) {
+                        // What only this widget has to choose (a clock's layout, a dial, dice, a breathing pattern), above what every widget has.
+                        if (com.jake.duolauncher.widgets.hasOwnChoices(placement.id)) com.jake.duolauncher.widgets.WidgetOwnChoices(placement.slot, placement.id)
+                        com.jake.duolauncher.widgets.WidgetPersonaSection(placement.slot, placement.id)
+                    }
+                    // A stack: each of its widgets has its own choices and its own persona, kept under that widget's own data. The Big Type
+                    // clock's layout and colour used to be in a dialog a tap opened; with that gone, a clock in a stack had no editor at all.
+                    if (stackMembers.isNotEmpty()) {
+                        val codes = stackMembers.map { it.first }
+                        (listOf(widgetName.ifBlank { "First widget" }) + stackMembers.map { it.second }).forEachIndexed { page, name ->
+                            val pageId = WidgetShapeRules.stackWidgetId(placement.id, page, codes)
+                            val dataSlot = if (page == 0) placement.slot else codes.getOrNull(page - 1)?.takeIf(StackRules::isUno)?.let(StackRules::unoSlot)
+                            if (dataSlot != null && com.jake.duolauncher.widgets.WidgetPersonas.keepsData(pageId)) {
+                                Text(name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
+                                    modifier = Modifier.padding(top = 8.dp))
+                                if (com.jake.duolauncher.widgets.hasOwnChoices(pageId)) com.jake.duolauncher.widgets.WidgetOwnChoices(dataSlot, pageId)
+                                com.jake.duolauncher.widgets.WidgetPersonaSection(dataSlot, pageId)
+                            }
+                        }
+                    }
                     if (onStyle != null || inflatable) GlassButton(onClick = {
                         onStyle?.invoke(null); WidgetShapes.set(lookContext, placement.slot, null); com.jake.duolauncher.widgets.WidgetLooks.clear(lookContext, placement.slot)
+                        com.jake.duolauncher.widgets.WidgetPersonas.clear(placement.slot)
+                        // And each stacked widget's own shape and look, kept under its stack key. Only Uno's: an app's widget's key is its
+                        // Android id, which may be another widget's slot number.
+                        stackMembers.map { it.first }.filter(StackRules::isUno).forEach { code ->
+                            WidgetShapes.set(lookContext, code, null); com.jake.duolauncher.widgets.WidgetLooks.clear(lookContext, code)
+                            com.jake.duolauncher.widgets.WidgetPersonas.clear(StackRules.unoSlot(code))
+                        }
                     }, modifier = Modifier.fillMaxWidth().testTag("widget-reset-look-${placement.slot}")) { Text(stringResource(com.jake.duolauncher.R.string.customize_reset_look)) }
                 }
                 CustomizeTab.SIZE -> {
@@ -366,12 +385,98 @@ internal fun WidgetActions(
     }
 }
 
+/**
+ * Customize › Look › Face: a tile for each face of the widget's family, drawn as its real face on sample data, the one it shows selected. A
+ * stack gets a row for each of its widgets that is in a family, as its Shapes do (page 0 is its first widget, then each one stacked on it).
+ */
+@Composable
+private fun FaceChoices(placement: WidgetPlacement, stackMembers: List<Pair<Int, String>>, widgetName: String, onFace: (Int, Int) -> Unit) {
+    val codes = stackMembers.map { it.first }
+    val pages = (listOf(widgetName) + stackMembers.map { it.second }).withIndex().mapNotNull { (page, name) ->
+        val id = WidgetShapeRules.stackWidgetId(placement.id, page, codes)
+        WidgetFamilies.of(id)?.let { Triple(page, name, id) }
+    }
+    if (pages.isEmpty()) return
+    if (stackMembers.isEmpty()) CustomizeHeading(stringResource(com.jake.duolauncher.R.string.widget_face_heading),
+        stringResource(com.jake.duolauncher.R.string.widget_face_detail))
+    else CustomizeHeading(stringResource(com.jake.duolauncher.R.string.widget_faces_heading), stringResource(com.jake.duolauncher.R.string.widget_faces_detail))
+    pages.forEach { (page, name, id) ->
+        if (stackMembers.isNotEmpty()) Text(name, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        SwatchGrid(Modifier.testTag("widget-faces-${placement.slot}-$page")) {
+            WidgetFamilies.faces(id).forEach { face ->
+                SwatchTile(stringResource(face.nameRes), face.id == id, "widget-face-${face.id}-${placement.slot}-$page",
+                    { if (face.id != id) onFace(page, face.id) }, it, height = 96.dp) { FaceSample(face.id) }
+            }
+        }
+    }
+}
+
+/** A face drawn small: its real face, as the widget picker draws it (sample data, no taps), at a card's size and scaled down to the tile. */
+@Composable
+private fun FaceSample(id: Int) {
+    // As big as the tile's picture allows, square, so a narrow phone's three-across tiles do not cut its edges off.
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    val side = 150.dp; val shown = minOf(maxWidth, maxHeight, 76.dp)
+    Box(Modifier.size(shown).clip(Corner.small).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
+        Box(Modifier.requiredSize(side).graphicsLayer { scaleX = shown / side; scaleY = shown / side }) {
+            PlacementBuiltinFace(id, null, WidgetSpan(2, 2))
+        }
+        // Above the face, so a touch is the tile's (choose this face) and never reaches a button drawn inside the face.
+        Box(Modifier.matchParentSize().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } })
+    }
+    }
+}
+
+/** Look (Standard or Inflated) and, once inflated, its colour and lettering, for the widget whose look is kept under [key]: a widget's slot,
+ *  or a stack member's stack key. [tag] ends the test tags. */
+@Composable
+private fun InflatedLookChoices(key: Int, tag: String, lookContext: android.content.Context) {
+    run {
+        CustomizeHeading(stringResource(com.jake.duolauncher.R.string.widget_look), "Inflated gives it big, puffy figures.")
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.selectableGroup().testTag("widget-look-$tag")) {
+            com.jake.duolauncher.widgets.WidgetLook.entries.forEach { look ->
+                val isInflated = look == com.jake.duolauncher.widgets.WidgetLook.INFLATED
+                SwatchTile(stringResource(if (isInflated) com.jake.duolauncher.R.string.widget_look_inflated else com.jake.duolauncher.R.string.widget_look_standard),
+                    com.jake.duolauncher.widgets.WidgetLooks.look(key) == look, "widget-look-${look.name.lowercase()}-$tag",
+                    { com.jake.duolauncher.widgets.WidgetLooks.setLook(lookContext, key, look) }, Modifier.weight(1f), height = 64.dp) {
+                    LookSample(isInflated, com.jake.duolauncher.widgets.WidgetLooks.palette(key))
+                }
+            }
+        }
+    }
+    if (com.jake.duolauncher.widgets.WidgetLooks.look(key) == com.jake.duolauncher.widgets.WidgetLook.INFLATED) {
+        CustomizeHeading(stringResource(com.jake.duolauncher.R.string.widget_look_colour))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.horizontalScroll(rememberScrollState()).selectableGroup().testTag("widget-palette-$tag")) {
+            com.jake.duolauncher.widgets.InflatedPalette.entries.forEach { palette ->
+                val on = com.jake.duolauncher.widgets.WidgetLooks.palette(key) == palette
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clip(Corner.medium)
+                    .selectable(on, role = Role.RadioButton) { com.jake.duolauncher.widgets.WidgetLooks.setPalette(lookContext, key, palette) }
+                    .semantics(mergeDescendants = true) { }
+                    .testTag("widget-palette-${palette.name.lowercase()}-$tag").padding(4.dp)) {
+                    Box(Modifier.size(44.dp).border(if (on) 3.dp else 0.dp, launcherAccent().first, CircleShape).padding(if (on) 5.dp else 0.dp)
+                        .clip(CircleShape).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(palette.deepColor, palette.paleColor))))
+                    Text(palette.label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+        }
+        CustomizeHeading(stringResource(com.jake.duolauncher.R.string.widget_look_lettering), "How the figures sit together.")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("widget-lettering-$tag")) {
+            com.jake.duolauncher.widgets.InflatedLettering.entries.forEach { lettering ->
+                GlassChip(com.jake.duolauncher.widgets.WidgetLooks.lettering(key) == lettering,
+                    onClick = { com.jake.duolauncher.widgets.WidgetLooks.setLettering(lookContext, key, lettering) },
+                    label = { Text(lettering.label) },
+                    modifier = Modifier.testTag("widget-lettering-${lettering.name.lowercase()}-$tag"))
+            }
+        }
+    }
+}
+
 /** Customize's tabs. */
 internal enum class CustomizeTab(val label: String) { LOOK("Look"), SIZE("Size"), ARRANGE("Arrange") }
 
 /** A section's name in Customize, with a line saying what it does (or why it can't be used now). */
 @Composable
-private fun CustomizeHeading(title: String, detail: String? = null) {
+internal fun CustomizeHeading(title: String, detail: String? = null) {
     Column(Modifier.padding(top = 6.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
         detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -411,7 +516,7 @@ private fun BlobColourSample(source: com.jake.duolauncher.widgets.BlobColourSour
 
 /** Swatches three to a row, each given the [Modifier] that sizes it. */
 @Composable
-private fun SwatchGrid(modifier: Modifier, content: @Composable (Modifier) -> Unit) {
+internal fun SwatchGrid(modifier: Modifier, content: @Composable (Modifier) -> Unit) {
     // FlowRow with a fixed share each: three across on a phone, so a label of two words fits under its picture.
     BoxWithConstraints(modifier.fillMaxWidth().selectableGroup()) {
         val each = (maxWidth - 24.dp) / 3
@@ -421,7 +526,7 @@ private fun SwatchGrid(modifier: Modifier, content: @Composable (Modifier) -> Un
 
 /** One choice drawn as a picture of itself, its name under it; the chosen one has the accent's ring. */
 @Composable
-private fun SwatchTile(label: String, selected: Boolean, tag: String, onClick: () -> Unit, modifier: Modifier = Modifier,
+internal fun SwatchTile(label: String, selected: Boolean, tag: String, onClick: () -> Unit, modifier: Modifier = Modifier,
     enabled: Boolean = true, height: androidx.compose.ui.unit.Dp = 72.dp, picture: @Composable () -> Unit) {
     val accent = launcherAccent().first
     val unavailable = stringResource(com.jake.duolauncher.R.string.customize_does_not_fit)

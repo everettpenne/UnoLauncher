@@ -1,5 +1,9 @@
 package com.jake.duolauncher.widgets
 
+import com.jake.duolauncher.R
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+
 import com.jake.duolauncher.appearance.*
 import com.jake.duolauncher.*
 import androidx.compose.foundation.Canvas
@@ -30,19 +34,24 @@ import java.time.LocalDate
 /** The Habit widget: one thing to do each day. Tap to tick today; the streak and the last seven days show how it is going. Tap its name to rename. */
 @Composable
 internal fun HabitFace(slot: Int, onOptions: () -> Unit) {
-    val today = rememberNow(60 * 60_000L).toLocalDate()
+    // Wakes at local midnight (and reads the date afresh each time Home comes back), so a tap after midnight never ticks yesterday.
+    val onScreen = rememberOnScreen()
+    val today = rememberAlignedNow(TickUnit.Midnight, onScreen.visible).toLocalDate()
     val days = HabitLogic.parse(WidgetData.get(slot, "days"))
-    val name = WidgetData.get(slot, "name", "Habit")
+    val fallbackName = stringResource(R.string.w_habit_title)
+    val name = trackerName(slot, fallbackName)
     val done = today in days
     val streak = HabitLogic.streak(days, today)
     var editing by remember { mutableStateOf(false) }
-    GlassCard(onClick = { WidgetData.set(slot, "days", HabitLogic.save(HabitLogic.toggle(days, today))) }, modifier = Modifier.testTag("uno-habit-$slot")) {
+    // The tap reads the date itself, so it ticks the day it is, whatever the face last drew.
+    GlassCard(onClick = { val now = java.time.LocalDate.now(); WidgetData.set(slot, "days", HabitLogic.save(HabitLogic.toggle(HabitLogic.parse(WidgetData.get(slot, "days")), now))) },
+        modifier = Modifier.testTag("uno-habit-$slot").onScreen(onScreen)) {
         val ink = LocalGlassInk.current
-        val accent = widgetAccent(WidgetColors.Green)
+        val accent = widgetAccent(WidgetColors.Rose)
         Box(Modifier.clip(Corner.small).clickable { editing = true }.testTag("habit-name")) { CardTitle(Icons.Rounded.CheckCircle, name, accent) }
         Row(verticalAlignment = Alignment.Bottom) {
             Text(streak.toString(), color = ink.primary, style = WidgetType.hero, maxLines = 1)
-            Text(if (streak == 1) " day" else " days", color = ink.soft(), style = WidgetType.unit, modifier = Modifier.padding(bottom = 6.dp))
+            Text(pluralStringResource(R.plurals.w_habit_days, streak), color = ink.soft(), style = WidgetType.unit, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
         }
         // The last seven days, today last and ringed.
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -52,14 +61,14 @@ internal fun HabitFace(slot: Int, onOptions: () -> Unit) {
                     .then(if (i == 6 && !did) Modifier.border(2.dp, accent, CircleShape) else Modifier))
             }
         }
-        Text(if (done) "Done today" else "Tap when done today", color = ink.soft(), style = WidgetType.caption, maxLines = 1)
+        Text(stringResource(if (done) R.string.w_habit_done_today else R.string.w_habit_tap), color = ink.soft(), style = WidgetType.caption, maxLines = 1)
     }
     if (editing) {
         var draft by remember { mutableStateOf(name) }
-        GlassDialog(onDismissRequest = { editing = false }, title = "Habit", actions = {
-            GlassButton("Start over", { WidgetData.set(slot, "days", ""); editing = false })
-            GlassButton("Cancel", { editing = false })
-            GlassButton("Save", { WidgetData.set(slot, "name", draft.ifBlank { "Habit" }); editing = false }, prominent = true)
-        }) { GlassTextField(draft, { draft = WidgetText.name(it) }, placeholder = "Read, stretch, walk…", singleLine = true) }
+        GlassDialog(onDismissRequest = { editing = false }, title = fallbackName, actions = {
+            GlassButton(stringResource(R.string.w_habit_start_over), { WidgetData.set(slot, "days", ""); editing = false })
+            GlassButton(stringResource(R.string.w_cancel), { editing = false })
+            GlassButton(stringResource(R.string.w_save), { TrackerKeys.nameToSave(draft, fallbackName).let { if (it == null) WidgetData.remove(slot, TrackerKeys.NAME) else WidgetData.set(slot, TrackerKeys.NAME, it) }; editing = false }, prominent = true)
+        }) { GlassTextField(draft, { draft = WidgetText.name(it) }, placeholder = stringResource(R.string.w_habit_hint), singleLine = true) }
     }
 }

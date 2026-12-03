@@ -1,5 +1,7 @@
 package com.jake.duolauncher.widgets
 
+import com.jake.duolauncher.R
+
 import androidx.compose.ui.res.stringResource
 import com.jake.duolauncher.island.*
 import com.jake.duolauncher.appearance.*
@@ -25,14 +27,17 @@ import java.time.format.DateTimeFormatter
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CountdownFace(slot: Int, onOptions: () -> Unit) {
-    val today = rememberNow(60_000).toLocalDate()
-    val name = WidgetData.get(slot, "name", "Countdown")
+    // Days only change at midnight.
+    val onScreen = rememberOnScreen()
+    val today = rememberAlignedNow(TickUnit.Midnight, onScreen.visible).toLocalDate()
+    val fallbackName = stringResource(R.string.w_countdown_title)
+    val name = WidgetData.get(slot, "name").ifBlank { fallbackName }
     val set = Countdown.parse(WidgetData.get(slot, "date"))
     val yearly = WidgetData.get(slot, "yearly") == "1"
     // A yearly countdown (a birthday) rolls on to the next time its day comes round; the date shown is that next one.
     val target = set?.let { Countdown.target(today, it, yearly) }
     var editing by remember { mutableStateOf(false) }
-    GlassCard(onClick = { editing = true }, modifier = Modifier.testTag("uno-countdown-$slot")) {
+    GlassCard(onClick = { editing = true }, modifier = Modifier.testTag("uno-countdown-$slot").onScreen(onScreen)) {
         val ink = LocalGlassInk.current
         CardTitle(Icons.Rounded.Event, name, widgetAccent(WidgetColors.Warm))
         if (target == null) Text(stringResource(com.jake.duolauncher.R.string.tap_to_set_a_date), color = ink.soft(), style = UnoType.footnote)
@@ -40,10 +45,11 @@ internal fun CountdownFace(slot: Int, onOptions: () -> Unit) {
             val (big, unit) = Countdown.label(today, target)
             // The number in the ink, as every widget's big number is (the accent is the header's), with its unit on its baseline.
             Row {
-                Text(big, color = ink.primary, style = WidgetType.hero, maxLines = 1, modifier = Modifier.alignByBaseline())
+                // Figure by figure, so they hop (or swell) on a touch and when a day passes.
+                LivelyFigures(big, WidgetType.hero.copy(color = ink.primary), modifier = Modifier.alignByBaseline(), fidget = rememberFidget())
                 if (unit.isNotEmpty()) { Spacer(Modifier.width(5.dp)); Text(unit, color = ink.soft(), style = WidgetType.unit, maxLines = 1, modifier = Modifier.alignByBaseline()) }
             }
-            Text(target.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")) + if (yearly) " · every year" else "", color = ink.soft(), style = WidgetType.caption, maxLines = 1)
+            Text(target.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")) + if (yearly) " · " + stringResource(R.string.w_countdown_every_year) else "", color = ink.soft(), style = WidgetType.caption, maxLines = 1)
         }
     }
     if (editing) {
@@ -51,19 +57,19 @@ internal fun CountdownFace(slot: Int, onOptions: () -> Unit) {
         var draftDate by remember { mutableStateOf(set) }
         var draftYearly by remember { mutableStateOf(yearly) }
         var picking by remember { mutableStateOf(false) }
-        GlassDialog(onDismissRequest = { editing = false }, title = "Countdown", actions = {
-            GlassButton("Cancel", { editing = false })
-            GlassButton("Save", {
-                WidgetData.set(slot, "name", draftName.ifBlank { "Countdown" })
+        GlassDialog(onDismissRequest = { editing = false }, title = fallbackName, actions = {
+            GlassButton(stringResource(R.string.w_cancel), { editing = false })
+            GlassButton(stringResource(R.string.w_save), {
+                WidgetData.set(slot, "name", draftName.ifBlank { fallbackName })
                 WidgetData.set(slot, "date", draftDate?.toString().orEmpty())
                 WidgetData.set(slot, "yearly", if (draftYearly) "1" else "")
                 editing = false
             }, prominent = true, tag = "countdown-save")
         }) {
-            GlassTextField(draftName, { draftName = WidgetText.name(it) }, placeholder = "Name", singleLine = true, tag = "countdown-name")
-            GlassButton(draftDate?.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")) ?: "Choose a date", { picking = true },
+            GlassTextField(draftName, { draftName = WidgetText.name(it) }, placeholder = stringResource(R.string.w_name), singleLine = true, tag = "countdown-name")
+            GlassButton(draftDate?.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")) ?: stringResource(R.string.w_countdown_choose_date), { picking = true },
                 Modifier.fillMaxWidth(), tag = "countdown-date")
-            GlassSwitchRow("Repeat every year", draftYearly, { draftYearly = it }, tag = "countdown-yearly")
+            GlassSwitchRow(stringResource(R.string.w_countdown_yearly), draftYearly, { draftYearly = it }, tag = "countdown-yearly")
         }
         if (picking) GlassDatePickerDialog(initial = draftDate ?: today, onPicked = { draftDate = it; picking = false }, onDismiss = { picking = false })
     }

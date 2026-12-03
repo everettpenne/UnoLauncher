@@ -1,5 +1,7 @@
 package com.jake.duolauncher.widgets
 
+import com.jake.duolauncher.R
+
 import androidx.compose.ui.res.stringResource
 import com.jake.duolauncher.island.*
 import com.jake.duolauncher.appearance.*
@@ -81,16 +83,19 @@ internal fun MediaPlayerFace(slot: Int, onOptions: () -> Unit) {
         SystemClock.elapsedRealtime(), 1f, null) else null }
     val np = sample ?: live?.toView()
     val playing = np?.playing == true
-    // Ticks each second while playing (the seek bar advances); once when paused.
-    val tick by produceState(0L, playing) {
-        if (!playing) { value = System.currentTimeMillis(); return@produceState }
+    // Ticks each second while playing (the seek bar advances), and only while Home is in front and the widget on screen; once when paused.
+    val onScreen = rememberOnScreen()
+    val resumed = rememberResumed()
+    val ticking = playing && resumed && onScreen.visible
+    val tick by produceState(0L, ticking) {
+        if (!ticking) { value = System.currentTimeMillis(); return@produceState }
         while (true) { value = System.currentTimeMillis(); delay(1_000L) }
     }
     val art = remember(np?.art) { np?.art?.asImageBitmap() }
     // Widget options › Look › Inflated: its own face.
-    LocalWidgetLook.current?.let { InflatedPlayer(slot, context, live, np, art, playing, tick, it, onOptions); return }
+    LocalWidgetLook.current?.let { InflatedPlayer(slot, context, live, np, art, playing, tick, it, onOptions, Modifier.onScreen(onScreen)); return }
     GlassCard(onClick = { val controller = live?.controller; if (controller != null) openPlayer(context, controller) else onOptions() },
-        modifier = Modifier.testTag("uno-media-player-$slot"), padding = 0.dp) {
+        modifier = Modifier.testTag("uno-media-player-$slot").onScreen(onScreen), padding = 0.dp) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val glassInk = LocalGlassInk.current
             val onArt = np != null && art != null
@@ -127,9 +132,9 @@ internal fun MediaPlayerFace(slot: Int, onOptions: () -> Unit) {
  */
 @Composable
 private fun InflatedPlayer(slot: Int, context: Context, live: NowPlaying?, np: MediaView?, art: ImageBitmap?, playing: Boolean, tick: Long,
-    palette: InflatedPalette, onOptions: () -> Unit) {
+    palette: InflatedPalette, onOptions: () -> Unit, modifier: Modifier = Modifier) {
     GlassCard(onClick = { val controller = live?.controller; if (controller != null) openPlayer(context, controller) else onOptions() },
-        modifier = Modifier.testTag("uno-media-player-$slot"), padding = 0.dp) {
+        modifier = modifier.testTag("uno-media-player-$slot"), padding = 0.dp) {
         val tileInk = LocalGlassInk.current.primary
         BoxWithConstraints(Modifier.fillMaxSize()) {
             if (np == null) { EmptyPlayer(context, tileInk, tileInk.copy(alpha = .74f)); return@BoxWithConstraints }
@@ -244,10 +249,10 @@ private fun Controls(context: Context, playing: Boolean, ink: Color, onArt: Bool
     // (white ink on a dark card or wallpaper, the inflated plate).
     val discIcon = if (onArt) Color.Black.copy(alpha = .86f) else onInk(GlassInk(ink))
     Row(modifier, horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-        MediaControl(Icons.Rounded.SkipPrevious, "Previous", ink, size = size) { mediaCommand(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
-        MediaControl(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play", ink, size = size + 4.dp,
+        MediaControl(Icons.Rounded.SkipPrevious, stringResource(R.string.w_media_previous), ink, size = size) { mediaCommand(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
+        MediaControl(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, stringResource(if (playing) R.string.w_media_pause else R.string.w_media_play), ink, size = size + 4.dp,
             filled = true, iconColor = discIcon) { mediaCommand(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
-        MediaControl(Icons.Rounded.SkipNext, "Next", ink, size = size) { mediaCommand(context, KeyEvent.KEYCODE_MEDIA_NEXT) }
+        MediaControl(Icons.Rounded.SkipNext, stringResource(R.string.w_media_next), ink, size = size) { mediaCommand(context, KeyEvent.KEYCODE_MEDIA_NEXT) }
     }
 }
 

@@ -57,18 +57,26 @@ internal fun SuggestionsFace(slot: Int, onOptions: () -> Unit) {
     // Worked out again when something is learned, when the list of apps changes, and each time Home comes back to the front.
     var resumed by remember { mutableIntStateOf(0) }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { resumed++ }
-    GlassCard(onClick = {}, modifier = Modifier.testTag("uno-suggestions-$slot"), padding = 10.dp) {
+    // What has been opened, and how often, is read from disk: off the main thread, again when something is learned or Home comes back.
+    val frecent by androidx.compose.runtime.produceState(emptyList<String>(), HomeHabits.revision, resumed) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching { SpotlightHistory(context).scores() }.getOrDefault(emptyMap()).entries.sortedByDescending { it.value }.map { it.key }
+        }
+    }
+    // A tap between the icons opens Customize (or what the widget is about), as every widget's spare tap does; it did nothing.
+    GlassCard(onClick = onOptions, modifier = Modifier.testTag("uno-suggestions-$slot"), padding = 10.dp) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // Read inside the card: the card sets the ink for what it draws, and outside it this was the default white.
             val ink = LocalGlassInk.current
+            val openFormat = androidx.compose.ui.res.stringResource(com.jake.duolauncher.R.string.w_suggestions_open)
+            val openLabel = { label: String -> String.format(openFormat, label) }
             val columns = SuggestionGrid.columns(maxWidth.value)
             val hint = home != null && !HomeHabits.learning
             val rows = SuggestionGrid.rows(maxHeight.value - if (hint) 16f else 0f)
             val count = columns * rows
             val apps = home?.apps.orEmpty()
-            val picked = remember(apps, HomeHabits.revision, HomeHabits.learning, resumed, count) {
+            val picked = remember(apps, HomeHabits.revision, HomeHabits.learning, resumed, count, frecent) {
                 val byId = apps.filter { it.available }.associateBy { it.id }
-                val frecent = runCatching { SpotlightHistory(context).scores() }.getOrDefault(emptyMap()).entries.sortedByDescending { it.value }.map { it.key }
                 // With nothing opened yet, the first apps in the list, so the widget is never empty.
                 HomeHabits.suggestions(byId.keys, frecent + byId.keys, count).mapNotNull(byId::get)
             }
@@ -77,7 +85,7 @@ internal fun SuggestionsFace(slot: Int, onOptions: () -> Unit) {
                     for (c in 0 until columns) {
                         val app = picked.getOrNull(r * columns + c)
                         Column(Modifier.weight(1f).then(if (app != null && home != null && !LocalWidgetPreview.current)
-                            Modifier.clip(Corner.small).clickable(role = Role.Button, onClickLabel = "Open ${app.label}") { home.launch(app) } else Modifier)
+                            Modifier.clip(Corner.small).clickable(role = Role.Button, onClickLabel = openLabel(app.label)) { home.launch(app) } else Modifier)
                             .padding(vertical = 1.dp).testTag("uno-suggestion"), horizontalAlignment = Alignment.CenterHorizontally) {
                             if (app != null) Image(app.image, null, Modifier.size(44.dp).glassIcon().clip(Corner.icon))
                             // The picker's preview, and a phone with fewer apps than places: a quiet tile where an app would be.

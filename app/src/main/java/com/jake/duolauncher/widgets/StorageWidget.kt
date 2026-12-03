@@ -1,5 +1,7 @@
 package com.jake.duolauncher.widgets
 
+import com.jake.duolauncher.R
+
 import com.jake.duolauncher.appearance.*
 import com.jake.duolauncher.*
 import androidx.compose.foundation.Canvas
@@ -24,38 +26,30 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.LocalDate
+import androidx.compose.ui.res.stringResource
 
 private data class StorageReading(val free: Long, val total: Long)
 private val SAMPLE_STORAGE = StorageReading(72_000_000_000L, 128_000_000_000L)
 
-/** The Storage widget: how full the phone is, as a ring, and what is free. Read every half hour off the main thread; tap for storage settings. */
+/** The Storage widget: how full the phone is, as a ring, and what is free at hero size inside it. Read every half hour off the main thread
+ *  while Home is in front and the widget on screen (and at once on each return); tap for storage settings. */
 @Composable
 internal fun StorageFace(slot: Int, onOptions: () -> Unit) {
-    val live by produceState<StorageReading?>(null) {
-        while (true) {
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { android.os.StatFs(android.os.Environment.getDataDirectory().path).let { StorageReading(it.availableBytes, it.totalBytes) } }.getOrNull()
-            }
-            kotlinx.coroutines.delay(30 * 60_000L)
+    val onScreen = rememberOnScreen()
+    val live by rememberWhileResumed<StorageReading?>(null, 30 * 60_000L, active = onScreen.visible) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { android.os.StatFs(android.os.Environment.getDataDirectory().path).let { StorageReading(it.availableBytes, it.totalBytes) } }.getOrNull()
         }
     }
     val reading = if (LocalWidgetPreview.current) SAMPLE_STORAGE else live
-    GlassCard(onClick = onOptions, modifier = Modifier.testTag("uno-storage-$slot")) {
-        val ink = LocalGlassInk.current
+    GlassCard(onClick = onOptions, modifier = Modifier.testTag("uno-storage-$slot").onScreen(onScreen)) {
         val used = reading?.let { StorageLogic.usedFraction(it.free, it.total) } ?: 0f
         val tint = if (used > .9f) widgetAccent(WidgetColors.Warm) else widgetAccent(WidgetColors.Teal)
-        CardTitle(Icons.Rounded.Storage, "Storage", tint)
-        Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxHeight().aspectRatio(1f)) {
-                val stroke = 7.dp.toPx(); val inset = stroke * .9f
-                val arc = Size(size.width - inset * 2f, size.height - inset * 2f)
-                drawArc(ink.soft(.20f), -90f, 360f, false, Offset(inset, inset), arc, style = Stroke(stroke))
-                if (reading != null) drawArc(tint, -90f, 360f * used, false, Offset(inset, inset), arc, style = Stroke(stroke, cap = StrokeCap.Round))
-            }
-            Text(reading?.let { "${(used * 100).toInt()}%" } ?: "—", color = ink.primary, style = WidgetType.number(20.sp))
-        }
-        Text(reading?.let { "${StorageLogic.gb(it.free)} free of ${StorageLogic.gb(it.total)}" } ?: "Reading…", color = ink.soft(), style = WidgetType.caption,
-            maxLines = 1, modifier = Modifier.align(Alignment.CenterHorizontally))
+        CardTitle(Icons.Rounded.Storage, stringResource(R.string.w_storage_title), tint)
+        // The free space is the figure people look for; the ring shows how much is used.
+        RingGaugeBody(reading?.let { used }, tint, reading?.let { StorageLogic.gb(it.free) } ?: "—",
+            reading?.let { stringResource(R.string.w_storage_free_of, StorageLogic.gb(it.total)) } ?: stringResource(R.string.w_storage_reading),
+            extra = reading?.let { listOf(stringResource(R.string.w_storage_used_percent, (used * 100).toInt())) }.orEmpty(),
+            figureDescription = reading?.let { stringResource(R.string.w_storage_described, StorageLogic.gb(it.free), StorageLogic.gb(it.total)) })
     }
 }

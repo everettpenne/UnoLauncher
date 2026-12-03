@@ -1,0 +1,232 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Words of the Uno widgets (Home's own widgets), kept apart from strings.xml. Titles and buttons in Title Case, captions in sentence case. -->
+<resources>
+    <!-- Battery and Liquid battery -->
+    <string name="w_battery_charging">Charging</string>
+    <string name="w_battery_on_battery">On battery</string>
+    <string name="w_battery_described">Battery %1$d%%</string>
+
+    <!-- Storage -->
+    <string name="w_storage_title">Storage</string>
+    <string name="w_storage_free_of">free of %1$s</string>
+    <string name="w_storage_used_percent">%1$d%% used</string>
+    <string name="w_storage_reading">Reading…</string>
+    <string name="w_storage_described">%1$s free of %2$s</string>
+
+    <!-- Shared words -->
+    <string name="w_allow">Allow</string>
+    <string name="w_done">Done</string>
+    <string name="w_cancel">Cancel</string>
+    <string name="w_save">Save</string>
+    <string name="w_add">Add</string>
+    <string name="w_selected">Selected</string>
+    <string name="w_daily_goal">Daily Goal</string>
+
+    <!-- Checklist -->
+    <string name="w_checklist_title">Checklist</string>
+    <string name="w_checklist_progress">%1$d/%2$d</string>
+    <string name="w_checklist_done">Done</string>
+    <string name="w_checklist_not_done">Not done</string>
+    <plurals name="w_checklist_more">
+        <item quantity="one">+%1$d more</item>
+        <item quantity="other">+%1$d more</item>
+    </plurals>
+    <string name="w_checklist_name_hint">List name (optional)</string>
+    <string name="w_checklist_new_task">New task</string>
+    <string name="w_checklist_clear_done">Clear Completed</string>
+
+    <string name="w_name">Name</string>
+
+    <!-- Counter -->
+    <string name="w_counter_title">Counter</string>
+    <string name="w_counter_minus">Take one away</string>
+    <string name="w_counter_reset">Reset to 0</string>
+
+    <!-- Water -->
+    <string name="w_water_title">Water</string>
+    <string name="w_water_fewer">One glass fewer</string>
+    <string name="w_water_of_goal"> of %1$d</string>
+    <string name="w_water_goal_reached">Goal reached</string>
+    <string name="w_water_tap">Tap for a glass</string>
+    <string name="w_water_reset">Reset Today</string>
+    <plurals name="w_water_glasses">
+        <item quantity="one">%1$d glass</item>
+        <item quantity="other">%1$d glasses</item>
+    </plurals>
+
+    <!-- Habit -->
+    <string name="w_habit_title">Habit</string>
+    <plurals name="w_habit_days">
+        <item quantity="one">day</item>
+        <item quantity="other">days</item>
+    </plurals>
+    <string name="w_habit_done_today">Done today</string>
+    <string name="w_habit_tap">Tap when done today</string>
+    <string name="w_habit_start_over">Start Over</string>
+    <string name="w_habit_hint">Read, stretch, walk…</string>
+
+    <!-- Note -->
+    <string name="w_note_title">Note</string>
+    <string name="w_note_count">%1$d / %2$d. Kept on this phone only.</string>
+
+    <!-- Torch -->
+    <string name="w_torch_title">Torch</string>
+    <string name="w_torch_on">On</string>
+    <string name="w_torch_off">Off</string>
+    <string name="w_torch_none">No torch on this phone</string>
+    <string name="w_torch_on_described">Torch on</string>
+    <string name="w_torch_off_described">Torch off</string>
+
+    <string name="w_close">Close</string>
+
+    <!-- Photos -->
+    <string name="w_photos_title">Photos</string>
+    <string name="w_photos_allow_album">Allow Photos access to show this album.</string>
+    <string name="w_photos_album_empty">This album is empty.</string>
+    <string name="w_photos_choose">Tap to choose photos</string>
+    <string name="w_photos_position">Photo %1$d of %2$d</string>
+    <string name="w_photos_page">%1$d of %2$d</string>
+    <string name="w_photos_album">Album</string>
+    <string name="w_photos_settings">Photos Settings</string>
+
+    <!-- Suggested apps -->
+    <string name="w_suggestions_open">Open %1$s</string>
+
+    <!-- Console -->
+    <string name="w_console_title">Console</string>
+
+    <!-- Dice -->
+    <string name="w_dice_title">Dice</string>
+    <string name="w_dice_coin_title">Coin</string>
+    <string name="w_dice_yesno_title">Yes or No</string>
+    <string name="w_dice_heads">Heads</string>
+    <string name="w_dice_tails">Tails</string>
+    <string name="w_dice_yes">Yes</string>
+    <string name="w_dice_no">No</string>
+    <string name="w_dice_pair_described">Dice: %1$d + %2$d = %3$d</string>
+    <string name="w_dice_one_described">Die: %1$d</string>
+    <string name="w_dice_kind_pair">Two Dice</string>
+    <string name="w_dice_kind_one">One Die</string>
+    <string name="w_dice_kind_d20">D20</string>
+    <string name="w_dice_kind_coin">Coin</string>
+    <string name="w_dice_kind_yesno">Yes or No</string>
+
+    <!-- Breathe -->
+    <string name="w_breathe_title">Breathe</string>
+    <string name="w_breathe_in">Breathe in</string>
+    <string name="w_breathe_hold">Hold</string>
+    <string name="w_breathe_out">Breathe out</string>
+    <string name="w_breathe_start">Tap to begin</string>
+    <string name="w_breathe_start_described">Breathe; tap to start</string>
+    <string name="w_breathe_pattern_box">Box 4–4–4–4</string>
+    <string name="w_breathe_pattern_relax">Relax 4–7–8</string>
+    <string name="w_breathe_pattern_calm">Calm 5–5</string>
+    <plurals name="w_breathe_rounds">
+        <item quantity="one">%1$d round</item>
+        <item quantity="other">%1$d rounds</item>
+    </plurals>
+
+    <!-- Clocks and dates -->
+    <string name="w_clock_title">Clock</string>
+    <string name="w_world_clock_title">World Clock</string>
+    <string name="w_next_alarm_title">Next Alarm</string>
+    <string name="w_countdown_title">Countdown</string>
+    <string name="w_countdown_choose_date">Choose a Date</string>
+    <string name="w_countdown_yearly">Repeat Every Year</string>
+    <string name="w_countdown_every_year">every year</string>
+    <string name="w_year_dots_described">Day %1$d of %2$d</string>
+    <plurals name="w_year_dots_caption">
+        <item quantity="one">Day %1$d · %2$d left</item>
+        <item quantity="other">Day %1$d · %2$d left</item>
+    </plurals>
+    <string name="w_sun_title">Sun</string>
+    <string name="w_moon_title">Moon</string>
+    <string name="w_moon_lit">%1$d%% lit</string>
+
+    <string name="w_photos_change_every">CHANGE EVERY</string>
+    <string name="w_photos_every_hours">%1$d h</string>
+    <string name="w_photos_every_minutes">%1$d min</string>
+    <string name="w_photos_shuffle">Shuffle</string>
+    <string name="w_photos_shuffle_help">Mix the order so the same first photo does not always lead.</string>
+    <string name="w_photos_source">WHERE THE PHOTOS COME FROM</string>
+    <string name="w_photos_chosen">Chosen Photos</string>
+    <plurals name="w_photos_chosen_count">
+        <item quantity="one">%1$d photo · tap to add more</item>
+        <item quantity="other">%1$d photos · tap to add more</item>
+    </plurals>
+    <plurals name="w_photos_count">
+        <item quantity="one">%1$d photo</item>
+        <item quantity="other">%1$d photos</item>
+    </plurals>
+    <string name="w_photos_use_these">Use These</string>
+    <string name="w_photos_use_album">Use an Album</string>
+    <string name="w_photos_album_access">Needs Photos &amp; media access: read only, to list your albums and show them.</string>
+    <string name="w_photos_choose_album">Choose an Album</string>
+    <string name="w_photos_hide_list">Tap to hide the list</string>
+    <string name="w_photos_pick_album">Tap to pick one of your albums</string>
+    <string name="w_photos_no_albums">No albums found.</string>
+    <string name="w_photos_privacy">Android grants read access to the chosen pictures or album only; they are shown on this phone and never sent anywhere.</string>
+
+    <!-- World clock, Day month and year, Media player -->
+    <plurals name="w_world_clock_note">
+        <item quantity="one">Add up to %1$d place; it shows its time here, and tomorrow or yesterday when it is on another day.</item>
+        <item quantity="other">Add up to %1$d places; each shows its time here, and tomorrow or yesterday when it is on another day.</item>
+    </plurals>
+    <string name="w_world_clock_remove">Remove %1$s</string>
+    <string name="w_world_clock_add">Add a place</string>
+    <string name="w_progress_of_day">%1$d%% of the day</string>
+    <string name="w_progress_today">Today</string>
+    <string name="w_progress_day">Day</string>
+    <string name="w_progress_month">Month</string>
+    <string name="w_progress_year">Year</string>
+    <plurals name="w_progress_days_left">
+        <item quantity="one">%1$d day left</item>
+        <item quantity="other">%1$d days left</item>
+    </plurals>
+    <string name="w_media_previous">Previous</string>
+    <string name="w_media_play">Play</string>
+    <string name="w_media_pause">Pause</string>
+    <string name="w_media_next">Next</string>
+
+    <!-- Screen time -->
+    <string name="w_screen_time_title">Screen Time</string>
+    <string name="w_screen_time_goal">of your %1$s goal</string>
+    <string name="w_screen_time_goal_help">Show a bar toward this much screen time each day.</string>
+
+    <!-- A widget's own choices in Customize (WidgetChoices.kt): headings in Title Case, chip labels a word or two -->
+    <string name="w_choices_layout">Layout</string>
+    <string name="w_choices_color">Colour</string>
+    <string name="w_choices_dial">Dial</string>
+    <string name="w_choices_note_style">Style</string>
+    <string name="w_choices_tilt">Tilt</string>
+    <string name="w_choices_dice">Throw</string>
+    <string name="w_choices_breathe">Breathing</string>
+    <!-- Big Type clock -->
+    <string name="w_lock_layout_line">Line</string>
+    <string name="w_lock_layout_stacked">Stacked</string>
+    <string name="w_lock_layout_words">Words</string>
+    <string name="w_lock_layout_flip">Flip</string>
+    <string name="w_lock_tint_white">White</string>
+    <string name="w_lock_tint_accent">Accent</string>
+    <!-- What a screen reader says for the Big Type clock: the date, then the time (or the time in words). -->
+    <string name="w_lock_clock_described">%1$s, %2$s</string>
+    <!-- Clock card -->
+    <string name="w_clock_described">Clock, %1$s</string>
+    <!-- Analog clock dials -->
+    <string name="w_dial_ticks">Ticks</string>
+    <string name="w_dial_numerals">Numerals</string>
+    <string name="w_dial_minimal">Minimal</string>
+    <string name="w_dial_dots">Dots</string>
+    <!-- Date widget layouts -->
+    <string name="w_date_layout_day">Day</string>
+    <string name="w_date_layout_week">Week</string>
+    <!-- What a screen reader says for the week strip: the month and year, then today's full date. -->
+    <string name="w_date_week_described">%1$s, today is %2$s</string>
+    <!-- Note widget styles -->
+    <string name="w_note_mode_note">Note</string>
+    <string name="w_note_mode_sticker">Sticker</string>
+    <string name="w_note_sticker_empty">Tap to write something big</string>
+    <!-- A sticker's tilt in degrees, e.g. "-3°" -->
+    <string name="w_note_tilt_degrees">%1$d°</string>
+    <string name="w_note_tilt_straight">Straight</string>
+</resources>

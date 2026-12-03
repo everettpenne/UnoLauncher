@@ -61,10 +61,10 @@ internal fun ConsoleFace(slot: Int, onOptions: () -> Unit) {
     }
     val is24 = android.text.format.DateFormat.is24HourFormat(context)
     val zone = ZoneId.systemDefault()
-    val accent = widgetAccent(WidgetColors.Green)
+    val accent = widgetAccent(WidgetColors.Teal)
     GlassCard(onClick = onOptions, modifier = Modifier.testTag("uno-console-$slot")) {
         val ink = LocalGlassInk.current
-        CardTitle(Icons.Rounded.Terminal, "Console", widgetAccent(WidgetColors.Green))
+        CardTitle(Icons.Rounded.Terminal, stringResource(com.jake.duolauncher.R.string.w_console_title), accent)
         if (events.isEmpty()) {
             Text(stringResource(com.jake.duolauncher.R.string.no_events_yet), color = ink.soft(), style = UnoType.caption1)
         } else {
@@ -153,6 +153,8 @@ internal object ConsoleEvents {
     fun packageAdded(pkg: String) = "Installed $pkg"
     fun packageRemoved(pkg: String) = "Removed $pkg"
     fun packageReplaced(pkg: String) = "Updated $pkg"
+    /** The name an app line shows: its label when the phone could read one, else its package (a removed app has no label left). */
+    fun appName(label: CharSequence?, pkg: String): String = label?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: pkg
     fun timezone(zone: String) = "Time zone ${zone.ifBlank { "changed" }}"
 }
 
@@ -201,6 +203,8 @@ internal object ConsoleListeners {
     private fun registerAll(context: Context): () -> Unit {
         val notifications = context.getSystemService(NotificationManager::class.java)
         var usbDataWas = false
+        val labels = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, intent: Intent?) {
                 if (intent == null || isInitialStickyBroadcast) return
@@ -224,9 +228,22 @@ internal object ConsoleListeners {
                             intent.getBooleanExtra("configured", false), functions)
                         if (data == usbDataWas) null else { usbDataWas = data; ConsoleEvents.usbData(data) }
                     }
-                    Intent.ACTION_PACKAGE_ADDED -> ConsoleEvents.packageAdded(intent.data?.schemeSpecificPart.orEmpty())
-                    Intent.ACTION_PACKAGE_REMOVED -> ConsoleEvents.packageRemoved(intent.data?.schemeSpecificPart.orEmpty())
-                    Intent.ACTION_PACKAGE_REPLACED -> ConsoleEvents.packageReplaced(intent.data?.schemeSpecificPart.orEmpty())
+                    Intent.ACTION_PACKAGE_ADDED, Intent.ACTION_PACKAGE_REMOVED, Intent.ACTION_PACKAGE_REPLACED -> {
+                        // Apps by name ("Installed Signal"), not package. The package manager is a binder call, so the name is looked up on
+                        // a worker and the line added back on the main thread, stamped with when the broadcast came.
+                        val pkg = intent.data?.schemeSpecificPart.orEmpty(); val action = intent.action; val at = System.currentTimeMillis()
+                        labels.execute {
+                            val name = ConsoleEvents.appName(if (action == Intent.ACTION_PACKAGE_REMOVED) null else runCatching {
+                                context.packageManager.let { pm -> pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)) } }.getOrNull(), pkg)
+                            val line = when (action) {
+                                Intent.ACTION_PACKAGE_ADDED -> ConsoleEvents.packageAdded(name)
+                                Intent.ACTION_PACKAGE_REMOVED -> ConsoleEvents.packageRemoved(name)
+                                else -> ConsoleEvents.packageReplaced(name)
+                            }
+                            main.post { SystemEventLog.add(line, at) }
+                        }
+                        null
+                    }
                     Intent.ACTION_TIMEZONE_CHANGED -> ConsoleEvents.timezone(intent.getStringExtra("time-zone").orEmpty())
                     else -> null
                 }
@@ -278,6 +295,7 @@ internal object ConsoleListeners {
 
         return {
             runCatching { context.unregisterReceiver(receiver) }
+            labels.shutdown()
             runCatching { audio.unregisterAudioDeviceCallback(deviceCallback) }
             runCatching { connectivity?.unregisterNetworkCallback(vpnCallback) }
         }

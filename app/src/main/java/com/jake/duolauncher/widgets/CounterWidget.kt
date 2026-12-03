@@ -1,5 +1,7 @@
 package com.jake.duolauncher.widgets
 
+import com.jake.duolauncher.R
+
 import androidx.compose.ui.res.stringResource
 import com.jake.duolauncher.island.*
 import com.jake.duolauncher.appearance.*
@@ -26,30 +28,37 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun CounterFace(slot: Int, onOptions: () -> Unit) {
     val count = WidgetData.getInt(slot, "count")
-    val name = WidgetData.get(slot, "name", "Counter")
+    val fallbackName = stringResource(R.string.w_counter_title)
+    val name = trackerName(slot, fallbackName)
     var editing by remember { mutableStateOf(false) }
     GlassCard(onClick = { WidgetData.set(slot, "count", WidgetText.clampCount(count + 1L).toString()) },
         modifier = Modifier.testTag("uno-counter-$slot")) {
         val ink = LocalGlassInk.current
-        // The take-one-away button sits in the corner without making the header row taller, so the name lines up with every other widget's.
+        // The take-one-away button sits in the corner without making the header row taller, so the name lines up with every other widget's;
+        // its touch area is a full 44 dp although the circle is small.
         Box(Modifier.fillMaxWidth()) {
-            Box(Modifier.padding(end = 30.dp).clip(Corner.small).clickable { editing = true }.testTag("counter-name")) { CardTitle(Icons.Rounded.Add, name, widgetAccent(WidgetColors.Blue)) }
-            Box(Modifier.align(Alignment.CenterEnd).offset(x = 4.dp).size(26.dp).clip(CircleShape).background(ink.soft(.18f))
-                .clickable { WidgetData.set(slot, "count", WidgetText.clampCount(count - 1L).toString()) }.testTag("counter-minus"),
-                contentAlignment = Alignment.Center) { Text(stringResource(com.jake.duolauncher.R.string.text_6), color = ink.primary, style = UnoType.callout) }
+            Box(Modifier.padding(end = 30.dp).clip(Corner.small).clickable { editing = true }.testTag("counter-name")) { CardTitle(Icons.Rounded.Add, name, widgetAccent(WidgetColors.Violet)) }
+            Box(Modifier.align(Alignment.CenterEnd).offset(x = 4.dp).touchArea(26.dp).clip(CircleShape)
+                .clickable(onClickLabel = stringResource(R.string.w_counter_minus)) { WidgetData.set(slot, "count", WidgetText.clampCount(count - 1L).toString()) }
+                .testTag("counter-minus"), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(26.dp).clip(CircleShape).background(ink.soft(.18f)), contentAlignment = Alignment.Center) {
+                    Text(stringResource(com.jake.duolauncher.R.string.text_6), color = ink.primary, style = UnoType.callout)
+                }
+            }
         }
-        Text(count.toString(), color = ink.primary, style = WidgetType.hero, maxLines = 1,
-            modifier = Modifier.align(Alignment.CenterHorizontally).testTag("counter-value"))
-        Text(stringResource(com.jake.duolauncher.R.string.tap_to_add_one), color = ink.soft(), style = WidgetType.caption, modifier = Modifier.align(Alignment.CenterHorizontally))
+        // Just the count: how to use it is said once, in the widget picker, not on Home for ever.
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Text(count.toString(), color = ink.primary, style = WidgetType.hero, maxLines = 1, modifier = Modifier.testTag("counter-value"))
+        }
     }
     if (editing) {
         var draft by remember { mutableStateOf(name) }
-        GlassDialog(onDismissRequest = { editing = false }, title = "Counter", actions = {
-            GlassButton("Reset to 0", { WidgetData.set(slot, "count", "0"); editing = false })
-            GlassButton("Cancel", { editing = false })
-            GlassButton("Save", { WidgetData.set(slot, "name", draft.ifBlank { "Counter" }); editing = false }, prominent = true)
+        GlassDialog(onDismissRequest = { editing = false }, title = fallbackName, actions = {
+            GlassButton(stringResource(R.string.w_counter_reset), { WidgetData.set(slot, "count", "0"); editing = false })
+            GlassButton(stringResource(R.string.w_cancel), { editing = false })
+            GlassButton(stringResource(R.string.w_save), { TrackerKeys.nameToSave(draft, fallbackName).let { if (it == null) WidgetData.remove(slot, TrackerKeys.NAME) else WidgetData.set(slot, TrackerKeys.NAME, it) }; editing = false }, prominent = true)
         }) {
-            GlassTextField(draft, { draft = WidgetText.name(it) }, placeholder = "Name", singleLine = true)
+            GlassTextField(draft, { draft = WidgetText.name(it) }, placeholder = stringResource(R.string.w_name), singleLine = true)
         }
     }
 }

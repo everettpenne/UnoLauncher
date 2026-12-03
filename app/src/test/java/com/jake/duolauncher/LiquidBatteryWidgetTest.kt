@@ -62,12 +62,13 @@ class LiquidBatteryWidgetTest {
     }
 
     @Test fun theLiquidChangesColourWithTheCharge() {
-        assertEquals(androidx.compose.ui.graphics.Color(0xFF34C759), LiquidBattery.liquidColor(30, true, null))
-        assertEquals(androidx.compose.ui.graphics.Color(0xFFFF453A), LiquidBattery.liquidColor(8, false, null))
-        assertEquals(androidx.compose.ui.graphics.Color(0xFFFF9500), LiquidBattery.liquidColor(15, false, null))
+        // The widgets' shared palette, not colours of its own.
+        assertEquals(WidgetColors.Green, LiquidBattery.liquidColor(30, true, null))
+        assertEquals(WidgetColors.Red, LiquidBattery.liquidColor(8, false, null))
+        assertEquals(WidgetColors.Warm, LiquidBattery.liquidColor(15, false, null))
         val accent = androidx.compose.ui.graphics.Color(0xFF123456)
         assertEquals(accent, LiquidBattery.liquidColor(80, false, accent))
-        assertEquals(androidx.compose.ui.graphics.Color(0xFF38A8FF), LiquidBattery.liquidColor(80, false, null))
+        assertEquals(WidgetColors.Blue, LiquidBattery.liquidColor(80, false, null))
     }
 
     @Test fun bubblesStayInsideTheLiquidAndKeepMoving() {

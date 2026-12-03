@@ -13,13 +13,47 @@ Copy the smallest existing widget (`NoteWidget.kt` or `ProgressWidget.kt`) and c
 ## The rules
 
 1. **No permissions, no network.** A widget draws from the date, the battery level, what the person types into it and, for the Next alarm widget, the one answer Android gives about the next alarm (no permission needed), and nothing leaves the phone. That is a promise the project makes to its users; a widget that needs more is a different kind of thing and needs the owner's decision first.
-2. **Take the id you were given, and never reuse one.** Ids are negative integers; the library starts at -20 and is at -28 today. Saved layouts and backups store the id, so an id that is removed or reused would show the wrong widget (or none) on someone's Home screen. **Ask for an id in the issue before you start**: two people picking the next free number at the same time is how two widgets end up with one. `UnoWidgetRegistryTest` fails if an id is repeated, positive, or a shipped one disappears.
+2. **Take the id you were given, and never reuse one.** Ids are negative integers; the library starts at -20 and its last id today is -50 (the Assistant), so the next free id is **-51**. Saved layouts and backups store the id, so an id that is removed or reused would show the wrong widget (or none) on someone's Home screen. **Ask for an id in the issue before you start**: two people picking the next free number at the same time is how two widgets end up with one. `UnoWidgetRegistryTest` fails if an id is repeated, positive, or a shipped one disappears.
 3. **Keep what the person types in `WidgetData`** (`WidgetData.get/set(slot, field, value)`). It is saved, pruned when the widget leaves Home, and included in settings backups automatically. Do not open your own preferences file.
 4. **Use the shared look.** Colours come from `LocalGlassInk.current` (so a widget reads on light and dark glass), corners from `Corner`, and the title row from `CardTitle`. Type comes from `WidgetType`: the one big number a small widget is about is `WidgetType.hero` (40 sp, in the ink: the accent is the header's), a big time is `WidgetTime` (34 sp, its AM or PM small), a word beside the number is `WidgetType.unit` on its baseline, and the supporting line is `WidgetType.caption`. `WidgetFamilySheetInstrumentedTest` draws every widget side by side in light and dark, to check a new one against the rest. Do not hard-code colours that ignore the theme. **A widget's menu is a `GlassDialog` built from the glass kit** (`GlassButton`, `GlassChips`, `GlassSwitchRow`, `GlassRow`, `GlassTextField`); do not use Material's `AlertDialog`, `Switch` or `FilterChip`. The table and rules are in [design.md](design.md#building-menus-the-glass-ui-kit-appearanceglassuikt).
 5. **Never ask Android a question while drawing.** A player, the package manager, the audio service and similar are binder calls that can stall for seconds, and while drawing that freezes Home. Read what you need on a background thread, or from a value the launcher already holds (`NowPlaying` carries the position, speed and duration for this reason), and draw from that.
 5b. **No ticking faster than you need.** Use `rememberNow(periodMs)` and pick the slowest period that still looks right (a minute for a clock, an hour for a date). A widget that wakes the phone every second is a bug.
 6. **Do not depend on another widget's file.** Shared helpers live in `WidgetHelpers.kt` and `UnoWidgetLogic.kt`.
 7. **Keep it small.** A widget that needs hundreds of lines is two ideas.
+
+## Families and faces
+
+Widgets that are alternates of one another are one widget to the person: a **family** (`widgets/WidgetFamilies.kt`) such as Clock (Card, Analog, Big Type) or Calendar (Date, Month, Year in Dots, Progress). The picker lists the family once, by its first face (its **leader**, which is the one placed), under the family's name and blurb; a search for any face's name or any member's old registry name ("analog", "water") still finds it. Customize › Look › **Face** switches between the faces.
+
+A face is still a widget with its own id, registry line and file. Switching a face **retypes** the placed widget: `LauncherModel.retypeWidget` changes its id to the sibling's and keeps everything else (its `WidgetData`, persona, tile, shape, look, place and size); a stacked widget is retyped with `WidgetStacks.retype`, which rewrites its member code and keeps its slot and page. So every rule keyed by id (what a tap opens, `WidgetLookRules`, `WidgetShapeRules`, `WidgetStyleRules.defaultFor`, backups, the assistant) needs nothing special. A family member is named by its family everywhere (`WidgetNames`, `widgetLabel`), its face's name beside it where there is room.
+
+To add a face to a family:
+
+1. Write the widget as any other (its own file, a new id, a registry line), with a label in title case that a search would use (its old name if it had one).
+2. Add a `WidgetFace(id, R.string.widget_face_<name>, "<Name>")` to its family in `WidgetFamilies.all`, and the string to `strings.xml`; mention the face in the family's blurb (`widget_family_<family>_blurb`). The leader stays first unless the owner decides otherwise: changing it changes what the picker places.
+3. Read the same `WidgetData` fields as its siblings only where they mean the same thing to the person (a face switched in place reads what the last face wrote).
+4. `WidgetFamiliesTest` checks every member is in one family only and is a real widget, the names match `strings.xml`, and the picker hides non-leaders.
+
+**Never remove or reuse an id**, a family member's included: a saved layout, a stack or a backup may hold any face. Hiding a widget from the picker is done by the family (`WidgetFamilies.hiddenFromPicker`), never by unregistering it. The next free id is **-51**.
+
+## Persona and typefaces
+
+Each widget page has a **persona** (`widgets/WidgetPersona.kt`), set in Customize › Look: a typeface for its figures (with sliders for
+the face's axes), a colour, whether its title shows, and whether its figures are lively. WidgetSlot provides it as
+`LocalWidgetPersona`, and the shared helpers follow it, so **use the helpers and your widget gets the persona for free**:
+
+- big figures: `WidgetType.number(size)`, `WidgetType.hero` and `WidgetTime` draw in the persona's typeface (a figure you measure
+  outside composition, in `remember {}`, takes `WidgetType.numberStyle(size, LocalWidgetPersona.current)` read outside the block);
+- the one colour: `widgetAccent(fallback)` returns the persona's colour first; keep passing it through `CardTitle` or
+  `WidgetType.legibleAccent` so it stays readable on pale glass;
+- the title: `CardTitle` hides itself (keeping its space) when the persona turns the title off;
+- moving figures: `LivelyFigures(text, style)` draws text figure by figure, in tabular cells, hopping on a touch and when the text
+  changes; it stays still when the persona's Lively Figures is off or Android's animations are off.
+
+The typefaces are in `widgets/WidgetTypefaces.kt`: `WidgetTypefaces.available()`, `find(key)`, `family(key, axes)` for Compose and
+`typeface(context, key, axes)` for a Canvas. Their keys are saved, so never rename one. A face that sets its own type (a clock dial)
+can ask `WidgetType.personaFamily()` and use it when it is not null. Do not draw big figures with your own `fontFamily`, colour them
+with a raw `WidgetColors` value, or draw your own title row: the persona would not reach them.
 
 ## The picker previews your widget
 
@@ -107,7 +141,7 @@ One person or agent can own widgets while another works on the launcher's larger
 
 **Never release.** Do not bump a version, tag, or write release notes. Open a pull request (or leave the branch pushed) and say what is in it; the launcher lane batches widget work into releases.
 
-**Ids.** The launcher lane hands out widget ids. Ids used so far: -20 to -32 (shipped). **-33 is reserved** for a held-back Device battery widget (it needs a Bluetooth permission, so it is not shipped). The next free id is **-34**; ask before taking it so two widgets never share one.
+**Ids.** The launcher lane hands out widget ids. Ids used so far: -20 to -32 and -34 to -50 (shipped). **-33 is reserved** for a held-back Device battery widget (it needs a Bluetooth permission, so it is not shipped). The next free id is **-51**; ask before taking it so two widgets never share one.
 
 **The loop.** `scripts/widget-check.sh` (lane check, widget unit tests, debug build) while you work; `scripts/widget-check.sh --full` (adds lint and the whole unit suite) before you push. Keep to rules that a JVM test can check. If you need to see the widget, build the debug app on an emulator **you** started (an emulator is one device: two people installing the app on it overwrite each other, so the launcher lane keeps `emulator-5554` and the widget lane starts a second one on another port, `emulator -avd <name> -port 5556`, and runs `ANDROID_SERIAL=emulator-5556`).
 

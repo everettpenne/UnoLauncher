@@ -109,7 +109,7 @@ class IosWidgetTypeTest {
     }
 
     @Test fun bigFiguresAreSemiboldTabularAndTight() {
-        val style = com.jake.duolauncher.widgets.WidgetType.number(androidx.compose.ui.unit.TextUnit(40f, androidx.compose.ui.unit.TextUnitType.Sp))
+        val style = com.jake.duolauncher.widgets.WidgetType.numberStyle(androidx.compose.ui.unit.TextUnit(40f, androidx.compose.ui.unit.TextUnitType.Sp))
         assertEquals(androidx.compose.ui.text.font.FontWeight.SemiBold, style.fontWeight)
         assertEquals("tnum", style.fontFeatureSettings)
         assertTrue(style.letterSpacing.value < 0f)

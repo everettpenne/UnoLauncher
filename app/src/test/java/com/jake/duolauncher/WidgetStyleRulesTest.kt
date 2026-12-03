@@ -45,4 +45,33 @@ class WidgetStyleRulesTest {
         assertEquals(listOf(WidgetStyle.CARD, WidgetStyle.FROSTED, WidgetStyle.GLASS, WidgetStyle.HYPER), WidgetStyleRules.defaults)
         assertEquals("saved names keep their places", listOf("CARD", "GLASS", "HYPER"), WidgetStyle.entries.take(3).map { it.name })
     }
+
+    @Test fun anAppsWidgetAndTheLockScreenClockHaveNoTileByDefaultButTakeAChosenOne() {
+        val clock = com.jake.duolauncher.widgets.UnoWidgets.LOCK_CLOCK
+        assertEquals(WidgetStyle.NONE, WidgetStyleRules.defaultFor(42, stacked = false, launcherDefault = WidgetStyle.GLASS))
+        assertEquals(WidgetStyle.NONE, WidgetStyleRules.defaultFor(clock, stacked = false, launcherDefault = WidgetStyle.CARD))
+        assertEquals("one it chose", WidgetStyle.FROSTED,
+            WidgetStyleRules.resolve(WidgetStyle.FROSTED, WidgetStyleRules.defaultFor(42, false, WidgetStyle.GLASS), true))
+        assertEquals("the clock's chosen card", WidgetStyle.CARD,
+            WidgetStyleRules.resolve(WidgetStyle.CARD, WidgetStyleRules.defaultFor(clock, false, WidgetStyle.GLASS), true))
+        assertEquals("no tile needs no glass", WidgetStyle.NONE, WidgetStyleRules.resolve(null, WidgetStyleRules.defaultFor(42, false, WidgetStyle.GLASS), false))
+        // Uno's other widgets follow Appearance › Widgets, as before.
+        assertEquals(WidgetStyle.HYPER, WidgetStyleRules.defaultFor(CLOCK_WIDGET, stacked = false, launcherDefault = WidgetStyle.HYPER))
+        assertEquals(WidgetStyle.CARD, WidgetStyleRules.defaultFor(FOLDER_WIDGET, stacked = false, launcherDefault = WidgetStyle.CARD))
+    }
+
+    @Test fun aStackHasOneTileWhateverItsFirstWidget() {
+        assertEquals(WidgetStyle.GLASS, WidgetStyleRules.defaultFor(42, stacked = true, launcherDefault = WidgetStyle.GLASS))
+        assertEquals(WidgetStyle.FROSTED, WidgetStyleRules.defaultFor(com.jake.duolauncher.widgets.UnoWidgets.LOCK_CLOCK, stacked = true, launcherDefault = WidgetStyle.FROSTED))
+    }
+
+    @Test fun onlyAnotherWidgetInTheSlotIsAReplacement() {
+        assertTrue(WidgetStyleRules.replaced(CLOCK_WIDGET, DATE_WIDGET))
+        assertTrue("an app's widget for one of Uno's", WidgetStyleRules.replaced(CLOCK_WIDGET, 42))
+        assertFalse("the same widget set again", WidgetStyleRules.replaced(CLOCK_WIDGET, CLOCK_WIDGET))
+        assertFalse("an empty slot", WidgetStyleRules.replaced(null, CLOCK_WIDGET))
+        assertFalse(WidgetStyleRules.replaced(EMPTY_WIDGET, CLOCK_WIDGET))
+        assertFalse("a removal", WidgetStyleRules.replaced(CLOCK_WIDGET, EMPTY_WIDGET))
+        assertFalse("a saved widget reconnected", WidgetStyleRules.replaced(NEEDS_BINDING_WIDGET, 42))
+    }
 }

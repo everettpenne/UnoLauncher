@@ -18,7 +18,7 @@ internal enum class OpenTarget(val label: String) { CLOCK("Clock"), CALENDAR("Ca
  */
 internal object WidgetOpen {
     fun target(id: Int): OpenTarget? = when (id) {
-        com.jake.duolauncher.CLOCK_WIDGET, UnoWidgets.ANALOG_CLOCK -> OpenTarget.CLOCK
+        com.jake.duolauncher.CLOCK_WIDGET, UnoWidgets.ANALOG_CLOCK, UnoWidgets.LOCK_CLOCK -> OpenTarget.CLOCK
         com.jake.duolauncher.DATE_WIDGET, UnoWidgets.MONTH, UnoWidgets.PROGRESS, UnoWidgets.GLANCE, UnoWidgets.YEAR_DOTS -> OpenTarget.CALENDAR
         UnoWidgets.BATTERY, UnoWidgets.LIQUID_BATTERY -> OpenTarget.BATTERY
         UnoWidgets.STORAGE -> OpenTarget.STORAGE

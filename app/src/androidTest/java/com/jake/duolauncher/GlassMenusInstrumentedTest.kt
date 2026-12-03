@@ -45,6 +45,13 @@ class GlassMenusInstrumentedTest {
         val index = (0 until HOME_CELLS).first { widgetCandidate(layout, 0, it, 2, 2) != null }
         compose.runOnIdle { assertTrue(model().placeWidget(widgetCandidate(layout, 0, index, 2, 2)!!.copy(id = UnoWidgets.PHOTOS))) }
         compose.waitForIdle()
+        // An empty Photos widget now opens Android's photo picker on a tap (another app, which this test cannot drive), so the widget is given
+        // one picture first: a small image written to the app's cache, which it reads by its file address as it would a picked photo.
+        val picture = File(compose.activity.cacheDir, "glass-menus-sample.png")
+        picture.outputStream().use { Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF3A6BFF.toInt()) }
+            .compress(Bitmap.CompressFormat.PNG, 100, it) }
+        compose.runOnIdle { WidgetData.set(0, "photos", PhotoGallery.serialize(listOf(android.net.Uri.fromFile(picture).toString()))) }
+        compose.waitForIdle()
         compose.onNodeWithContentDescription("Home page 1").performClick()
         compose.waitForIdle()
         compose.onAllNodesWithTag("uno-photos-0", useUnmergedTree = true)[0].performClick()

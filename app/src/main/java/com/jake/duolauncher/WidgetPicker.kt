@@ -208,7 +208,10 @@ internal fun WidgetProviderPreview(entry: WidgetCatalogEntry, span: WidgetSpan, 
 /** One widget the sheet offers: an app's (its [entry]) or one of Uno's own (its [builtinId]), with what the sheet shows for it. */
 private class PickItem(
     val key: String, val label: String, val sizeLine: String, val description: String, val ratio: Float, val tag: String, val previewTag: String?,
-    val entry: WidgetCatalogEntry?, val builtinId: Int?, val fits: Boolean, val face: @Composable () -> Unit,
+    val entry: WidgetCatalogEntry?, val builtinId: Int?, val fits: Boolean,
+    /** More words a search finds it by: a family's faces and the old names of the widgets in it ("analog", "water"). */
+    val keywords: List<String> = emptyList(),
+    val face: @Composable () -> Unit,
 )
 
 /** One app in the sheet: its name, its icon and its widgets. Uno's own widgets are an app like any other ([UNO_WIDGET_PACKAGE]). */
@@ -261,18 +264,27 @@ internal fun VisualWidgetPicker(
     val words = query.trim().lowercase()
     val unoName = stringResource(com.jake.duolauncher.R.string.uno_launcher)
     fun size(w: Int, h: Int) = if (iosSizes) IosWidgetSizes.snap(WidgetSpan(w, h)) else WidgetSpan(w, h)
-    // Every widget on offer, grouped by app. Uno's: Clock and Date, the library, the widget panel and the large folders.
+    // Every widget on offer, grouped by app. Uno's: each family once (its leader's face, the family's name; its other faces are chosen in
+    // Customize), every widget in no family, and one large folder. The widget panel and the wide and tall large folders (-7, -8) are no
+    // longer offered, but are still drawn and decoded wherever they are placed.
     val apps = remember(entries, selectedProfile.isPersonal, iosSizes, openApp) {
         val uno = if (!selectedProfile.isPersonal) emptyList() else buildList {
-            fun builtin(id: Int, label: String, blurb: String, span: WidgetSpan) = add(PickItem("uno:$id", label, "${span.width} × ${span.height}", blurb,
-                span.width.toFloat() / span.height, "widget-builtin-$id", null, null, id, true) { PlacementBuiltinFace(id, label, span) })
-            builtin(CLOCK_WIDGET, "Clock", "The time and the date.", size(2, 2))
-            builtin(DATE_WIDGET, "Date", "Today's weekday, date and month.", size(2, 2))
-            UnoWidgets.all.forEach { def -> builtin(def.id, def.label, def.blurb, size(def.spanX, def.spanY)) }
-            builtin(INFO_WIDGET, "Widget panel", "A panel for your widgets.", WidgetSpan(2, 2))
-            builtin(FOLDER_WIDGET, "Large folder", "A folder that shows its apps at full size.", WidgetSpan(2, 2))
-            builtin(FOLDER_WIDE_PICK, "Large folder, wide", "A large folder two wide and one high.", WidgetSpan(2, 1))
-            builtin(FOLDER_TALL_PICK, "Large folder, tall", "A large folder one wide and two high.", WidgetSpan(1, 2))
+            fun builtin(id: Int, label: String, blurb: String, span: WidgetSpan, keywords: List<String> = emptyList()) = add(PickItem("uno:$id", label,
+                "${span.width} × ${span.height}", blurb, span.width.toFloat() / span.height, "widget-builtin-$id", null, null, id, true, keywords) {
+                PlacementBuiltinFace(id, label, span) })
+            UnoPickerRules.ids().forEach { id ->
+                val family = WidgetFamilies.of(id)
+                val def = UnoWidgets.byId(id)
+                when {
+                    family != null -> builtin(id, context.getString(family.nameRes), context.getString(family.blurbRes),
+                        // The leader's own size: a new Clock is the card's 2 × 2, whatever size its other faces default to.
+                        size(def?.spanX ?: 2, def?.spanY ?: 2),
+                        WidgetFamilies.searchTerms(id) { UnoWidgets.byId(it)?.label } + family.faces.map { context.getString(it.nameRes) })
+                    id == FOLDER_WIDGET -> builtin(id, context.getString(com.jake.duolauncher.R.string.widget_large_folder),
+                        context.getString(com.jake.duolauncher.R.string.widget_large_folder_blurb), WidgetSpan(2, 2))
+                    def != null -> builtin(id, def.label, def.blurb, size(def.spanX, def.spanY))
+                }
+            }
         }
         val unoApp = uno.takeIf { it.isNotEmpty() }?.let { items ->
             PickApp(UNO_WIDGET_PACKAGE, unoName, { remember { runCatching { context.packageManager.getApplicationIcon(context.packageName)
@@ -304,7 +316,8 @@ internal fun VisualWidgetPicker(
     }
     val matches = remember(apps, words) {
         if (words.isEmpty()) emptyList() else apps.flatMap { app -> app.items.filter { item ->
-            listOf(app.name, item.label, item.description, item.entry?.provider?.provider?.packageName.orEmpty()).any { it.lowercase().contains(words) } } }
+            (listOf(app.name, item.label, item.description, item.entry?.provider?.provider?.packageName.orEmpty()) + item.keywords)
+                .any { it.lowercase().contains(words) } } }
     }
     val add: (PickItem) -> Unit = { item ->
         focusManager.clearFocus(); keyboard?.hide()
@@ -515,6 +528,14 @@ private fun PlusBadge() {
     Box(Modifier.size(26.dp).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) {
         Icon(Icons.Rounded.Add, null, tint = onAccent, modifier = Modifier.size(17.dp))
     }
+}
+
+/** Which of Uno's own widgets the picker lists, in order. Pure, so it is unit-tested. */
+internal object UnoPickerRules {
+    /** Clock and Calendar first (their leaders, -2 and -3), then the library in its order without the faces that are not their family's
+     *  leader (WidgetFamilies.hiddenFromPicker), then one large folder. */
+    fun ids(): List<Int> = listOf(CLOCK_WIDGET, DATE_WIDGET) +
+        UnoWidgets.all.map { it.id }.filterNot(WidgetFamilies::hiddenFromPicker) + FOLDER_WIDGET
 }
 
 /** The picker's key for Uno's own widgets, where an app widget's is its package: opening the picker on it expands Uno's row. */

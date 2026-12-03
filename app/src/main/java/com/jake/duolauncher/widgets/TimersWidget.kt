@@ -36,8 +36,9 @@ internal fun TimersFace(slot: Int, onOptions: () -> Unit) {
         val ink = LocalGlassInk.current
         CardTitle(Icons.Rounded.Timer, "Timer", widgetAccent(WidgetColors.Warm))
         if (IslandTools.timerActive) {
-            Text(IslandClock.countdown(IslandClock.remainingMs(now, IslandTools.timerEndAt)), color = widgetAccent(WidgetColors.Warm), style = WidgetType.number(36.sp),
-                maxLines = 1, modifier = Modifier.align(Alignment.CenterHorizontally).testTag("timer-remaining"))
+            // In even cells, so a persona's typeface without tabular figures does not jitter as it counts down.
+            TabularFigures(IslandClock.countdown(IslandClock.remainingMs(now, IslandTools.timerEndAt)), WidgetType.number(36.sp).copy(color = widgetAccent(WidgetColors.Warm)),
+                modifier = Modifier.align(Alignment.CenterHorizontally).testTag("timer-remaining"))
             Box(Modifier.align(Alignment.CenterHorizontally).clip(Corner.pill).background(ink.soft(.2f))
                 .clickable { IslandTools.cancelTimer(context) }.padding(horizontal = 18.dp, vertical = 6.dp).testTag("timer-stop")) {
                 Text(stringResource(com.jake.duolauncher.R.string.stop), color = ink.primary, style = UnoType.footnote)

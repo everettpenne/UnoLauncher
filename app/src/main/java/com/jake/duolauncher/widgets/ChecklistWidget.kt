@@ -1,5 +1,7 @@
 package com.jake.duolauncher.widgets
 
+import com.jake.duolauncher.R
+
 import com.jake.duolauncher.appearance.*
 
 import com.jake.duolauncher.*
@@ -31,49 +33,66 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun ChecklistFace(slot: Int, onOptions: () -> Unit) {
     val items = Checklist.parse(WidgetData.get(slot, "items"))
+    val listName = WidgetData.get(slot, "listName")
     var adding by remember { mutableStateOf(false) }
-    val accent = widgetAccent(WidgetColors.Blue)
+    val accent = widgetAccent(WidgetColors.Red)
+    val title = listName.ifBlank { stringResource(R.string.w_checklist_title) }
     GlassCard(onClick = { adding = true }, modifier = Modifier.testTag("uno-checklist-$slot")) {
         val ink = LocalGlassInk.current
         val (done, total) = Checklist.doneCount(items)
-        CardTitle(Icons.Rounded.CheckCircle, "Checklist", widgetAccent(WidgetColors.Blue))
+        // The name, and how far through the list it is on the same line, so the rows get the height.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { CardTitle(Icons.Rounded.CheckCircle, title, accent) }
+            if (items.isNotEmpty()) Text(stringResource(R.string.w_checklist_progress, done, total), color = ink.soft(), style = WidgetType.caption, maxLines = 1)
+        }
         if (items.isEmpty()) {
-            Text(stringResource(com.jake.duolauncher.R.string.tap_to_add_a_task), color = ink.soft(), style = UnoType.footnote)
+            Text(stringResource(com.jake.duolauncher.R.string.tap_to_add_a_task), color = ink.soft(), style = UnoType.footnote,
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp))
         } else {
-            Text("$done of $total done", color = ink.soft(), style = WidgetType.caption, maxLines = 1)
-            Column(Modifier.weight(1f).fillMaxWidth().padding(top = 3.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                items.take(Checklist.SHOWN).forEachIndexed { index, item ->
-                    Row(Modifier.fillMaxWidth().clip(Corner.medium)
-                        .clickable { WidgetData.set(slot, "items", Checklist.serialize(Checklist.toggle(items, index))) }
-                        .padding(vertical = 3.dp, horizontal = 2.dp).testTag("checklist-item-$index"),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Icon(if (item.done) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                            if (item.done) "Done" else "Not done",
-                            tint = if (item.done) accent else ink.soft(), modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(7.dp))
-                        Text(item.text, color = if (item.done) ink.soft() else ink.primary, style = UnoType.footnote, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textDecoration = if (item.done) TextDecoration.LineThrough else null,
-                            modifier = Modifier.weight(1f))
+            val doneWord = stringResource(R.string.w_checklist_done)
+            val openWord = stringResource(R.string.w_checklist_not_done)
+            // As many rows as the height holds, each a full touch target, with room kept for "+N more" so it is never cut off.
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(top = 2.dp)) {
+                val shown = Checklist.rowsThatFit(maxHeight.value, items.size)
+                Column(Modifier.fillMaxSize()) {
+                    items.take(shown).forEachIndexed { index, item ->
+                        Row(Modifier.fillMaxWidth().height(Checklist.ROW_DP.dp).clip(Corner.medium)
+                            .clickable { WidgetData.set(slot, "items", Checklist.serialize(Checklist.toggle(items, index))) }
+                            .padding(horizontal = 2.dp).testTag("checklist-item-$index"),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Icon(if (item.done) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                if (item.done) doneWord else openWord,
+                                tint = if (item.done) accent else ink.soft(), modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(7.dp))
+                            Text(item.text, color = if (item.done) ink.soft() else ink.primary, style = UnoType.footnote, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textDecoration = if (item.done) TextDecoration.LineThrough else null,
+                                modifier = Modifier.weight(1f))
+                        }
                     }
-                }
-                if (items.size > Checklist.SHOWN) {
-                    Text("+${items.size - Checklist.SHOWN} more", color = ink.soft(), fontSize = 11.sp, maxLines = 1)
+                    if (items.size > shown) {
+                        Text(androidx.compose.ui.res.pluralStringResource(R.plurals.w_checklist_more, items.size - shown, items.size - shown), color = ink.soft(), fontSize = 11.sp, maxLines = 1,
+                            modifier = Modifier.height(Checklist.MORE_DP.dp).testTag("checklist-more"))
+                    }
                 }
             }
         }
     }
     if (adding) {
         var text by remember { mutableStateOf("") }
-        GlassDialog(onDismissRequest = { adding = false }, title = "Checklist", actions = {
-            GlassButton("Done", { adding = false }, prominent = true, tag = "checklist-done")
+        var name by remember { mutableStateOf(listName) }
+        val close = { WidgetData.set(slot, "listName", name.trim()); adding = false }
+        GlassDialog(onDismissRequest = close, title = title, actions = {
+            GlassButton(stringResource(R.string.w_done), close, prominent = true, tag = "checklist-done")
         }) {
-            GlassTextField(text, { text = it }, placeholder = "New task", singleLine = true, tag = "checklist-new-task")
-            GlassButton("Add", {
+            GlassTextField(name, { name = WidgetText.name(it) }, placeholder = stringResource(R.string.w_checklist_name_hint), singleLine = true,
+                tag = "checklist-name")
+            GlassTextField(text, { text = it }, placeholder = stringResource(R.string.w_checklist_new_task), singleLine = true, tag = "checklist-new-task")
+            GlassButton(stringResource(R.string.w_add), {
                 val next = Checklist.add(items, text)
                 if (next != items) { WidgetData.set(slot, "items", Checklist.serialize(next)); text = "" }
             }, enabled = text.isNotBlank(), tag = "checklist-add")
-            if (items.any { it.done }) GlassRow("Clear completed", onClick = {
+            if (items.any { it.done }) GlassRow(stringResource(R.string.w_checklist_clear_done), onClick = {
                 WidgetData.set(slot, "items", Checklist.serialize(Checklist.clearDone(items)))
             }, modifier = Modifier.testTag("checklist-clear-done"))
         }
@@ -83,7 +102,21 @@ internal fun ChecklistFace(slot: Int, onOptions: () -> Unit) {
 /** The Checklist widget's rules, kept apart from the drawing so each is unit-tested. */
 internal object Checklist {
     const val MAX_ITEMS = 12
-    const val SHOWN = 6
+    /** The most rows a widget shows, however tall it is. */
+    const val SHOWN = 8
+    /** A row's height: 28 dp, the smallest comfortable target, so a 2 by 2 widget still shows three tasks. At 44 dp it showed two, where
+     *  it used to show six (too small to tap, and cut off at the bottom). */
+    const val ROW_DP = 28f
+    /** The "+N more" line. */
+    const val MORE_DP = 16f
+
+    /** How many of [count] tasks fit in [heightDp]: every one when they all fit (at most [SHOWN]), otherwise as many as leave room for the
+     *  "+N more" line under them. At least one, so a very short widget still shows the first task. */
+    fun rowsThatFit(heightDp: Float, count: Int): Int {
+        val all = minOf(count, SHOWN)
+        if (all * ROW_DP <= heightDp && count <= SHOWN) return all
+        return ((heightDp - MORE_DP) / ROW_DP).toInt().coerceIn(1, all.coerceAtLeast(1))
+    }
     const val MAX_TEXT = 40
 
     /** One task: its words and whether it is done. */

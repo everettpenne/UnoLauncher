@@ -4,9 +4,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import com.jake.duolauncher.appearance.LocalWallpaperAccent
 
-/** The one splash of colour a widget uses: the wallpaper's accent when "Color from wallpaper" is on, otherwise the widget's own [fallback]. */
+/** The one splash of colour a widget uses: the colour its persona chose (WidgetPersona.kt), else the wallpaper's accent when "Color from
+ *  wallpaper" is on, otherwise the widget's own [fallback]. */
 @Composable
-internal fun widgetAccent(fallback: Color): Color = LocalWallpaperAccent.current?.accent ?: fallback
+internal fun widgetAccent(fallback: Color): Color =
+    personaAccent(LocalWidgetPersona.current.accent) ?: LocalWallpaperAccent.current?.accent ?: fallback
 
 /** The accents the library widgets use when there is no wallpaper accent, so each widget has its own colour and the set reads as a family. */
 internal object WidgetColors {

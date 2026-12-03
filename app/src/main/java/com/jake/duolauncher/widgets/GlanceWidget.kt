@@ -1,5 +1,7 @@
 package com.jake.duolauncher.widgets
 
+import com.jake.duolauncher.R
+
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
@@ -38,11 +40,15 @@ import java.time.temporal.ChronoUnit
 @Composable
 internal fun GlanceFace(slot: Int, onOptions: () -> Unit) {
     val context = LocalContext.current
-    val now = rememberNow(60_000).atZone(ZoneId.systemDefault())
+    val onScreen = rememberOnScreen()
+    val now = rememberAlignedNow(TickUnit.Minute, onScreen.visible).atZone(ZoneId.systemDefault())
     val is24 = android.text.format.DateFormat.is24HourFormat(context)
     // Re-read the next alarm on the same minute tick; Android announces a change, and a minute is plenty of freshness.
     val previewing = LocalWidgetPreview.current
-    val alarm = remember(now, previewing) { if (previewing) null else readNextAlarm(context) }
+    // Asked off the main thread: the alarm service is a binder call, and this ran while drawing.
+    val alarm by produceState<AlarmManager.AlarmClockInfo?>(null, now, previewing) {
+        value = if (previewing) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { readNextAlarm(context) }
+    }
     val sampleAlarm = if (previewing) now.plusDays(1).withHour(7).withMinute(30) else null
     val schedule = remember(now.toLocalDate(), previewing) {
         val prefs = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
@@ -51,7 +57,7 @@ internal fun GlanceFace(slot: Int, onOptions: () -> Unit) {
         if (lat == null || lon == null) null
         else runCatching { solarSchedule(now.toLocalDate(), lat, lon, ZoneId.systemDefault()) }.getOrNull()
     }
-    GlassCard(onClick = onOptions, modifier = Modifier.testTag("uno-glance-$slot")) {
+    GlassCard(onClick = onOptions, modifier = Modifier.testTag("uno-glance-$slot").onScreen(onScreen)) {
         val ink = LocalGlassInk.current
         WidgetTime(now.format(DateTimeFormatter.ofPattern(Glance.timePattern(is24))), ink.primary, Modifier.testTag("glance-time"))
         Text(now.format(DateTimeFormatter.ofPattern("EEE, MMM d")), color = ink.soft(), style = UnoType.caption1, maxLines = 1)

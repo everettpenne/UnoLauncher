@@ -1,6 +1,10 @@
 package com.jake.duolauncher.folders
 
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.positionInRoot
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.res.stringResource
 import com.jake.duolauncher.island.*
@@ -116,8 +120,9 @@ internal fun FolderPanel(
     }
     DisposableEffect(drag, folder.id) {
         drag.activeSourceScope = folder.id
-        onDispose { if (drag.activeSourceScope == folder.id) drag.activeSourceScope = null }
+        onDispose { if (drag.activeSourceScope == folder.id) drag.activeSourceScope = null; drag.folderPanelBounds = null; drag.folderOrder = null }
     }
+    var panelOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     val glass = glassBackdrop != null
     val pageGlass = remember(glassBackdrop, glassTint, settings) { glassBackdrop?.let { PageGlass(it, glassTint, settings) } }
     val reveal = ((open.value - closedScale) / (1f - closedScale)).coerceIn(0f, 1f)
@@ -133,6 +138,7 @@ internal fun FolderPanel(
             onClickLabel = "Close folder",
             onClick = commitAndClose,
         )
+        .onGloballyPositioned { panelOrigin = it.positionInRoot() }
         .imePadding().testTag("folder-panel"),
         contentAlignment = Alignment.Center) {
         val rows = FolderPages.rows(folder.appIds.size)
@@ -168,19 +174,67 @@ internal fun FolderPanel(
             FolderTitle(fieldValue, { fieldValue = it }, folder, editTitle, commitAndClose)
             Spacer(Modifier.height(14.dp))
             CompositionLocalProvider(LocalKitInk provides panelInk) {
+                // Where the card is, for the drag: inside it an app is re-ordered, off it the app leaves the folder.
+                val card = Modifier.fillMaxWidth().aspectRatio(1f).onGloballyPositioned { drag.folderPanelBounds = it.boundsInRoot() }
                 if (glassBackdrop != null) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(1f).liquidGlass(glassBackdrop, FolderShape, panelTint, kind = GlassKind.REGULAR, settings = settings)) { content() }
+                    Box(card.liquidGlass(glassBackdrop, FolderShape, panelTint, kind = GlassKind.REGULAR, settings = settings)) { content() }
                 } else {
                     // No glass: the plain card, as every panel is without it.
-                    Box(Modifier.fillMaxWidth().aspectRatio(1f).cardSurface(FolderShape, panelTint)) { content() }
+                    Box(card.cardSurface(FolderShape, panelTint)) { content() }
                 }
             }
+        }
+        FolderDragGhost(folder, apps, drag, panelOrigin)
+    }
+}
+
+/** The app in the finger's hand while it is dragged inside the open folder: Home's own picture of it is drawn under this panel. */
+@Composable
+private fun BoxScope.FolderDragGhost(folder: FolderEntry, apps: Map<String, AppEntry>, drag: HomeDragState, origin: androidx.compose.ui.geometry.Offset) {
+    val source = drag.source?.takeIf { drag.moved && it.folderId == folder.id } ?: return
+    val app = apps[source.appId] ?: return
+    val lift by animateFloatAsState(1f, spring(.62f, 420f), label = "folder ghost")
+    Image(app.image, null, Modifier.align(Alignment.TopStart)
+        .offset { androidx.compose.ui.unit.IntOffset((drag.pointer.x - origin.x - 33.dp.toPx()).toInt(), (drag.pointer.y - origin.y - 43.dp.toPx()).toInt()) }
+        .size(66.dp).graphicsLayer { val s = .9f + .14f * lift; scaleX = s; scaleY = s; shadowElevation = 14.dp.toPx(); shape = Corner.icon; clip = false }
+        .clip(Corner.icon).testTag("folder-drag-ghost"))
+}
+
+/** A child keeps its identity as the order changes and glides to its new place, as Home's icons do. */
+@Composable
+private fun Modifier.glideToPlace(): Modifier {
+    val scope = rememberCoroutineScope()
+    var target by remember { mutableStateOf(androidx.compose.ui.unit.IntOffset.Zero) }
+    var placed by remember { mutableStateOf(false) }
+    val glide = remember { Animatable(androidx.compose.ui.unit.IntOffset.Zero, androidx.compose.ui.unit.IntOffset.VectorConverter) }
+    return this.onPlaced { coordinates ->
+        val at = coordinates.positionInParent().let { androidx.compose.ui.unit.IntOffset(it.x.toInt(), it.y.toInt()) }
+        if (!placed) { placed = true; target = at; scope.launch { glide.snapTo(at) } }
+        else if (at != target) { target = at; scope.launch { glide.animateTo(at, HomeMotion.offset) } }
+    }.offset { if (placed) glide.value - target else androidx.compose.ui.unit.IntOffset.Zero }
+}
+
+/** The folder's apps of one page, three across, each [content] kept by its id so a change of order moves it instead of making it anew. */
+@Composable
+private fun FolderGrid(ids: List<String>, content: @Composable (String) -> Unit) {
+    androidx.compose.ui.layout.Layout(content = { ids.forEach { id -> key(id) { Box(Modifier.glideToPlace()) { content(id) } } } },
+        modifier = Modifier.fillMaxWidth()) { measurables, constraints ->
+        val gap = 4.dp.roundToPx(); val rowGap = 8.dp.roundToPx()
+        val cell = ((constraints.maxWidth - gap * (FolderPages.COLUMNS - 1)) / FolderPages.COLUMNS).coerceAtLeast(0)
+        val placeables = measurables.map { it.measure(androidx.compose.ui.unit.Constraints.fixedWidth(cell)) }
+        val rows = placeables.chunked(FolderPages.COLUMNS)
+        val heights = rows.map { row -> row.maxOf { it.height } }
+        layout(constraints.maxWidth, heights.sum() + rowGap * (rows.size - 1).coerceAtLeast(0)) {
+            var y = 0
+            rows.forEachIndexed { r, row -> row.forEachIndexed { c, placeable -> placeable.place(c * (cell + gap), y) }; y += heights[r] + rowGap }
         }
     }
 }
 
 private val FolderShape = Corner.xlarge
 private const val CLOSED_SCALE = .34f
+/** How long the folder's apps are left to glide after the order changes before the finger can change it again. */
+private const val FOLDER_REORDER_SETTLE_MS = 260L
 /** How much the open folder shrinks under a back gesture pulled all the way, before it is let go. */
 private const val BACK_GIVE = .1f
 
@@ -231,20 +285,36 @@ private fun FolderPanelBody(
     Column(Modifier.fillMaxSize().padding(Space.L.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         val pages = FolderPages.pageCount(folder.appIds.size)
         val pager = rememberPagerState { pages }
-        HorizontalPager(pager, Modifier.fillMaxWidth().testTag("folder-pages"), beyondViewportPageCount = 1) { index ->
-            val ids = FolderPages.page(folder.appIds, index)
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ids.chunked(FolderPages.COLUMNS).forEach { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        row.forEach { appId ->
-                            Box(Modifier.weight(1f)) {
-                                apps[appId]?.let { app -> FolderChild(app, folder.id, drag, page, homeDestinations, dockVacancies,
-                                    onLaunch = onLaunch, onMoveOut = onMoveOut, glass = pageGlass) }
-                            }
+        // While one of the folder's apps is dragged inside the card, the others make room where it is held: the order shown is a preview,
+        // kept by a drop on the card (LauncherScreen's finishDrag reads drag.folderOrder) and forgotten otherwise.
+        var preview by remember(folder.appIds) { mutableStateOf<List<String>?>(null) }
+        LaunchedEffect(folder.id) {
+            snapshotFlow { drag.active && drag.moved && drag.source?.folderId == folder.id }.collectLatest { dragging ->
+                if (!dragging) { preview = null; return@collectLatest }
+                var changedAt = 0L
+                while (true) {
+                    val held = drag.source?.appId
+                    val now = android.os.SystemClock.uptimeMillis()
+                    // The app under the finger gives up its place. Not while the apps are still gliding from the last change: one of them
+                    // passing under a still finger would be taken for the next place, and the row would keep shuffling.
+                    val over = if (held == null || now - changedAt < FOLDER_REORDER_SETTLE_MS) null
+                        else drag.regions.values.firstOrNull { it.folderId == folder.id && it.appId != null && it.appId != held && it.bounds.contains(drag.pointer) }?.appId
+                    val current = preview ?: folder.appIds
+                    if (over != null && held != null && held in current) {
+                        val to = current.indexOf(over)
+                        if (to >= 0) {
+                            preview = FolderPages.moved(current, held, to); drag.folderOrder = preview; changedAt = now
                         }
-                        repeat(FolderPages.COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
                     }
+                    kotlinx.coroutines.delay(50L)
                 }
+            }
+        }
+        val order = preview ?: folder.appIds
+        HorizontalPager(pager, Modifier.fillMaxWidth().testTag("folder-pages"), beyondViewportPageCount = 1, userScrollEnabled = !drag.active) { index ->
+            FolderGrid(FolderPages.page(order, index)) { appId ->
+                apps[appId]?.let { app -> FolderChild(app, folder.id, drag, page, homeDestinations, dockVacancies,
+                    onLaunch = onLaunch, onMoveOut = onMoveOut, glass = pageGlass) }
             }
         }
         if (pages > 1) Row(Modifier.padding(top = 8.dp).testTag("folder-dots"), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -265,11 +335,14 @@ private fun FolderChild(
     var menu by remember { mutableStateOf(false) }
     // Holding an app here (without dragging it out) opens its move menu, in place of the ⋮ that used to sit on every icon.
     LaunchedEffect(drag.folderMenuRequest) { if (drag.folderMenuRequest == app.id) { menu = true; drag.folderMenuRequest = null } }
+    // Picked up and moving: its menu goes, and its place is left clear (it is in the finger's hand).
+    val carried = drag.moved && drag.source?.appId == app.id && drag.source?.folderId == folderId
+    LaunchedEffect(carried) { if (carried) menu = false }
     // iOS shows a folder's apps as bare icons with labels on the panel, no cards. The move menu is a small dot at the icon's corner
     // rather than a card-wide kebab, so the icon stays the main target.
     // The app opens out of its icon, as it does from Home (the icon's place is passed to the launch).
     val iconBounds = remember { android.graphics.Rect() }
-    Box(Modifier.fillMaxWidth().testTag("folder-child-${app.id}")) {
+    Box(Modifier.fillMaxWidth().alpha(if (carried) 0f else 1f).testTag("folder-child-${app.id}")) {
         Column(Modifier.fillMaxWidth().dropRegion(drag, DropTarget.Library(app.id), app.id, page,
             folderId = folderId, scope = folderId).clickable(enabled = app.available) { onLaunch(app, iconBounds) }
             .padding(horizontal = 2.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {

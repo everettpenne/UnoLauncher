@@ -156,6 +156,11 @@ internal object LargeFolders {
     fun toggle(slot: Int, appId: String) { LargeFolderRules.toggle(of(slot), appId)?.let { commit(folders + (slot to it)) } }
     /** Takes the app out, if it is there (an app moved out of the folder's open panel). Unlike [toggle], never puts it in. */
     fun remove(slot: Int, appId: String) { of(slot).let { if (appId in it.appIds) commit(folders + (slot to it.copy(appIds = it.appIds - appId))) } }
+    /** The folder's apps in [order] (the installed ones, as its panel shows them); any it holds that are not in [order] keep their places after. */
+    fun reorder(slot: Int, order: List<String>) {
+        val folder = of(slot); val known = order.filter { it in folder.appIds }
+        if (known.isNotEmpty()) commit(folders + (slot to folder.copy(appIds = known + folder.appIds.filter { it !in known })))
+    }
     fun rename(slot: Int, title: String) { commit(folders + (slot to LargeFolderRules.rename(of(slot), title))) }
     /** [placed] is each large folder widget's slot and a signature of its frame (page, cell and size). */
     fun prune(placed: Map<Int, String>) {

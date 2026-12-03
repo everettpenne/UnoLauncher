@@ -765,6 +765,8 @@ internal fun LauncherScreen(
         // An app dragged from a large folder's open panel: its regions carry the panel's id (largeFolderPanelId) as their folder, which no
         // folder of Home's layout has, so it is handled here rather than by the small-folder branches below.
         val fromLargeFolder = source.folderId?.let(::largeFolderPanelSlot)
+        val droppedInFolder = source.folderId != null && (openFolderId != null || openLargeFolderSlot != null) &&
+            drag.folderPanelBounds?.contains(drag.pointer) == true
         var madeFolderId: String? = null
         val folderOntoApp = if (moved && !cancelled && destination is DropTarget.Home)
             folderDropTarget(drag.destination(drag.pointer, eligibleDragPages), drag.pointer, source, ::isFolderId, drag.folderHeld)?.takeIf { it == drag.folderIntentApp } else null
@@ -773,6 +775,14 @@ internal fun LauncherScreen(
             largeFolderSlot != null && source.appId != null && LargeFolders.add(largeFolderSlot, source.appId) -> {
                 if (source.target is DropTarget.Home || source.target is DropTarget.Dock) model.removePlacement(source.target)
                 true
+            }
+            // Let go inside the open folder's card: the folder keeps the order its apps were shown in as it was dragged. Nothing leaves it.
+            droppedInFolder -> {
+                val order = drag.folderOrder; val appId = source.appId
+                if (moved && !cancelled && order != null && appId != null && appId in order) {
+                    if (fromLargeFolder != null) LargeFolders.reorder(fromLargeFolder, order) else source.folderId?.let { model.moveFolderApp(it, appId, order.indexOf(appId)) }
+                }
+                false
             }
             fromLargeFolder != null && source.appId != null -> moveOutOfLargeFolder(fromLargeFolder, source.appId, destination)
             folderOntoApp != null && destination is DropTarget.Home && source.folderId == null -> {
@@ -838,6 +848,12 @@ internal fun LauncherScreen(
             holdMenu = null
             return@LaunchedEffect
         }
+        // An app held in an open folder: its menu opens while the finger is still down, as an app's does on Home, and goes when it moves.
+        if (drag.active && held?.folderId != null && held.appId != null && (openFolderId != null || openLargeFolderSlot != null)) {
+            delay(120L)
+            if (drag.active && !drag.moved) drag.folderMenuRequest = held.appId
+            return@LaunchedEffect
+        }
         // A held widget or folder on Home gets its own small menu.
         val heldWidget = (held?.target as? DropTarget.Widget)?.takeIf { held.movable }
         val heldFolder = held?.appId?.takeIf { isFolderId(it) && held.folderId == null && held.target is DropTarget.Home }
@@ -853,6 +869,14 @@ internal fun LauncherScreen(
         if (drag.active && !drag.moved && selectedId == null) { menuFromHold = true; selectedId = appId; menuAnchor = held.bounds }
     }
 
+    // An app carried off the open folder's card leaves the folder: the panel closes and Home is in Edit Home under the finger, where the
+    // app is dropped like any other. Inside the card it only re-orders the folder (see FolderPanel).
+    LaunchedEffect(Unit) {
+        snapshotFlow {
+            val bounds = drag.folderPanelBounds
+            drag.active && drag.moved && drag.source?.folderId != null && bounds != null && !bounds.contains(drag.pointer)
+        }.collect { left -> if (left) { openFolderId = null; openLargeFolderSlot = null; largeFolderAnchor = null; homeEditing = true } }
+    }
     LaunchedEffect(drag.moved, drag.active) {
         // An app taken from the App Library goes to the Home page last shown as soon as it moves.
         if (drag.active && drag.moved && drag.source?.target is DropTarget.Library && pager.currentPage >= homePages) {
@@ -867,7 +891,8 @@ internal fun LauncherScreen(
         page = pager.currentPage, eligiblePages = eligibleDragPages, instant = homeEditing, onStart = {
             focus.clearFocus(); keyboard?.hide(); UnoFeedback.play(Cue.LONG_PRESS, haptic)
             // A drag out of an open folder, small or large, closes it: the app is carried over Home.
-            if (drag.source?.folderId != null) { openFolderId = null; openLargeFolderSlot = null }
+            // An app picked up in an open folder keeps the folder open: inside its card it is re-ordered, and the folder closes only once
+            // the app is carried off the card (below). It used to close the moment the app was picked up.
             // An app held in the App Library stays there, with its menu open, until the finger moves; only then does the pager go to Home to
             // take the drag (below). It used to jump to Home the moment the press was long enough, which left no library to show a menu over.
         },

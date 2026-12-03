@@ -297,7 +297,7 @@ internal fun WidgetActions(
                         }
                         if (sizes.isEmpty()) Text(stringResource(com.jake.duolauncher.R.string.widget_no_ios_size), style = MaterialTheme.typography.bodySmall)
                     } else {
-                        CustomizeHeading(stringResource(com.jake.duolauncher.R.string.resize), "Drag its edges on Home, or set the cells here.")
+                        CustomizeHeading(stringResource(com.jake.duolauncher.R.string.resize), "Drag its corner on Home, or set the cells here.")
                         GlassButton(enabled = feasible, prominent = true, onClick = { onStartResize(width, height) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                             Text(stringResource(com.jake.duolauncher.R.string.resize_on_home))
                         }

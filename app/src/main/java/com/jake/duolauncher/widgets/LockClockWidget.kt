@@ -159,7 +159,9 @@ private fun LockClockText(time: String, date: String, style: LockClock.Style, ti
                 // Two rows of two figures, each row a little shorter than its figures are tall so the rows nest; the date goes beneath only
                 // where there is height for it (a widget two cells tall is all clock).
                 val withDate = maxHeight >= 200.dp
-                val size = with(density) { minOf(maxHeight * (if (withDate) .44f else .56f), maxWidth * .34f).toSp() }
+                // A row is two figures, about one and a quarter of the size across: half the width each way leaves a margin beside them. The
+                // width's share was a third, the rule for "12:59" on one line, which left the stacked clock small on a square widget.
+                val size = with(density) { minOf(maxHeight * (if (withDate) .44f else .6f), maxWidth * .5f).toSp() }
                 val rowHeight = with(density) { size.toDp() * .80f }
                 // The face's figures sit low in their line, so the block is lifted by that much to sit in the middle of the widget.
                 Column(Modifier.offset(y = with(density) { -size.toDp() * .11f }), horizontalAlignment = Alignment.CenterHorizontally) {

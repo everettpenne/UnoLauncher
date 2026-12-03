@@ -40,6 +40,11 @@ internal class HomeDragState {
     var folderMenuRequest by mutableStateOf<String?>(null)
     /** The folder whose panel is open (or opening or closing): its tile on Home gives way to the panel that grows out of it, so the two read as one thing. */
     var openFolder by mutableStateOf<String?>(null)
+    /** Where the open folder's card is (root px), or null with no folder open: an app dragged inside it re-orders the folder, and one
+     *  carried off it leaves the folder for Home. */
+    var folderPanelBounds by mutableStateOf<Rect?>(null)
+    /** The order the open folder's apps are shown in while one of them is dragged inside its card: what a drop there keeps. */
+    var folderOrder: List<String>? = null
     var originPage = 0
     var moved by mutableStateOf(false)
     var activeSourceScope by mutableStateOf<String?>(null)

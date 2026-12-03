@@ -180,4 +180,15 @@ class HomeArrangeTest {
         assertEquals(0f, HomeResizeRules.exactDown(1, 0, -500f, rowTop), .001f)
         assertEquals(2.5f, HomeResizeRules.exactAcross(2, 50f, 100f), .001f)
     }
+
+    @Test fun anAppMovedInAFolderTakesThePlaceItIsHeldOver() {
+        val apps = listOf("a", "b", "c", "d")
+        // Forwards: it takes c's place, and b and c step back one.
+        assertEquals(listOf("b", "c", "a", "d"), com.jake.duolauncher.folders.FolderPages.moved(apps, "a", 2))
+        // Backwards: it takes b's place, and b and c step on one.
+        assertEquals(listOf("a", "d", "b", "c"), com.jake.duolauncher.folders.FolderPages.moved(apps, "d", 1))
+        assertEquals(apps, com.jake.duolauncher.folders.FolderPages.moved(apps, "b", 1))
+        assertEquals(apps, com.jake.duolauncher.folders.FolderPages.moved(apps, "x", 0))
+        assertEquals(listOf("b", "c", "d", "a"), com.jake.duolauncher.folders.FolderPages.moved(apps, "a", 99))
+    }
 }

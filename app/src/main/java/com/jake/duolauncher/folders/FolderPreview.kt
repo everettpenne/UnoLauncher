@@ -33,6 +33,12 @@ internal object FolderPages {
     /** Rows the panel is sized for: those of the fullest page, so a small folder gets a small panel and every page of a big one the same. */
     fun rows(appCount: Int): Int = ((minOf(appCount, PER_PAGE) + COLUMNS - 1) / COLUMNS).coerceAtLeast(1)
 
+    /** [appIds] with [id] taken to the place the app at [to] has: it takes that place and the apps between step one along. Pure. */
+    fun moved(appIds: List<String>, id: String, to: Int): List<String> {
+        if (id !in appIds) return appIds
+        return (appIds - id).toMutableList().apply { add(to.coerceIn(0, size), id) }
+    }
+
     /** The page that holds the app at [index] in the folder. */
     fun pageOf(index: Int): Int = (index / PER_PAGE).coerceAtLeast(0)
 }

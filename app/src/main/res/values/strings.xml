@@ -465,10 +465,10 @@
     <!-- What's new (WhatsNew.kt): rewrite these with each release -->
     <string name="whats_new_title">What\'s new in Uno %1$s</string>
     <string name="whats_new_done">Got it</string>
-    <string name="whats_new_1">Tap anywhere on a large folder that is not a full-size icon and it opens, with all its apps. Pull a folder\'s corner to resize it straight from Home.</string>
-    <string name="whats_new_2">Glass widgets are one clear layer, the same in every widget and every shape, and a stack keeps its glass as it turns.</string>
-    <string name="whats_new_3">Hold one app over another and a folder appears under it; let go and the two are in it. Resizing is steadier.</string>
-    <string name="whats_new_4">Hyper Glass no longer redraws Home many times a second while nothing moves, which saves battery.</string>
+    <string name="whats_new_1">Re-order a folder\'s apps: with the folder open, hold an app and move it to a new place.</string>
+    <string name="whats_new_2">Carry an app off the open folder\'s card and it leaves the folder for Home, which goes into Edit Home under it.</string>
+    <string name="whats_new_3">Holding an app in an open folder shows its menu while your finger is still down.</string>
+    <string name="whats_new_4">The Lock Screen clock\'s Stacked style is larger on a 2 × 2 widget.</string>
     <!-- Island theme sharing as text -->
     <string name="island_theme_copy">Copy this theme as text</string>
     <string name="island_theme_paste">Paste a theme from text</string>

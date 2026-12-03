@@ -157,4 +157,27 @@ class HomeArrangeTest {
         assertEquals("a", out.slotAt(9)); assertEquals("b", out.slotAt(10))
         assertEquals(1, out.slots.count { it == "x" })
     }
+
+    @Test fun aResizeHoldsItsSizeUntilTheFingerIsClearlyPastTheLine() {
+        // On the halfway line, and a little either side of it, the size held stays: no flicking between two sizes.
+        assertEquals(2, HomeResizeRules.steady(2, 2.5f, 1, 4))
+        assertEquals(2, HomeResizeRules.steady(2, 2.6f, 1, 4))
+        assertEquals(3, HomeResizeRules.steady(3, 2.4f, 1, 4))
+        // Clearly past it, the size steps, and coming back takes the same margin the other way.
+        assertEquals(3, HomeResizeRules.steady(2, 2.7f, 1, 4))
+        assertEquals(2, HomeResizeRules.steady(3, 2.3f, 1, 4))
+        // More than one cell at once, and the grid's limits.
+        assertEquals(4, HomeResizeRules.steady(2, 9f, 1, 4))
+        assertEquals(1, HomeResizeRules.steady(2, -3f, 1, 4))
+    }
+
+    @Test fun theHeightAskedForIsReadBetweenRowLinesOfDifferentHeights() {
+        val tops = floatArrayOf(0f, 100f, 250f, 300f, 400f, 500f, 600f, 700f, 800f, 900f, 1000f, 1100f, 1200f, 1300f)
+        val rowTop = { row: Int -> tops[row.coerceIn(0, tops.lastIndex)] }
+        assertEquals(1f, HomeResizeRules.exactDown(1, 0, 0f, rowTop), .001f)
+        assertEquals(1.5f, HomeResizeRules.exactDown(1, 0, 75f, rowTop), .001f)   // halfway down the second row, which is 150 tall
+        assertEquals(2f, HomeResizeRules.exactDown(1, 0, 150f, rowTop), .001f)
+        assertEquals(0f, HomeResizeRules.exactDown(1, 0, -500f, rowTop), .001f)
+        assertEquals(2.5f, HomeResizeRules.exactAcross(2, 50f, 100f), .001f)
+    }
 }

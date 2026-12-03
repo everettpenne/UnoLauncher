@@ -64,7 +64,8 @@ internal fun TorchFace(slot: Int, onOptions: () -> Unit) {
             Box(Modifier.fillMaxHeight(.78f).aspectRatio(1f).clip(CircleShape).background(if (on) accent else ink.soft(.16f))
                 .semantics { contentDescription = if (on) "Torch on" else "Torch off" }, contentAlignment = Alignment.Center) {
                 Icon(if (on) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff, null,
-                    tint = if (on) androidx.compose.ui.graphics.Color.Black else ink.primary, modifier = Modifier.fillMaxSize(.5f))
+                    // On, the icon takes the colour that reads on the accent (black on a pale one, white on a deep one).
+                    tint = if (on) onInk(GlassInk(accent)) else ink.primary, modifier = Modifier.fillMaxSize(.5f))
             }
         }
         Text(when { cameraId == null && !previewing -> "No torch on this phone"; on -> "On · tap to turn off"; else -> "Tap to turn on" },

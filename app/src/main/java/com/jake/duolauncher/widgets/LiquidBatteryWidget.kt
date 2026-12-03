@@ -17,6 +17,8 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
@@ -73,9 +75,11 @@ internal fun LiquidBatteryFace(slot: Int, onOptions: () -> Unit) {
         android.provider.Settings.Global.getFloat(context.contentResolver,
             android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
     }
+    // On another Home page it is off the screen: the ripple stops there (it kept running, sixty times a second, on pages not showing).
+    var onScreen by remember { mutableStateOf(true) }
     val phase: Float
     val rise: Float
-    if (previewing || !animationsOn) { phase = 1.1f; rise = .35f }
+    if (previewing || !animationsOn || !onScreen) { phase = 1.1f; rise = .35f }
     else {
         val transition = rememberInfiniteTransition(label = "liquid-battery")
         val ripple by transition.animateFloat(0f, 2f * PI.toFloat(),
@@ -84,7 +88,8 @@ internal fun LiquidBatteryFace(slot: Int, onOptions: () -> Unit) {
         phase = ripple; rise = bubbling
     }
     // The whole card is the vessel: the liquid fills it from the bottom, edge to edge.
-    GlassCard(onClick = onOptions, modifier = Modifier.testTag("uno-liquid-battery-$slot"), padding = 0.dp) {
+    GlassCard(onClick = onOptions, modifier = Modifier.testTag("uno-liquid-battery-$slot")
+        .onGloballyPositioned { val b = it.boundsInWindow(); val now = b.width > 1f && b.height > 1f; if (now != onScreen) onScreen = now }, padding = 0.dp) {
         val ink = LocalGlassInk.current
         val fill = LiquidBattery.fill(reading.percent)
         val accent = LocalWallpaperAccent.current?.accent

@@ -28,7 +28,8 @@ enum class WidgetStyle { CARD, GLASS, HYPER, FROSTED, NONE }
 
 /** What decides a widget's style, pure so it is unit-tested. */
 internal object WidgetStyleRules {
-    /** The widget's own choice if it made one, else the global default; with glass switched off everywhere a widget is always a card. */
+    /** The widget's own choice if it made one, else the global default, as [available] can draw it: with glass switched off everywhere a
+     *  glass style is a card, but No tile stays No tile. */
     fun resolve(own: WidgetStyle?, default: WidgetStyle, glassAvailable: Boolean, hyperAvailable: Boolean = true): WidgetStyle =
         available(own ?: default, glassAvailable, hyperAvailable)
 
@@ -41,7 +42,7 @@ internal object WidgetStyleRules {
         else -> style
     }
 
-    /** The styles Appearance › Widgets offers as every widget's default; Frosted and No tile are a widget's own choice. */
+    /** The styles Appearance › Widgets offers as every widget's default; No tile is only ever a widget's own choice. */
     val defaults = listOf(WidgetStyle.CARD, WidgetStyle.FROSTED, WidgetStyle.GLASS, WidgetStyle.HYPER)
 
     /** A style's name as the settings show it. */
@@ -88,7 +89,8 @@ internal object WidgetStyles {
     }
 }
 
-/** The style the widget being drawn has, or null outside a widget slot (a picker preview), where a widget draws as it always did. */
+/** The style the widget being drawn has: its slot's, or in a preview (the widgets sheet, the placement bar) the style it is previewed in.
+ *  Null only outside both, where a widget draws as it always did. */
 internal val LocalWidgetStyle = compositionLocalOf<WidgetStyle?> { null }
 /** True inside a [WidgetSlot], which paints the widget's background itself, so the card inside it need not. */
 internal val LocalSlotPaints = compositionLocalOf { false }
@@ -123,10 +125,11 @@ internal object WidgetShapeRules {
     fun key(slot: Int) = "$PREFIX$slot"
     fun parse(value: String?): WidgetShape? = WidgetShape.entries.firstOrNull { it.name == value }
 
-    /** Widgets that paint to their very edge (the liquid battery's liquid) or sit bare on the wallpaper: drawn smaller inside a shape
-     *  they would be a rectangle floating in it, so they keep their rounded square. The Photos widget also paints to its edge, and is
-     *  let in: its picture fills the shape (see GlassCard's `bleed`), which is what a photo in a cookie is on Pixel. */
-    private val edgeToEdge = setOf(com.jake.duolauncher.widgets.UnoWidgets.LIQUID_BATTERY, com.jake.duolauncher.widgets.UnoWidgets.LOCK_CLOCK)
+    /** Widgets that paint to their very edge (the liquid battery's liquid, the media player's artwork wash) or sit bare on the wallpaper:
+     *  drawn smaller inside a shape they would be a rectangle floating in it, so they keep their rounded square. The Photos widget also
+     *  paints to its edge, and is let in: its picture fills the shape (see GlassCard's `bleed`), which is what a photo in a cookie is on Pixel. */
+    private val edgeToEdge = setOf(com.jake.duolauncher.widgets.UnoWidgets.LIQUID_BATTERY, com.jake.duolauncher.widgets.UnoWidgets.LOCK_CLOCK,
+        com.jake.duolauncher.widgets.UnoWidgets.MEDIA_PLAYER)
 
     /** The outline for a shape, or null for the usual rounded square. */
     fun outline(shape: WidgetShape): com.jake.duolauncher.appearance.LobedShape? = when (shape) {
@@ -139,7 +142,8 @@ internal object WidgetShapeRules {
         WidgetShape.PENTAGON -> com.jake.duolauncher.appearance.LobedShapes.pentagon
     }
 
-    /** Uno's own widgets only (an app's widget draws its own background), and not the folder, a widget waiting to be restored, or one that paints to its edge. */
+    /** Uno's own widgets only (an app's widget draws its own background), and not the folder, a widget waiting to be restored, or one in
+     *  [edgeToEdge]. (Photos paints to its edge too, but is let in: its picture fills the shape.) */
     fun eligible(id: Int): Boolean = id <= CLOCK_WIDGET && id != NEEDS_BINDING_WIDGET && id != FOLDER_WIDGET && id !in edgeToEdge
 
     /** The shape a widget is drawn in: its own choice, when the style allows shapes, it is eligible, it is not a stack and it is [square] (as the

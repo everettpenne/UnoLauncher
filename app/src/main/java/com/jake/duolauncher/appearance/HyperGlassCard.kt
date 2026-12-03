@@ -109,10 +109,24 @@ internal object HyperGlassCards {
     fun phaseAt(ms: Long): Float = ((ms % PERIOD_MS + PERIOD_MS) % PERIOD_MS).toFloat() / PERIOD_MS * (2f * Math.PI.toFloat())
     fun splitDp(kick: Float): Float = SPLIT_DP + (SPLIT_KICKED_DP - SPLIT_DP) * kick.coerceIn(0f, 1f)
 
-    internal fun step(ms: Long) { phase = phaseAt(ms) }
+    /** How long the drift goes on after Home's pages last moved. At rest it holds still: it moves a few pixels in twenty seconds, which
+     *  nobody sees on a still screen, and stepping it redrew every hyper card (the dock among them, live glass and all) fifteen times a
+     *  second for as long as Home was showing, which kept the graphics chip half busy on a screen where nothing was happening. */
+    const val STIR_LINGER_MS = 2_500L
+    /** Whether Home's pages are moving now, and when they last did (uptime). */
+    @Volatile private var moving = false
+    @Volatile private var stirredAt = 0L
+    /** The time the drift has run for, so it carries on from where it stopped instead of jumping to where the clock says it would be. */
+    private var driftMs = 0L
+
+    /** Whether the drift should be stepped at [now]: while the pages move and for [STIR_LINGER_MS] after. Pure but for the two fields. */
+    internal fun stirring(now: Long): Boolean = moving || now - stirredAt < STIR_LINGER_MS
+
+    internal fun step(dtMs: Long) { driftMs = (driftMs + dtMs.coerceIn(0L, 250L)) % PERIOD_MS; phase = phaseAt(driftMs) }
 
     /** Home's pages are [moving] or have come to rest: the colours part as a swipe begins and come back once it lands. */
     suspend fun kicked(moving: Boolean) {
+        this.moving = moving; stirredAt = android.os.SystemClock.uptimeMillis()
         if (!on && kick.value == 0f) return
         if (moving) kick.animateTo(1f, tween(KICK_IN_MS, easing = LinearEasing)) else kick.animateTo(0f, tween(KICK_MS, easing = LinearEasing))
     }
@@ -386,7 +400,7 @@ internal object CardEdgeMaps {
 
 /** The edge map for a card's [shape] when it is not a rounded rectangle; null until it is made (the card is drawn unbent meanwhile) and for a rounded one. */
 @Composable
-private fun rememberCardEdgeMap(shape: Shape): CardEdgeMap? {
+internal fun rememberCardEdgeMap(shape: Shape): CardEdgeMap? {
     if (shape is androidx.compose.foundation.shape.CornerBasedShape) return null
     // An outline on its way from one shape to another is a new shape every frame: a map for each was built and kept for good (megabytes per
     // change of shape). It is drawn unbent until it lands, as a finished shape is until its map is ready.
@@ -596,7 +610,13 @@ internal fun HyperGlassCardClock() {
             val animations = android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
             if (!animations) return@repeatOnLifecycle
             snapshotFlow { HyperGlassCards.on && HyperGlassCards.showing > 0 }.collectLatest { run ->
-                while (run) { HyperGlassCards.step(android.os.SystemClock.uptimeMillis()); delay(HyperGlassCards.STEP_MS) }
+                var last = android.os.SystemClock.uptimeMillis()
+                while (run) {
+                    val now = android.os.SystemClock.uptimeMillis()
+                    // At rest the drift is not stepped, so nothing is redrawn: it only looks again, now and then, for the pages moving.
+                    if (HyperGlassCards.stirring(now)) { HyperGlassCards.step(now - last); last = now; delay(HyperGlassCards.STEP_MS) }
+                    else { last = now; delay(200L) }
+                }
             }
         }
     }

@@ -68,6 +68,8 @@ internal fun FolderPanel(
     glassTint: Color = Glass.copy(alpha = .97f),
     settings: GlassSettings = GlassSettings.Default,
     editTitle: Boolean = false,
+    /** Where the folder's tile is (root px) when it is not a small folder's tile on Home: a large folder's face, which has no region of its own. */
+    anchor: androidx.compose.ui.geometry.Rect? = null,
 ) {
     // One saved value is both what the field shows and what is committed on close, so the two cannot drift apart. Saved with the
     // screen so a rotation or recreate mid-edit keeps what was typed, selection included.
@@ -79,7 +81,7 @@ internal fun FolderPanel(
     // Grow out of the folder's icon, as iOS does, and shrink back into it: from a third of the size, the transform anchored at the icon's centre.
     // It starts exactly as big as the folder's tile (the panel's width scaled to the tile's), so what grows is the tile itself, and the scale it
     // shrinks back to on close is the same, so the panel lands on the tile and the tile takes over.
-    val tile = remember(folder.id) { drag.regions.values.firstOrNull { it.appId == folder.id }?.bounds }
+    val tile = remember(folder.id) { anchor ?: drag.regions.values.firstOrNull { it.appId == folder.id }?.bounds }
     var panelWidth by remember { mutableStateOf(0f) }
     val closedScale = if (tile != null && panelWidth > 0f) (tile.width / panelWidth).coerceIn(.12f, .6f) else CLOSED_SCALE
     val open = remember { Animatable(CLOSED_SCALE) }

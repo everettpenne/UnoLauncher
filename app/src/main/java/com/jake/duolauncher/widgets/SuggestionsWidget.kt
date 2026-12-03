@@ -53,13 +53,14 @@ internal object SuggestionGrid {
 internal fun SuggestionsFace(slot: Int, onOptions: () -> Unit) {
     val context = LocalContext.current
     val home = LocalHomeApps.current
-    val ink = LocalGlassInk.current
     remember { HomeHabits.init(context); true }
     // Worked out again when something is learned, when the list of apps changes, and each time Home comes back to the front.
     var resumed by remember { mutableIntStateOf(0) }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { resumed++ }
     GlassCard(onClick = {}, modifier = Modifier.testTag("uno-suggestions-$slot"), padding = 10.dp) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
+            // Read inside the card: the card sets the ink for what it draws, and outside it this was the default white.
+            val ink = LocalGlassInk.current
             val columns = SuggestionGrid.columns(maxWidth.value)
             val hint = home != null && !HomeHabits.learning
             val rows = SuggestionGrid.rows(maxHeight.value - if (hint) 16f else 0f)

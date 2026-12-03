@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Shape
 import com.kyant.backdrop.effects.lobedLens
+import com.kyant.backdrop.effects.mappedLens
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.graphicsLayer
@@ -179,18 +180,25 @@ private fun Modifier.glassControlSurface(glass: PageGlass, press: GlassPressStat
  */
 @Composable
 internal fun Modifier.shapedGlass(glass: PageGlass, shape: Shape, lobed: LobedShape? = null, tint: Color? = null, surface: Color? = null,
-    /** A Home widget's tile: finished as the rounded-square widget's glass is (liquidGlass, CLEAR), which is the reference every other outline
-     *  follows. That one has the Clear finish's edge, the glass shadow, and its wash and sheen laid twice (the slot's glass and the card's). A
-     *  shaped tile had the thin rim, no shadow and one coat, so a cookie beside a square looked like a different material. */
+    /** A Home widget's tile: finished as the rounded-rectangle widget's glass is (liquidGlass, CLEAR), which is the reference every other
+     *  outline follows: the Clear finish's edge, the glass shadow, and the same lens along its own outline, with the split of colour. The
+     *  lens follows any outline (a flower, a clover, a pentagon) through a picture of it ([CardEdgeMaps]); until that picture is made, a
+     *  cookie or a sun bends by its formula and the others are flat. A shaped tile had the thin rim, no shadow, and (but for the cookies
+     *  and the sun) no bend, so a flower beside a rectangle looked like a different material. */
     widget: Boolean = false): Modifier {
     val tone = rememberGlassTone()
+    val edgeMap = if (widget) rememberCardEdgeMap(shape) else null
     return drawBackdrop(
         backdrop = glass.backdrop,
         shape = { shape },
         effects = {
             glassColor(tone)
             blur(2f.dp.toPx())
-            if (lobed != null) {
+            if (edgeMap != null) {
+                val lens = GlassLensSize.of(glass.settings, size.minDimension / density)
+                mappedLens(lens.heightDp.dp.toPx(), lens.amountDp.dp.toPx(), edgeMap.distance, edgeMap.direction, edgeMap.range,
+                    depthEffect = true, chromaticAberration = lens.chromatic)
+            } else if (lobed != null) {
                 // The band is sized as every other glass surface's is (see GlassLensSize): thin on a badge, the knobs' own on a widget.
                 val lens = GlassLensSize.of(glass.settings, size.minDimension / density)
                 lobedLens(lens.heightDp.dp.toPx(), lens.amountDp.dp.toPx(), lobed.lobes, lobed.inner, lobed.phase, lobed.sharp,
@@ -201,10 +209,8 @@ internal fun Modifier.shapedGlass(glass: PageGlass, shape: Shape, lobed: LobedSh
         shadow = { if (widget) GlassDepth.shadow() else null },
         onDrawSurface = {
             if (tint != null) { drawRect(tint, blendMode = BlendMode.Hue); drawRect(tint.copy(alpha = .75f)) }
-            repeat(if (widget) 2 else 1) {
-                if (surface != null) drawRect(surface)
-                if (GlassFinish.clear) drawRect(GlassFinish.Sheen)
-            }
+            if (surface != null) drawRect(surface)
+            if (GlassFinish.clear) drawRect(GlassFinish.Sheen)
         }
     )
 }

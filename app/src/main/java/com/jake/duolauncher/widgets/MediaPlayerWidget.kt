@@ -240,10 +240,13 @@ private fun TrackText(now: MediaView, ink: Color, soft: Color, titleStyle: andro
 
 @Composable
 private fun Controls(context: Context, playing: Boolean, ink: Color, onArt: Boolean, modifier: Modifier, size: Dp = 44.dp) {
+    // The play button's disc is the ink, so its icon takes the colour that reads on the ink: a fixed white was lost on a white disc
+    // (white ink on a dark card or wallpaper, the inflated plate).
+    val discIcon = if (onArt) Color.Black.copy(alpha = .86f) else onInk(GlassInk(ink))
     Row(modifier, horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
         MediaControl(Icons.Rounded.SkipPrevious, "Previous", ink, size = size) { mediaCommand(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
         MediaControl(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play", ink, size = size + 4.dp,
-            filled = true, iconColor = if (onArt) Color.Black.copy(alpha = .86f) else Color.White) { mediaCommand(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
+            filled = true, iconColor = discIcon) { mediaCommand(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
         MediaControl(Icons.Rounded.SkipNext, "Next", ink, size = size) { mediaCommand(context, KeyEvent.KEYCODE_MEDIA_NEXT) }
     }
 }

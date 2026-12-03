@@ -207,6 +207,10 @@ internal fun LauncherScreen(
     LaunchedEffect(selectedId) { if (selectedId == null) { appMoveMenu = false; menuAnchor = null; menuMore = false } }
     // The settings page is deliberately kept when the sheet closes: swiping up again reopens the page you were on.
     var openFolderId by rememberSaveable { mutableStateOf<String?>(null) }
+    // A large folder opened as a panel of all its apps (a tap on its face anywhere but a full-size icon), by its widget slot, and where its
+    // face was so the panel grows out of it. Kept apart from openFolderId: a large folder is a widget, not a folder of Home's layout.
+    var openLargeFolderSlot by rememberSaveable { mutableStateOf<Int?>(null) }
+    var largeFolderAnchor by remember { mutableStateOf<Rect?>(null) }
     // The app a split screen is being set up for; the picker then chooses the one beside it.
     var splitFirstId by rememberSaveable { mutableStateOf<String?>(null) }
     var createFolderFirstId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -227,7 +231,16 @@ internal fun LauncherScreen(
         contactResults = withContext(Dispatchers.IO) { ContactsSearch.search(launcherActivity, libraryQuery) }
     }
     val appsById = remember(state.apps) { state.apps.associateBy { it.id } }
-    SideEffect { HomeAppsBridge.apps = appsById; HomeAppsBridge.launch = onLaunchFrom }
+    SideEffect {
+        HomeAppsBridge.apps = appsById; HomeAppsBridge.launch = onLaunchFrom
+        HomeAppsBridge.openFolder = open@{ slot, bounds ->
+            // Under a sheet the face is only a preview (Customize shows one): a tap there opens nothing.
+            if (sheet.isNotEmpty()) return@open
+            // An empty folder has nothing to show in a panel: it opens its app chooser, as its "Tap to choose apps" says.
+            if (LargeFolders.of(slot).appIds.none { it in appsById }) { widgetSlot = slot; sheet = "largeFolder"; return@open }
+            openFolderId = null; largeFolderAnchor = bounds; openLargeFolderSlot = slot
+        }
+    }
     // A large folder whose Home widget is gone takes its contents with it.
     LaunchedEffect(state.widgetPlacements, WidgetStacks.stacks) {
         val placedSlots = state.widgetPlacements.map { it.slot }.toSet()
@@ -322,7 +335,7 @@ internal fun LauncherScreen(
         drag.clear(); widgetSession = null; sheet = ""; widgetPackage = null
         HomeScrollRegistry.toTop()
         widgetExactTarget = false; widgetPlacementMessage = null; selectedId = null; appMoveMenu = false
-        openFolderId = null; createFolderFirstId = null; homeEditing = false
+        openFolderId = null; openLargeFolderSlot = null; createFolderFirstId = null; homeEditing = false
         focus.clearFocus(); keyboard?.hide()
         pager.animateScrollToPage(page)
     } }
@@ -550,7 +563,10 @@ internal fun LauncherScreen(
     val reflowDensity = LocalDensity.current.density
     LaunchedEffect(target, drag.moved) {
         if (target is DropTarget.Home && drag.moved && settledTarget != null) {
-            delay(REFLOW_DWELL_MS)
+            // Over a cell that holds another app the icons wait longer: the finger is most likely on its way to that app's middle, to make
+            // a folder with it, and an app that steps aside as the finger arrives at its edge cannot be dropped on.
+            val overApp = state.layout.slotAt(target.index)?.let { it != drag.source?.appId && !isFolderId(it) && appsById[it] != null } == true
+            delay(if (overApp && drag.source?.appId?.let { !isFolderId(it) } == true && drag.source?.target !is DropTarget.Widget) REFLOW_OVER_APP_MS else REFLOW_DWELL_MS)
             // A finger still travelling (on its way past this cell to another) leaves the icons it passes where they are: they make room once
             // it slows over a cell, so a drag across a row no longer sends each icon aside and back as it goes by.
             var last = drag.pointer
@@ -713,6 +729,19 @@ internal fun LauncherScreen(
     val resizeActions = HomeResizeActions(liveResize, canResize = { resizeLimits(it) != null }, drag = { s, w, h -> resizeTo(s, w, h) },
         end = { endResize(it) }, held = heldResizeKey)
     val landingGhostPx = with(LocalDensity.current) { 66.dp.toPx() }
+    // An app taken out of a large folder's open panel (dragged out, or moved with its menu): it goes where it was taken, as one out of a small
+    // folder does (model.removeAppFromFolder), and only once it has landed does it leave the large folder, so a move that fails loses nothing.
+    // Remove takes it out of the folder and puts it nowhere (it stays in the App Library).
+    fun moveOutOfLargeFolder(slot: Int, appId: String, destination: DropTarget?): Boolean {
+        val placed = when {
+            destination == DropTarget.Remove -> true
+            destination != null && (destination is DropTarget.Home || destination is DropTarget.Dock || destination is DropTarget.Folder) ->
+                model.applyDrop(appId, destination)
+            else -> false
+        }
+        if (placed) LargeFolders.remove(slot, appId)
+        return placed
+    }
     fun finishDrag(cancelled: Boolean) {
         val source = drag.source ?: return
         val stackOnto = if (drag.moved && !cancelled && source.target is DropTarget.Widget) drag.stackIntentSlot else null
@@ -733,6 +762,9 @@ internal fun LauncherScreen(
             (source.target is DropTarget.Home || source.target is DropTarget.Dock || source.target is DropTarget.Library))
             drag.regions.values.firstOrNull { it.target is DropTarget.Widget && it.widgetId == FOLDER_WIDGET && it.page in eligibleDragPages &&
                 it.bounds.contains(drag.pointer) }?.let { (it.target as DropTarget.Widget).index } else null
+        // An app dragged from a large folder's open panel: its regions carry the panel's id (largeFolderPanelId) as their folder, which no
+        // folder of Home's layout has, so it is handled here rather than by the small-folder branches below.
+        val fromLargeFolder = source.folderId?.let(::largeFolderPanelSlot)
         var madeFolderId: String? = null
         val folderOntoApp = if (moved && !cancelled && destination is DropTarget.Home)
             folderDropTarget(drag.destination(drag.pointer, eligibleDragPages), drag.pointer, source, ::isFolderId, drag.folderHeld)?.takeIf { it == drag.folderIntentApp } else null
@@ -742,6 +774,7 @@ internal fun LauncherScreen(
                 if (source.target is DropTarget.Home || source.target is DropTarget.Dock) model.removePlacement(source.target)
                 true
             }
+            fromLargeFolder != null && source.appId != null -> moveOutOfLargeFolder(fromLargeFolder, source.appId, destination)
             folderOntoApp != null && destination is DropTarget.Home && source.folderId == null -> {
                 val name = suggestedFolderName(context, listOfNotNull(appsById[folderOntoApp], appsById[source.appId]))
                 madeFolderId = model.createFolder(folderOntoApp, source.appId ?: "", destination.index, name)
@@ -759,7 +792,7 @@ internal fun LauncherScreen(
         }
         val returnToLibrary = source.target is DropTarget.Library && source.folderId == null && !changed
         // As on an iPhone, moving something on Home puts Home in Edit Home and leaves it there: the next thing can be moved or resized at once.
-        if (changed && (destination is DropTarget.Home || destination is DropTarget.Dock) && openFolderId == null && madeFolderId == null) homeEditing = true
+        if (changed && (destination is DropTarget.Home || destination is DropTarget.Dock) && openFolderId == null && openLargeFolderSlot == null) homeEditing = true
         // The picture under the finger glides into the place the app or folder now has (or back to where it was, when the drop changed
         // nothing), as on iOS, instead of vanishing there and the icon popping up in its cell.
         val landsOnHome = destination is DropTarget.Home || destination is DropTarget.Dock || (!changed && (source.target is DropTarget.Home || source.target is DropTarget.Dock))
@@ -780,7 +813,8 @@ internal fun LauncherScreen(
             drag.clear()
             withFrameNanos { }
             pager.scrollToPage(if (returnToLibrary) model.state.value.homePages else page.coerceIn(0, model.state.value.homePages - 1))
-            if (moved && !cancelled && madeFolderId != null) { newFolderId = madeFolderId; openFolderId = madeFolderId }
+            // A folder just made stays closed on Home, as the preview under the finger showed it: its panel used to open at once, with the
+            // keyboard up for a name. Its name is the suggested one; Rename is in its menu.
             if (!moved && !cancelled && !holdShown) {
                 if (source.target is DropTarget.Dock && (source.appId == null || selectedId == null)) { dockSlot = source.target.index; sheet = "dock" }
                 else if (source.target is DropTarget.Widget) { widgetSlot = source.target.index; sheet = "widgetActions" }
@@ -832,7 +866,8 @@ internal fun LauncherScreen(
 
         page = pager.currentPage, eligiblePages = eligibleDragPages, instant = homeEditing, onStart = {
             focus.clearFocus(); keyboard?.hide(); UnoFeedback.play(Cue.LONG_PRESS, haptic)
-            if (drag.source?.folderId != null) openFolderId = null
+            // A drag out of an open folder, small or large, closes it: the app is carried over Home.
+            if (drag.source?.folderId != null) { openFolderId = null; openLargeFolderSlot = null }
             // An app held in the App Library stays there, with its menu open, until the finger moves; only then does the pager go to Home to
             // take the drag (below). It used to jump to Home the moment the press was long enough, which left no library to show a menu over.
         },
@@ -999,7 +1034,7 @@ internal fun LauncherScreen(
             var gestureOriginInWindow by remember { mutableStateOf(Offset.Zero) }
             val pagerInputEnabled = pager.currentPage in -firstHome..visibleHomePages && !drag.active &&
                 widgetSession == null && sheet.isEmpty() && !showFirstRun && selectedId == null &&
-                openFolderId == null && createFolderFirstId == null &&
+                openFolderId == null && openLargeFolderSlot == null && createFolderFirstId == null &&
                 launcherActivity.backups.preview == null && !launcherActivity.backups.pickerPending &&
                 !launcherActivity.backgrounds.pickerPending && widgets.setupStatus == null &&
                 widgets.reconfigureWidgetId == null && !controlPanelOpen && !spotlightOpen
@@ -2046,14 +2081,18 @@ internal fun LauncherScreen(
                     }
                 } }, confirmButton = { GlassButton(onClick = { createFolderFirstId = null }) { Text(stringResource(com.jake.duolauncher.R.string.cancel)) } })
         }
+        // Where an app in an open folder (small or large) can be moved to with its menu: the first free cell of each Home page.
+        val folderHomeDestinations = {
+            val blocked = state.widgetPlacements.flatMapTo(mutableSetOf()) { it.coveredIndices() }
+            val destinationPages = (if (expandedWorkspace) listOf(-1) else emptyList()) + (0 until homePages)
+            destinationPages.mapNotNull { destinationPage ->
+                (0 until HOME_CELLS).map { homeCellIndex(destinationPage, it) }
+                    .firstOrNull { it !in blocked && state.layout.slotAt(it) == null }
+            }
+        }
         openFolderId?.let { id ->
             state.folders.firstOrNull { it.id == id }?.let { folder ->
-                val blocked = state.widgetPlacements.flatMapTo(mutableSetOf()) { it.coveredIndices() }
-                val destinationPages = (if (expandedWorkspace) listOf(-1) else emptyList()) + (0 until homePages)
-                val homeDestinations = destinationPages.mapNotNull { destinationPage ->
-                    (0 until HOME_CELLS).map { homeCellIndex(destinationPage, it) }
-                        .firstOrNull { it !in blocked && state.layout.slotAt(it) == null }
-                }
+                val homeDestinations = folderHomeDestinations()
                 FolderPanel(folder, appsById, drag, pager.currentPage, homeDestinations,
                     dockVacancies = state.dock.indices.filter { state.dock[it] == null },
                     onDismiss = { openFolderId = null; newFolderId = null }, onRename = { model.renameFolder(id, it) },
@@ -2065,6 +2104,32 @@ internal fun LauncherScreen(
                     glassTint = glassTint.copy(alpha = .90f),
                     settings = glassSettings, editTitle = newFolderId == id)
             } ?: LaunchedEffect(id) { openFolderId = null }
+        }
+        // A large folder opened as a panel: the same panel a small folder opens into, over a folder made up for it from the large folder's
+        // title and installed apps. Its id (largeFolderPanelId) is no folder of Home's layout, so renaming and moving apps out go to
+        // LargeFolders here instead of to the model's folder functions.
+        openLargeFolderSlot?.let { slot ->
+            val large = LargeFolders.folders[slot]
+            val members = large?.appIds.orEmpty().filter { it in appsById }
+            if (large != null && members.isNotEmpty()) {
+                val folder = FolderEntry(largeFolderPanelId(slot), large.title, members)
+                // Its face's icons step aside for as long as the panel is here, closing included, as a small folder's tile does (drag.openFolder).
+                DisposableEffect(slot) { HomeAppsBridge.openSlot = slot; onDispose { if (HomeAppsBridge.openSlot == slot) HomeAppsBridge.openSlot = null } }
+                FolderPanel(folder, appsById, drag, pager.currentPage, folderHomeDestinations(),
+                    dockVacancies = state.dock.indices.filter { state.dock[it] == null },
+                    onDismiss = { openLargeFolderSlot = null; largeFolderAnchor = null },
+                    onRename = { if (it != LargeFolders.of(slot).title) LargeFolders.rename(slot, it) },
+                    onLaunch = onLaunchFrom,
+                    onMoveOut = { appId, destination -> moveOutOfLargeFolder(slot, appId, destination) },
+                    glassBackdrop = homeBackdrop.combined.takeIf { glassEnabled },
+                    glassTint = glassTint.copy(alpha = .90f),
+                    settings = glassSettings,
+                    // Where its face was tapped; after a recreate (the slot is saved, the place is not) the widget's own region.
+                    anchor = largeFolderAnchor ?: drag.regions[DropTarget.Widget(slot)]?.bounds)
+            } else {
+                // Its widget went away (its contents are pruned with it), or its last app was moved out or uninstalled: nothing left to show.
+                LaunchedEffect(slot) { openLargeFolderSlot = null; largeFolderAnchor = null }
+            }
         }
         launcherActivity.backups.preview?.let { preview ->
             LayoutRestorePreview(preview, onRestore = {

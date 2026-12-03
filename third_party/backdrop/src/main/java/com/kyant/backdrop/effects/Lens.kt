@@ -13,6 +13,7 @@ import androidx.compose.ui.util.fastCoerceAtLeast
 import androidx.compose.ui.util.fastCoerceAtMost
 import com.kyant.backdrop.BackdropEffectScope
 import com.kyant.backdrop.LobedRefractionShaderString
+import com.kyant.backdrop.MappedRefractionShaderString
 import com.kyant.backdrop.RoundedRectRefractionShaderString
 import com.kyant.backdrop.RoundedRectRefractionWithDispersionShaderString
 
@@ -132,6 +133,48 @@ fun BackdropEffectScope.lobedLens(
         setFloatUniform("refractionHeight", refractionHeight * s)
         setFloatUniform("refractionAmount", -refractionAmount * s)
         setFloatUniform("depthEffect", if (depthEffect) 1f else 0f)
+    }
+    effect(RenderEffect.createRuntimeShaderEffect(shader, "content"))
+}
+
+/**
+ * Uno: the lens for any outline, read from two pictures of it: [distanceMap] (how far in from the edge each pixel is, as 0..1 of [range] map
+ * pixels, averaged over red, green and blue) and [directionMap] (which way the nearest edge faces, x in red and y in green, 0..1 for -1..1).
+ * Both are squares of the same side, fitted to the surface's shorter side and centred, as the shape is. The bend, the depth and the split of
+ * colour are [lens]'s own, so a shape with no formula has the rounded rectangle's glass. Does nothing below Android 13, as [lens].
+ */
+fun BackdropEffectScope.mappedLens(
+    @FloatRange(from = 0.0) refractionHeight: Float,
+    @FloatRange(from = 0.0) refractionAmount: Float,
+    distanceMap: android.graphics.Bitmap,
+    directionMap: android.graphics.Bitmap,
+    range: Float,
+    depthEffect: Boolean = false,
+    chromaticAberration: Boolean = false,
+) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    if (refractionHeight <= 0f || refractionAmount <= 0f || distanceMap.width <= 0) return
+
+    if (padding > 0f) {
+        padding = (padding - refractionHeight).fastCoerceAtLeast(0f)
+    }
+
+    fun picture(bitmap: android.graphics.Bitmap) =
+        android.graphics.BitmapShader(bitmap, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP)
+            .apply { filterMode = android.graphics.BitmapShader.FILTER_MODE_LINEAR }
+
+    val shader = obtainRuntimeShader("MappedRefraction", MappedRefractionShaderString).apply {
+        val s = renderScale
+        setFloatUniform("size", size.width * s, size.height * s)
+        setFloatUniform("offset", -padding * s, -padding * s)
+        setFloatUniform("mapSide", distanceMap.width.toFloat())
+        setFloatUniform("range", range)
+        setFloatUniform("refractionHeight", refractionHeight * s)
+        setFloatUniform("refractionAmount", -refractionAmount * s)
+        setFloatUniform("depthEffect", if (depthEffect) 1f else 0f)
+        setFloatUniform("chromaticAberration", if (chromaticAberration) 1f else 0f)
+        setInputShader("distanceMap", picture(distanceMap))
+        setInputShader("directionMap", picture(directionMap))
     }
     effect(RenderEffect.createRuntimeShaderEffect(shader, "content"))
 }

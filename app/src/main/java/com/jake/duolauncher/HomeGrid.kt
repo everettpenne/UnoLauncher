@@ -422,10 +422,13 @@ internal fun SharedHomeGrid(
                     onDoubleClick = if (savedId == null && globalIndex !in coveredCells) onDoubleTapEmpty else null,
                     onLongClickLabel = if (savedId == null) "Home options" else null,
                     onLongClick = { if (savedId == null && !drag.active) onEmptyWidget(globalIndex) })
-                // No frame around the cell being dragged over: only, while a drop would make a folder, a soft square behind the app below.
-                .graphicsLayer { val scale = 1f + .10f * folderGrow; scaleX = scale; scaleY = scale }
-                .background(Color.White.copy(alpha = .20f * folderGrow), Corner.medium),
+                ,
                 contentAlignment = Alignment.TopCenter) {
+                // An app held over the middle of this one: a folder's tile appears here, the folder a drop would make, and this app steps
+                // into its first place (see the icon below). It was a soft square behind the app, which did not say "folder".
+                if (folderGrow > 0f) Box(Modifier.offset(y = (2f + iconInset).dp).size(iconSize.dp)
+                    .graphicsLayer { val scale = .9f + (FOLDER_PREVIEW_SCALE - .9f) * folderGrow; scaleX = scale; scaleY = scale; alpha = folderGrow }
+                    .folderSurface(Corner.icon, live = false).testTag("folder-preview-$globalIndex"))
                 if (showFree) Box(Modifier.offset(y = (2f + iconInset).dp).size(iconSize.dp)
                     .then(if (highlighted) Modifier.background(Color.White.copy(alpha = .28f), Corner.icon) else Modifier)
                     .testTag("home-free-$globalIndex"))
@@ -459,8 +462,19 @@ internal fun SharedHomeGrid(
                     if (visible) {
                         // Editing: the icon wiggles (but not the one being dragged), a tap does not open it, and its badge removes it.
                         val still = !editing || (drag.active && draggedId == id)
-                        Box(Modifier.offset(y = iconInset.dp).homeWiggle(!still, id.hashCode())) {
-                            AppTile(app, iconSize, labels,
+                        // The app a held one would make a folder with shrinks into the first place of the folder tile drawn behind it.
+                        val intoFolder by animateFloatAsState(if (drag.folderIntentApp == id) 1f else 0f, HomeMotion.float, label = "into folder $id")
+                        Box(Modifier.offset(y = iconInset.dp).homeWiggle(!still, id.hashCode()).graphicsLayer {
+                            if (intoFolder > 0f) {
+                                val icon = iconSize.dp.toPx()
+                                val scale = 1f + (FolderPreview.ICON * FOLDER_PREVIEW_SCALE - 1f) * intoFolder
+                                scaleX = scale; scaleY = scale
+                                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (size.width > 0f) ((size.width - icon) / 2f) / size.width else 0f, 0f)
+                                translationX = icon * (FolderPreview.MARGIN * FOLDER_PREVIEW_SCALE - (FOLDER_PREVIEW_SCALE - 1f) / 2f) * intoFolder
+                                translationY = (2.dp.toPx() + icon * (FolderPreview.MARGIN * FOLDER_PREVIEW_SCALE - (FOLDER_PREVIEW_SCALE - 1f) / 2f)) * intoFolder
+                            }
+                        }) {
+                            AppTile(app, iconSize, labels && drag.folderIntentApp != id,
                                 onClick = { if (!editing) onLaunch(app, it) }, onLongClick = { onActions(app) })
                         }
                         if (editing && !drag.active) RemoveBadge(app.label,
@@ -475,7 +489,9 @@ internal fun SharedHomeGrid(
         val shownFolders = LocalPreviewFolders.current ?: folders
         // Each resizable thing on this page, for the corner arcs drawn over everything else below.
         class ArcFrame(val subject: ResizeSubject, val label: String, val x: Dp, val y: Dp, val w: Dp, val h: Dp, val corner: Dp,
-            val spanX: Int, val spanY: Int, val column: Int, val row: Int, val onTap: (() -> Unit)? = null)
+            val spanX: Int, val spanY: Int, val column: Int, val row: Int,
+            /** A folder, small or large: its arc also shows, quietly, on Home at rest, to be pulled without a menu or Edit Home first. */
+            val folder: Boolean = false)
         val arcs = mutableListOf<ArcFrame>()
         // Whether a thing's corner arc is showing (the same test that draws the arcs, below): its own name is hidden meanwhile, its place kept,
         // since the arc sits over where the name is.
@@ -502,7 +518,7 @@ internal fun SharedHomeGrid(
                         .homeWiggle(editing && !drag.active && live?.shownFolderId != folder.id, folder.id.hashCode())
                         .testTag("home-folder-${folder.id}"), onClick = { onFolder(folder.id) })
                 arcs += ArcFrame(subject, folder.title, with(density) { place.x.toDp() } + (cellWidth - iconSize.dp) / 2, with(density) { place.y.toDp() },
-                    iconSize.dp, iconSize.dp, (iconSize * .24f).dp, 1, 1, localIndex % GRID_COLUMNS, row, onTap = { onFolder(folder.id) })
+                    iconSize.dp, iconSize.dp, (iconSize * .24f).dp, 1, 1, localIndex % GRID_COLUMNS, row, folder = true)
             }
         }
         pageWidgets.forEach { placement ->
@@ -576,7 +592,7 @@ internal fun SharedHomeGrid(
                     if (editing && !drag.active) RemoveBadge(widgetLabel(placement.id, widgets),
                         Modifier.offset(x = x - 14.dp, y = (y - 10f).dp)) { editActions?.removeWidget?.invoke(placement.slot) }
                     arcs += ArcFrame(subject, widgetLabel(placement.id, widgets), x, y.dp, width, height.dp, if (largeFolder) (iconSize * .3f).dp else 24.dp,
-                        placement.spanX, placement.spanY, placement.column, placement.row)
+                        placement.spanX, placement.spanY, placement.column, placement.row, folder = largeFolder)
                 }
             }
         }
@@ -584,8 +600,11 @@ internal fun SharedHomeGrid(
         // arc under the finger stays the same one while a folder becomes a large folder under it.
         if (resize != null) arcs.forEach { arc ->
             key(arc.subject.key) {
-                if (arcShown(arc.subject)) ResizeArc(arc.subject, arc.label, arc.x, arc.y, arc.w, arc.h, arc.corner, arc.spanX, arc.spanY,
-                    arc.column, arc.row, cellWidthPx, { with(density) { rowTop(it).dp.toPx() } }, resize, arc.onTap)
+                val full = arcShown(arc.subject)
+                // A folder's arc is there at rest too, faint: pull it and the folder resizes, with no menu and no Edit Home first.
+                val rest = !full && arc.folder && !editing && !drag.active && resize.held == null && resize.canResize(arc.subject)
+                if (full || rest) ResizeArc(arc.subject, arc.label, arc.x, arc.y, arc.w, arc.h, arc.corner, arc.spanX, arc.spanY,
+                    arc.column, arc.row, cellWidthPx, { with(density) { rowTop(it).dp.toPx() } }, resize, atRest = rest)
             }
         }
     }
@@ -824,3 +843,6 @@ private fun Modifier.scrollEdgeFade(scroll: androidx.compose.foundation.ScrollSt
             1f - fade / size.height to Color.Black, 1f to Color.Black.copy(alpha = bottom)),
             blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
     }
+
+/** How big the folder drawn under an app held over another is, against an icon: bigger, so its rim shows round the icon in the finger's hand. */
+private const val FOLDER_PREVIEW_SCALE = 1.3f

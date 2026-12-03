@@ -23,6 +23,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -151,6 +154,8 @@ internal object LargeFolders {
     }
 
     fun toggle(slot: Int, appId: String) { LargeFolderRules.toggle(of(slot), appId)?.let { commit(folders + (slot to it)) } }
+    /** Takes the app out, if it is there (an app moved out of the folder's open panel). Unlike [toggle], never puts it in. */
+    fun remove(slot: Int, appId: String) { of(slot).let { if (appId in it.appIds) commit(folders + (slot to it.copy(appIds = it.appIds - appId))) } }
     fun rename(slot: Int, title: String) { commit(folders + (slot to LargeFolderRules.rename(of(slot), title))) }
     /** [placed] is each large folder widget's slot and a signature of its frame (page, cell and size). */
     fun prune(placed: Map<Int, String>) {
@@ -170,23 +175,44 @@ internal object LargeFolders {
     }
 }
 
-/** What the folder face needs from the launcher screen to start an app: set by LauncherScreen each composition. */
+/** What the folder face needs from the launcher screen to start an app or open the folder: set by LauncherScreen each composition. */
 internal object HomeAppsBridge {
     var apps by mutableStateOf<Map<String, AppEntry>>(emptyMap())
     var launch: (AppEntry, android.graphics.Rect?) -> Unit = { _, _ -> }
+    /** Opens the large folder in [slot] as a panel of all its apps, growing out of its face at [bounds] (root px), as a small folder opens. */
+    var openFolder: (slot: Int, bounds: androidx.compose.ui.geometry.Rect?) -> Unit = { _, _ -> }
+    /** The large folder whose panel is open (or opening or closing): its icons step aside so the panel reads as the face grown. */
+    var openSlot by mutableStateOf<Int?>(null)
 }
+
+private const val LARGE_FOLDER_PANEL_PREFIX = "large-folder:"
+
+/** The id the open panel of the large folder in [slot] goes by. It is not a folder of Home's layout ([isFolderId] is false for it), so
+ *  nothing that looks a folder up in the layout finds it; it only names the panel and the drag regions of the apps on it. */
+internal fun largeFolderPanelId(slot: Int) = LARGE_FOLDER_PANEL_PREFIX + slot
+
+/** The slot of the large folder whose panel goes by [id], or null for any other id (a small folder's). */
+internal fun largeFolderPanelSlot(id: String): Int? = id.takeIf { it.startsWith(LARGE_FOLDER_PANEL_PREFIX) }?.removePrefix(LARGE_FOLDER_PANEL_PREFIX)?.toIntOrNull()
 
 /** How far the frame round a large folder's face is being pulled past its size (a corner held, see HomeResize): the face lays its icons out
  *  for the size without it, so they stay on Home's grid while the glass stretches. */
 internal val LocalFaceStretch = androidx.compose.runtime.staticCompositionLocalOf { androidx.compose.ui.unit.DpSize.Zero }
 
 /** The face of a large folder on Home: its title and as many app icons as fit, each opening its app directly. Anything that is
- * not an icon (the title, the empty space) goes to [onOpenOptions].
+ * not a full-size icon (the small cluster of the rest, the empty space) opens the folder as a panel of all its apps, as a small folder
+ * opens, so the apps that have no icon of their own on the face can be reached. LauncherScreen decides what that does (an empty folder
+ * opens its app chooser instead; nothing happens under a sheet, such as Customize's preview of the folder).
  */
 @Composable
-internal fun LargeFolderFace(slot: Int, onOpenOptions: () -> Unit) {
+internal fun LargeFolderFace(slot: Int) {
     val apps = HomeAppsBridge.apps
-    LargeFolderTile(LargeFolders.of(slot).appIds.mapNotNull(apps::get), Modifier.fillMaxSize().testTag("large-folder-$slot"), onOpenOptions)
+    val folder = LargeFolders.of(slot)
+    var bounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    // While its panel is open the icons step aside (a quick fade, as a small folder's tile does), so the panel reads as the face grown.
+    val iconsGone by androidx.compose.animation.core.animateFloatAsState(if (HomeAppsBridge.openSlot == slot) 1f else 0f,
+        androidx.compose.animation.core.tween(120), label = "large folder icons")
+    LargeFolderTile(folder.appIds.mapNotNull(apps::get), Modifier.fillMaxSize().onGloballyPositioned { bounds = it.boundsInRoot() }
+        .testTag("large-folder-$slot"), title = folder.title, iconsAlpha = { 1f - iconsGone }) { HomeAppsBridge.openFolder(slot, bounds) }
 }
 
 /**
@@ -252,16 +278,22 @@ private fun Modifier.clearFolderFill(shape: androidx.compose.ui.graphics.Shape, 
             Color.White.copy(alpha = .28f))), shape)
     else clip(shape).background(Glass.copy(alpha = .72f)).border(1.dp, Color.White.copy(alpha = .55f), shape)
 
-/** A large folder's face for [all] (in order): its glass tile and as many icons as fit, the rest in a small cluster in the last place. */
+/** A large folder's face for [all] (in order): its glass tile and as many icons as fit, the rest in a small cluster in the last place.
+ *  [title] names it to a screen reader; [iconsAlpha] fades the icons (not the tile) while the folder's panel is open. */
 @Composable
-internal fun LargeFolderTile(all: List<AppEntry>, modifier: Modifier, onOpenOptions: () -> Unit) {
+internal fun LargeFolderTile(all: List<AppEntry>, modifier: Modifier, title: String = "", iconsAlpha: () -> Float = { 1f }, onOpenOptions: () -> Unit) {
+    // A screen reader hears what a tap on the tile does: the folder opens, with how many apps are in it. The cluster's small icons carry no
+    // names of their own, so they are not read out as part of this. An empty folder's prompt ("Tap to choose apps") already says it.
+    val description = if (all.isEmpty()) null
+        else androidx.compose.ui.res.pluralStringResource(com.jake.duolauncher.R.plurals.large_folder_open_description, all.size, title, all.size)
     // The same material as Home's widgets and a folder's small tile (see folderSurface), so a folder grown large reads as the same folder,
     // bigger, and a folder beside a widget is made of what the widget is. Its icons are Home's size; its name is drawn under the tile by the
     // grid, as an app's label is.
     Box(modifier
         .folderSurface(LargeFolderRules.shape(), live = true)
-        .clickable(onClick = onOpenOptions)) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+        .clickable(onClick = onOpenOptions)
+        .semantics { description?.let { contentDescription = it } }) {
+        BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { alpha = iconsAlpha() }) {
             // Home's icon size, and the same margin the grid gave the tile round its places, so the top-left icon is where an app's would be.
             val homeIcon = LargeFolderRules.homeIconDp
             val pad = (homeIcon * LargeFolderRules.PAD_FRACTION).coerceAtMost(minOf(maxWidth.value, maxHeight.value) / 4f)
@@ -345,7 +377,8 @@ private fun MiniCluster(apps: List<AppEntry>, iconDp: Float) {
     Column(Modifier.size(iconDp.dp).testTag("large-folder-more"), verticalArrangement = Arrangement.spacedBy(gap.dp)) {
         apps.chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(gap.dp)) {
-                pair.forEach { app -> Image(app.image, app.label, Modifier.size(small.dp).clip(Corner.icon)) }
+                // No names here: the cluster is part of the tile, which a screen reader announces as the folder to open.
+                pair.forEach { app -> Image(app.image, null, Modifier.size(small.dp).clip(Corner.icon)) }
             }
         }
     }

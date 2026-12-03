@@ -202,9 +202,13 @@ internal fun WidgetActions(
                         }
                     } else onStyle?.let { change ->
                         CustomizeHeading(stringResource(com.jake.duolauncher.R.string.widget_style), "What the widget sits on.")
+                        // Default is named and drawn as Home draws it: with Reduce Transparency a glass default is a card, and below Android 13
+                        // Hyper Glass is glass (as WidgetSlot resolves it), not the launcher-wide setting as it is saved.
+                        val drawnDefault = WidgetStyleRules.available(defaultStyle, com.jake.duolauncher.appearance.UnoAesthetic.glass,
+                            com.jake.duolauncher.appearance.UnoAesthetic.hyperAvailable)
                         SwatchGrid(Modifier.testTag("widget-style-${placement.slot}")) {
-                            SwatchTile(stringResource(com.jake.duolauncher.R.string.widget_style_default, WidgetStyleRules.label(defaultStyle)), ownStyle == null,
-                                "widget-style-default-${placement.slot}", { change(null) }, it) { StyleSample(defaultStyle) }
+                            SwatchTile(stringResource(com.jake.duolauncher.R.string.widget_style_default, WidgetStyleRules.label(drawnDefault)), ownStyle == null,
+                                "widget-style-default-${placement.slot}", { change(null) }, it) { StyleSample(drawnDefault) }
                             widgetStyleChoices().forEach { style ->
                                 SwatchTile(widgetStyleName(style), ownStyle == style, "widget-style-${style.name.lowercase()}-${placement.slot}", { change(style) }, it) { StyleSample(style) }
                             }

@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -130,6 +131,9 @@ internal class AdaptiveInk(val color: Color, val track: Modifier) {
 internal fun rememberAdaptiveInk(tint: Color, tintAlpha: Float): AdaptiveInk {
     val luma = LocalWallpaperLuma.current
     var dark by remember { mutableStateOf(false) }
+    // Whether the surface has been measured yet. The first ink is put in place at once (the fade below starts afresh, already at it): it used
+    // to fade from the starting white, so each stack page turned to on a pale wallpaper flashed white before going dark.
+    var measured by remember { mutableStateOf(false) }
     val track = remember(luma, tint, tintAlpha) {
         if (luma == null) Modifier else Modifier.onGloballyPositioned { coordinates ->
             val root = coordinates.findRootCoordinates().size
@@ -138,10 +142,12 @@ internal fun rememberAdaptiveInk(tint: Color, tintAlpha: Float): AdaptiveInk {
             val behind = luma.mean(b.left / root.width, b.top / root.height, b.right / root.width, b.bottom / root.height)
             val next = AdaptiveInkMath.useDarkInk(AdaptiveInkMath.effective(behind, tint, tintAlpha), dark)
             if (next != dark) dark = next
+            if (!measured) measured = true
         }
     }
-    val color by animateColorAsState(if (dark) GlassInk.Dark.primary else GlassInk.Light.primary,
-        tween(220), label = "glass ink")
+    val color by key(measured) {
+        animateColorAsState(if (dark) GlassInk.Dark.primary else GlassInk.Light.primary, tween(220), label = "glass ink")
+    }
     return AdaptiveInk(color, track)
 }
 

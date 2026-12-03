@@ -33,7 +33,8 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 @Composable
-/** Every Uno widget's card. Its content sits 16 dp in from each edge, the margin iOS gives a widget's content. */
+/** The card nearly every Uno widget is drawn in (not the Lock Screen clock, which sits bare, nor the large folder, which draws its own).
+ *  Its content sits 16 dp in from each edge, the margin iOS gives a widget's content. */
 internal fun GlassCard(modifier: Modifier = Modifier, padding: androidx.compose.ui.unit.Dp = 16.dp,
     /** The content is a picture that paints to the widget's edge: in a Material shape it fills the shape (the slot clips it) and is
      *  not drawn smaller to sit inside the dips, as text must be. */
@@ -50,21 +51,27 @@ internal fun GlassCard(modifier: Modifier = Modifier, padding: androidx.compose.
     val slotPaints = LocalSlotPaints.current
     // Built-in widget text follows the wallpaper behind it: white on dark, dark ink on pale. On a card it follows light or dark only.
     // An inflated widget's plate is black, light or dark: its ink is white.
+    // A frosted tile is tinted white .26 in light and black .22 in dark, not with the glass's tint (see frostedWidget in WidgetSlots.kt),
+    // so its ink is worked out from that tint.
+    val frostDark = com.jake.duolauncher.appearance.DuoAppearanceRuntime.dark
     val ink = if (com.jake.duolauncher.widgets.LocalOnPlate.current) com.jake.duolauncher.appearance.AdaptiveInk(Color.White, Modifier)
         else if (cardStyle) cardInk()
-        else rememberAdaptiveInk(glass?.tint ?: Glass, when { bare -> 0f; frosted -> .26f; glass != null -> .14f; else -> .24f })
+        else rememberAdaptiveInk(if (frosted) (if (frostDark) Color.Black else Color.White) else glass?.tint ?: Glass,
+            when { bare -> 0f; frosted -> if (frostDark) .22f else .26f; glass != null -> .14f; else -> .24f })
     val lobed = LocalWidgetShape.current
     // On a card there is no glass: a button inside it is the flat kind. As glass it took the wallpaper's colour through an opaque card, and on
     // a dark wallpaper came out dark under the card's dark ink ("Allow" on the Screen time widget).
     CompositionLocalProvider(LocalGlassInk provides ink.glassInk, LocalPageGlass provides (if (cardStyle) null else glass)) {
         if (lobed != null && slotPaints && bleed) {
-            Column(modifier.fillMaxSize().then(if (previewing) Modifier else Modifier.clickable(onClick = onClick)), content = content)
+            // A picture to the edge: no padding, but the ink is still measured, for whatever the face lays over it.
+            Column(modifier.fillMaxSize().then(if (cardStyle) Modifier else ink.track)
+                .then(if (previewing) Modifier else Modifier.clickable(onClick = onClick)), content = content)
         } else if (lobed != null && slotPaints) {
             // In a Material shape: the slot has painted and clipped it (card or glass). The content is kept inside the shape's dips and centred,
             // since a corner of the usual layout would fall outside a scalloped outline.
             // Hyper glass keeps no veil, as in its rounded square: its own shade holds the ink up.
+            // No veil over the slot's glass, as in the rounded rectangle (below): the glass is the slot's alone.
             BoxWithConstraints(modifier.fillMaxSize().then(if (cardStyle) Modifier else ink.track)
-                .then(if (cardStyle || unveiled) Modifier else Modifier.background(GlassVeil.behind(ink.color)))
                 .then(if (previewing) Modifier else Modifier.clickable(onClick = onClick)), contentAlignment = androidx.compose.ui.Alignment.Center) {
                 val side = minOf(maxWidth, maxHeight)
                 // The widget is laid out exactly as in its rounded square (same size, same margins) and drawn smaller, so every widget keeps its
@@ -93,9 +100,17 @@ internal fun GlassCard(modifier: Modifier = Modifier, padding: androidx.compose.
                     liquidGlass(glass.backdrop, Corner.widget, glass.tint, kind = GlassKind.REGULAR, settings = glass.settings, fixed = true) }
             Column(modifier.fillMaxSize().then(ink.track).then(tile).clip(Corner.widget).then(if (previewing) Modifier else Modifier.clickable(onClick = onClick))
                 .padding(padding), verticalArrangement = Arrangement.SpaceBetween, content = content)
+        } else if (glass != null && slotPaints) {
+            // Glass: the slot has painted it (liquidGlass, CLEAR), and that one layer is the whole tile. This card used to lay a second
+            // layer of live glass and a pale veil over it: the lens bent the slot's lens again (rings round the edge) and the veil frosted
+            // it, so an Assistant widget beside an inflated clock, which has no card, looked like another material, and a stack changed
+            // glass as it turned from the one to the other.
+            Column(modifier.fillMaxSize().then(ink.track).clip(Corner.widget).then(if (previewing) Modifier else Modifier.clickable(onClick = onClick))
+                .padding(padding), verticalArrangement = Arrangement.SpaceBetween, content = content)
         } else if (glass != null) {
+            // A preview outside a slot: the one layer the slot would draw.
             Column(modifier.fillMaxSize().then(ink.track).liquidGlass(glass.backdrop, Corner.widget, glass.tint, kind = GlassKind.CLEAR, settings = glass.settings, fixed = true).clip(Corner.widget)
-                .background(GlassVeil.behind(ink.color)).then(if (previewing) Modifier else Modifier.clickable(onClick = onClick))
+                .then(if (previewing) Modifier else Modifier.clickable(onClick = onClick))
                 .padding(padding), verticalArrangement = Arrangement.SpaceBetween, content = content)
         } else {
             // No glass: the widget card, as every tile is without glass.

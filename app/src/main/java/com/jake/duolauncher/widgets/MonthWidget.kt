@@ -52,7 +52,8 @@ internal fun MonthFace(slot: Int, onOptions: () -> Unit) {
                                 val isToday = day == today.dayOfMonth
                                 Box(Modifier.size(17.dp).then(if (isToday) Modifier.background(accent, CircleShape) else Modifier),
                                     contentAlignment = Alignment.Center) {
-                                    Text(day.toString(), color = if (isToday) androidx.compose.ui.graphics.Color.White else ink.primary, fontSize = 11.sp, lineHeight = 11.sp,
+                                    // Today's number takes the colour that reads on the accent: white was lost on a pale one.
+                                    Text(day.toString(), color = if (isToday) onInk(GlassInk(accent)) else ink.primary, fontSize = 11.sp, lineHeight = 11.sp,
                                         fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
                                 }
                             }

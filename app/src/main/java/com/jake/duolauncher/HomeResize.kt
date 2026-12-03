@@ -78,9 +78,14 @@ internal typealias ArcGrab = suspend androidx.compose.ui.input.pointer.AwaitPoin
 internal object ResizeArcBounds {
     private val bounds = mutableMapOf<String, androidx.compose.ui.geometry.Rect>()
     private val grabs = mutableMapOf<String, ArcGrab>()
-    fun set(key: String, rect: androidx.compose.ui.geometry.Rect?, grab: ArcGrab? = null) {
-        if (rect == null) { bounds.remove(key); grabs.remove(key) } else { bounds[key] = rect; if (grab != null) grabs[key] = grab }
+    /** The arcs showing quietly on Home at rest (a folder's): they take no touch of their own, and Home's own gesture pulls them. */
+    private val quiet = mutableSetOf<String>()
+    fun set(key: String, rect: androidx.compose.ui.geometry.Rect?, grab: ArcGrab? = null, atRest: Boolean = false) {
+        if (rect == null) { bounds.remove(key); grabs.remove(key); quiet.remove(key) }
+        else { bounds[key] = rect; if (grab != null) grabs[key] = grab; if (atRest) quiet.add(key) else quiet.remove(key) }
     }
+    /** The resize of the quiet arc at [point] (root px), or null where there is none. */
+    fun restGrab(point: Offset): ArcGrab? = bounds.entries.firstOrNull { it.key in quiet && it.value.contains(point) }?.let { grabs[it.key] }
     fun contains(point: Offset) = bounds.values.any { it.contains(point) }
     /** The resize of the arc at [point] (root px), for a layer drawn over Home that got the touch instead (the hold menu's dim). */
     fun grab(point: Offset): ArcGrab? = bounds.entries.firstOrNull { it.value.contains(point) }?.let { grabs[it.key] }
@@ -100,6 +105,7 @@ internal object HomeMotion {
     private const val STIFFNESS = Spring.StiffnessMediumLow
     val offset = spring(DAMPING, STIFFNESS, IntOffset.VisibilityThreshold)
     val dp = spring(DAMPING, STIFFNESS, Dp.VisibilityThreshold)
+    val float = spring<Float>(DAMPING, STIFFNESS)
 }
 
 internal object HomeResizeRules {
@@ -285,6 +291,35 @@ internal object HomeResizeRules {
     fun spanAcross(startSpan: Int, column: Int, travel: Float, pitch: Float): Int =
         (startSpan + (travel / pitch).roundToInt()).coerceIn(1, GRID_COLUMNS - column)
 
+    /** How far past the halfway line between two sizes the finger must be before the size steps: [STEADY] of a cell. */
+    const val STEADY = .18f
+    /** How long a new size must be asked for before Home re-flows for it, so a finger passing through sizes does not set the icons off. */
+    const val SETTLE_MS = 110L
+
+    /** The width the corner asks for, not yet rounded to a cell: the frame's own width plus the finger's travel, in cells. */
+    fun exactAcross(startSpan: Int, travel: Float, pitch: Float): Float = if (pitch <= 0f) startSpan.toFloat() else startSpan + travel / pitch
+
+    /** The height the corner asks for, not yet rounded: where its new height falls between the row lines (rows differ in height). */
+    fun exactDown(startSpan: Int, row: Int, travel: Float, rowTop: (Int) -> Float): Float {
+        val wanted = rowTop(row + startSpan) + travel
+        if (wanted <= rowTop(row)) return 0f
+        for (line in row until GRID_ROWS) {
+            val top = rowTop(line); val bottom = rowTop(line + 1)
+            if (wanted <= bottom) return (line - row) + if (bottom > top) (wanted - top) / (bottom - top) else 0f
+        }
+        return (GRID_ROWS - row).toFloat()
+    }
+
+    /**
+     * The size to hold, given the one held now ([last]) and what the finger asks for ([exact], in cells): it steps only once the finger is
+     * [STEADY] of a cell past the halfway line, so a finger resting on that line (or trembling across it) keeps the size it has. Without
+     * this the size flicked between two cells with each tiny movement, and the icons round it swapped places back and forth as fast.
+     */
+    fun steady(last: Int, exact: Float, min: Int, max: Int): Int {
+        val next = if (abs(exact - last) > .5f + STEADY) exact.roundToInt() else last
+        return next.coerceIn(min, max.coerceAtLeast(min))
+    }
+
     /** The height in cells: the row line nearest the corner's new height (rows differ in height, so it is found by [rowTop]). */
     fun spanDown(startSpan: Int, row: Int, travel: Float, rowTop: (Int) -> Float): Int {
         val wanted = rowTop(row + startSpan) + travel
@@ -301,13 +336,15 @@ internal object HomeResizeRules {
 @Composable
 internal fun ResizeArc(subject: ResizeSubject, label: String, frameX: Dp, frameY: Dp, width: Dp, height: Dp, cornerRadius: Dp,
     startSpanX: Int, startSpanY: Int, column: Int, row: Int, cellWidthPx: Float, rowTopPx: (Int) -> Float, actions: HomeResizeActions,
-    /** A tap on the arc that drags nothing goes to the thing under it (a small folder opens): the arc's touch area lies over its corner. */
-    onTap: (() -> Unit)? = null) {
+    /** On Home at rest (a folder's arc, outside Edit Home): drawn fainter. An arc never takes a touch itself, so a tap there reaches what
+     *  is under it (the folder opens, a neighbour launches): Home's own gesture pulls it once the finger moves (see homeDragInput), with
+     *  the finger read in the screen's own coordinates. Read from the arc's own box, which moves as the size changes, the finger seemed
+     *  to jump a cell with each step, and the size flicked back. */
+    atRest: Boolean = false) {
     val touch = ResizeArcBox
     // The touch area sits mostly outside the corner: centred on the arc it reached almost to the middle of a one-cell folder, and took the
     // taps meant to open it.
     val outward = 12.dp
-    val tap = rememberUpdatedState(onTap)
     val active = actions.live?.subject == subject
     val lift by animateFloatAsState(if (active) 1f else 0f, spring(.7f, Spring.StiffnessMedium), label = "resize arc")
     val origin = remember { floatArrayOf(0f, 0f) }
@@ -323,19 +360,30 @@ internal fun ResizeArc(subject: ResizeSubject, label: String, frameX: Dp, frameY
         var last = sx to sy
         var ended = false
         var dragged = false
+        // The size the finger asks for now, and since when: Home re-flows for it only once it has been asked for a moment (SETTLE_MS).
+        var asked = last
+        var askedAt = 0L
+        fun settle(force: Boolean) {
+            if (asked != last && (force || android.os.SystemClock.uptimeMillis() - askedAt >= HomeResizeRules.SETTLE_MS)) {
+                last = asked; act.value.drag(subject, last.first, last.second)
+            }
+        }
         ResizeStretch.pull = ResizePull(subject.key, sx, sy, Offset.Zero)
         while (!ended) {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
+            // A finger that has stopped sends nothing: the wait ends by itself so a size asked for is still taken up.
+            val event = withTimeoutOrNull(40L) { awaitPointerEvent(PointerEventPass.Initial) }
+            if (event == null) { settle(false); continue }
             val change = event.changes.firstOrNull { it.id == down.id } ?: break
-            if (!change.pressed) { change.consume(); ResizeStretch.pull = null; act.value.end(dragged); ended = true; break }
+            if (!change.pressed) { change.consume(); if (dragged) settle(true); ResizeStretch.pull = null; act.value.end(dragged); ended = true; break }
             if (change.positionChange() != Offset.Zero) change.consume()
             val now = toRoot(change.position)
             if (!dragged && (now - start).getDistance() > viewConfiguration.touchSlop) dragged = true
             if (!dragged) continue
             ResizeStretch.pull = ResizePull(subject.key, sx, sy, now - start)
-            val w = HomeResizeRules.spanAcross(sx, c, now.x - start.x, pitch.value)
-            val h = HomeResizeRules.spanDown(sy, r, now.y - start.y, rows.value)
-            if (w to h != last) { last = w to h; act.value.drag(subject, w, h) }
+            val w = HomeResizeRules.steady(asked.first, HomeResizeRules.exactAcross(sx, now.x - start.x, pitch.value), 1, GRID_COLUMNS - c)
+            val h = HomeResizeRules.steady(asked.second, HomeResizeRules.exactDown(sy, r, now.y - start.y, rows.value), 1, GRID_ROWS - r)
+            if (w to h != asked) { asked = w to h; askedAt = android.os.SystemClock.uptimeMillis() }
+            settle(false)
         }
         if (!ended) { ResizeStretch.pull = null; act.value.end(false) }
         dragged
@@ -356,22 +404,16 @@ internal fun ResizeArc(subject: ResizeSubject, label: String, frameX: Dp, frameY
         .offset(x = arcX + outward, y = arcY + outward)
         .size(touch)
         .onGloballyPositioned { val p = it.positionInRoot(); origin[0] = p.x; origin[1] = p.y
-            ResizeArcBounds.set(subject.key, androidx.compose.ui.geometry.Rect(p, Size(it.size.width.toFloat(), it.size.height.toFloat())), grab) }
+            ResizeArcBounds.set(subject.key, androidx.compose.ui.geometry.Rect(p, Size(it.size.width.toFloat(), it.size.height.toFloat())), grab, atRest) }
         .semantics {
             contentDescription = "Resize $label"
             customActions = listOf(
                 androidx.compose.ui.semantics.CustomAccessibilityAction(wider) { step(1, 0) }, androidx.compose.ui.semantics.CustomAccessibilityAction(narrower) { step(-1, 0) },
                 androidx.compose.ui.semantics.CustomAccessibilityAction(taller) { step(0, 1) }, androidx.compose.ui.semantics.CustomAccessibilityAction(shorter) { step(0, -1) })
         }
-        .testTag("resize-arc-${subject.key}")
-        .pointerInput(subject) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                if (!grab(down) { Offset(origin[0] + it.x, origin[1] + it.y) }) tap.value?.invoke()
-            }
-        })
+        .testTag("resize-arc-${subject.key}"))
     Box(Modifier.offset(x = arcX, y = arcY).size(touch)) {
-        Canvas(Modifier.size(touch).graphicsLayer { val s = 1f + .18f * lift; scaleX = s; scaleY = s }) { drawResizeArc(cornerRadius) }
+        Canvas(Modifier.size(touch).graphicsLayer { val s = 1f + .18f * lift; scaleX = s; scaleY = s }) { drawResizeArc(cornerRadius, quiet = atRest && !active) }
     }
 }
 
@@ -383,7 +425,7 @@ internal fun resizeArcOrigin(right: Dp, bottom: Dp, cornerRadius: Dp) =
     androidx.compose.ui.unit.DpOffset(right - ResizeArcBox / 2 - cornerRadius * .29f, bottom - ResizeArcBox / 2 - cornerRadius * .29f)
 
 /** The resize arc itself, in a [ResizeArcBox] square: Home draws it at a thing's corner, and the hold menu draws it again over its veil. */
-internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawResizeArc(cornerRadius: Dp) {
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawResizeArc(cornerRadius: Dp, quiet: Boolean = false) {
     // A quarter of a circle following the corner: from the right edge round to the bottom edge, just outside the frame.
     // The corner's own circle is centred .71 of its radius up and left of the arc's middle (the corner's 45° point); the arc is drawn
     // round the same centre a little wider, so it hugs the corner from outside.
@@ -391,8 +433,9 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawResizeArc(corn
     val r = corner + 5.dp.toPx()
     val centre = Offset(size.width / 2 - corner * .71f, size.height / 2 - corner * .71f)
     // White, with a thin dark edge under it on the same path, so it reads on any wallpaper: a translucent white went grey on a pale one.
-    drawArc(Color.Black.copy(alpha = .35f), 5f, 80f, false, Offset(centre.x - r, centre.y - r), Size(r * 2, r * 2),
-        style = Stroke(6.dp.toPx(), cap = StrokeCap.Round))
-    drawArc(Color.White, 5f, 80f, false, Offset(centre.x - r, centre.y - r), Size(r * 2, r * 2),
-        style = Stroke(4.dp.toPx(), cap = StrokeCap.Round))
+    // At rest it is a hint, not a control in use: thinner and half as strong, so a page of folders is not a page of handles.
+    drawArc(Color.Black.copy(alpha = if (quiet) .18f else .35f), 5f, 80f, false, Offset(centre.x - r, centre.y - r), Size(r * 2, r * 2),
+        style = Stroke((if (quiet) 4.5f else 6f).dp.toPx(), cap = StrokeCap.Round))
+    drawArc(Color.White.copy(alpha = if (quiet) .6f else 1f), 5f, 80f, false, Offset(centre.x - r, centre.y - r), Size(r * 2, r * 2),
+        style = Stroke((if (quiet) 3f else 4f).dp.toPx(), cap = StrokeCap.Round))
 }

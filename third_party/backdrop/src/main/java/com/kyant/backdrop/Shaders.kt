@@ -275,3 +275,80 @@ half4 main(float2 coord) {
 
     return content.eval(coord + d * grad);
 }"""
+
+// Uno: the lens for any outline at all (a flower, a clover, a pentagon), which has no formula to measure distance by. How far in a pixel is
+// and which way its nearest edge faces are read from two small pictures of the outline, a square fitted to the surface's shorter side and
+// centred, as the shape itself is. The bend and the split of colour are the rounded rectangle's, so glass in any shape is the same glass.
+@Language("AGSL")
+internal const val MappedRefractionShaderString = """
+uniform shader content;
+uniform shader distanceMap;
+uniform shader directionMap;
+
+uniform float2 size;
+uniform float2 offset;
+uniform float mapSide;
+uniform float range;
+uniform float refractionHeight;
+uniform float refractionAmount;
+uniform float depthEffect;
+uniform float chromaticAberration;
+
+float circleMap(float x) {
+    return 1.0 - sqrt(1.0 - x * x);
+}
+
+half4 main(float2 coord) {
+    float2 halfSize = size * 0.5;
+    float2 centeredCoord = (coord + offset) - halfSize;
+    float side = min(size.x, size.y);
+    float scale = side / mapSide;
+    float2 at = clamp((centeredCoord + float2(side * 0.5)) / scale, float2(0.5), float2(mapSide - 0.5));
+
+    half4 dv = distanceMap.eval(at);
+    float inside = float(dv.r + dv.g + dv.b) / 3.0 * range * scale;
+    if (inside >= refractionHeight) {
+        return content.eval(coord);
+    }
+
+    float d = circleMap(1.0 - inside / refractionHeight) * refractionAmount;
+    float2 n = float2(directionMap.eval(at).rg) * 2.0 - 1.0;
+    float2 toCentre = length(centeredCoord) > 0.001 ? normalize(centeredCoord) : float2(0.0);
+    float2 sum = n + depthEffect * toCentre;
+    float2 grad = length(sum) > 0.001 ? normalize(sum) : float2(0.0);
+
+    float2 refractedCoord = coord + d * grad;
+    if (chromaticAberration <= 0.0) {
+        return content.eval(refractedCoord);
+    }
+    float dispersionIntensity = chromaticAberration * ((centeredCoord.x * centeredCoord.y) / (halfSize.x * halfSize.y));
+    float2 dispersedCoord = d * grad * dispersionIntensity;
+
+    half4 color = half4(0.0);
+    half4 red = content.eval(refractedCoord + dispersedCoord);
+    color.r += red.r / 3.5;
+    color.a += red.a / 7.0;
+    half4 orange = content.eval(refractedCoord + dispersedCoord * (2.0 / 3.0));
+    color.r += orange.r / 3.5;
+    color.g += orange.g / 7.0;
+    color.a += orange.a / 7.0;
+    half4 yellow = content.eval(refractedCoord + dispersedCoord * (1.0 / 3.0));
+    color.r += yellow.r / 3.5;
+    color.g += yellow.g / 3.5;
+    color.a += yellow.a / 7.0;
+    half4 green = content.eval(refractedCoord);
+    color.g += green.g / 3.5;
+    color.a += green.a / 7.0;
+    half4 cyan = content.eval(refractedCoord - dispersedCoord * (1.0 / 3.0));
+    color.g += cyan.g / 3.5;
+    color.b += cyan.b / 3.0;
+    color.a += cyan.a / 7.0;
+    half4 blue = content.eval(refractedCoord - dispersedCoord * (2.0 / 3.0));
+    color.b += blue.b / 3.0;
+    color.a += blue.a / 7.0;
+    half4 purple = content.eval(refractedCoord - dispersedCoord);
+    color.r += purple.r / 7.0;
+    color.b += purple.b / 3.0;
+    color.a += purple.a / 7.0;
+    return color;
+}"""

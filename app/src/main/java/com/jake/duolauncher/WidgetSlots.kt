@@ -473,7 +473,7 @@ internal fun UnoWidgetFace(faceId: Int, faceSlot: Int, onAdd: () -> Unit, open: 
     when (faceId) {
         CLOCK_WIDGET -> ClockCard(open(faceId))
         DATE_WIDGET -> DateCard(open(faceId))
-        FOLDER_WIDGET -> LargeFolderFace(faceSlot, onAdd)
+        FOLDER_WIDGET -> LargeFolderFace(faceSlot)
         INFO_WIDGET -> if (faceSlot % 3 == 2) ExpandedCard(onAdd) else GlassCard(onClick = onAdd) {
             val ink = LocalGlassInk.current
             Icon(Icons.Rounded.Widgets, null, tint = ink.primary, modifier = Modifier.size(28.dp))

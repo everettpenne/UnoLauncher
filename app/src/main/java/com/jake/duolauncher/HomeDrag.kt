@@ -221,13 +221,31 @@ internal fun Modifier.homeDragInput(
             if (!currentEnabled) return@awaitEachGesture
             val point = down.position + drag.rootOrigin
             // A resize arc's corner belongs to the arc: the thing under it is resized, not carried.
-            if (ResizeArcBounds.contains(point)) return@awaitEachGesture
+            if (currentInstant) {
+                // Edit Home: an arc is pulled as soon as the finger moves from it; a tap there is left to what is under it.
+                val arc = ResizeArcBounds.grab(point)
+                if (arc != null) { awaitInstantDragStart(down)?.let { from -> arc(from) { it + drag.rootOrigin } }; return@awaitEachGesture }
+            } else if (ResizeArcBounds.contains(point) && ResizeArcBounds.restGrab(point) == null) return@awaitEachGesture   // a held thing's arc: its menu's
+            // A folder's quiet arc, on Home at rest: a finger that moves from it pulls the corner (claimed here, before the pager can take a
+            // sideways move); one that only taps is left to what is under it; one that stays put goes on to the long press below.
+            val restArc = if (currentInstant) null else ResizeArcBounds.restGrab(point)
+            var heldOnArc = false
+            if (restArc != null) {
+                var pulled: PointerInputChange? = null
+                val lifted = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { pulled = awaitInstantDragStart(down); true } ?: false
+                val from = pulled
+                if (from != null) { restArc(from) { it + drag.rootOrigin }; return@awaitEachGesture }
+                if (lifted) return@awaitEachGesture
+                heldOnArc = true
+            }
             val region = drag.hit(point, currentEligiblePages)?.takeIf { it.movable } ?: return@awaitEachGesture
             // While editing Home a drag starts as soon as the finger moves, as in iOS's jiggle mode; otherwise it takes a long press.
             val started = if (currentInstant) {
                 awaitInstantDragStart(down)
             } else if (region.target is DropTarget.Widget && (region.widgetId ?: EMPTY_WIDGET) >= 0) {
                 awaitWidgetLongPressOrCancellation(down)
+            } else if (heldOnArc) {
+                down   // the long press has already been waited for, on the arc
             } else {
                 awaitLongPressOrCancellation(down.id)
             }
@@ -337,6 +355,8 @@ internal object ReflowPace {
 
 /** How long a finger rests over a Home cell before the icons move to make room there. */
 internal const val REFLOW_DWELL_MS = 100L
+/** The rest before the icons make room when the finger is over a cell that holds another app (see where it is used): long enough to reach the app's middle. */
+internal const val REFLOW_OVER_APP_MS = 320L
 
 /** How long a dragged thing rests at a screen edge before the page turns. */
 internal const val EDGE_TURN_MS = 520L

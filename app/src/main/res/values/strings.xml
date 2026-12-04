@@ -468,10 +468,10 @@
     <!-- What's new (WhatsNew.kt): rewrite these with each release -->
     <string name="whats_new_title">What\'s new in Uno %1$s</string>
     <string name="whats_new_done">Got it</string>
-    <string name="whats_new_1">Home lines up: on the iPhone layout widgets, folders and icons share their edges, and the dock\'s apps stand in Home\'s columns.</string>
-    <string name="whats_new_2">Folder Style: hold any folder to give it its own tile (Card, Frosted, Glass or Hyper Glass). It follows Appearance until you do.</string>
-    <string name="whats_new_3">Large folders are framed like widgets, with a widget\'s corner, and no longer cover the names of the row above.</string>
-    <string name="whats_new_4">Fixed: a Big Type clock set to White ignored the Colour you chose. A colour now always colours the figures.</string>
+    <string name="whats_new_1">Dictation in Uno Keyboard: tap the tools button, then the microphone. The strip glows while you speak; tap the tick and your words are written in.</string>
+    <string name="whats_new_2">It needs Uno Lab 0.4.0 or newer, which listens and writes the words down on the phone. Uno Launcher itself never holds the microphone.</string>
+    <string name="whats_new_3">Nothing is typed until you tap the tick; the cross throws it away. There is no microphone on password fields.</string>
+    <string name="whats_new_4">English only for now. Without Uno Lab, the microphone still hands over to a voice keyboard if you have one.</string>
     <!-- Island theme sharing as text -->
     <string name="island_theme_copy">Copy this theme as text</string>
     <string name="island_theme_paste">Paste a theme from text</string>

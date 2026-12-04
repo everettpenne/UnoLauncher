@@ -29,6 +29,7 @@ Swipe up anywhere on Home to open **Launcher settings** (not when the swipe star
 - **Search:** the Google button, suggestions, and contacts.
 - **My Feed:** your own headlines on the My Feed page.
 - **Keyboard:** the Uno Keyboard's suggestions, autocorrect, haptics and one-handed mode.
+  - **Dictation:** with Uno Lab 0.4.0 or newer installed, tap the strip's tools button, then the microphone. The strip becomes a glowing band while Uno Lab listens; nothing is typed until you tap the tick, and the cross throws it away. The first time, Uno Lab opens to ask for the microphone (choose *While using the app*). Uno Lab does the listening and has no network permission; Uno Launcher holds no microphone permission. English only. No microphone is offered on password fields.
 - **Backup & about:** save or restore your layout and settings, updates, and help & setup.
 
 **Home layout** (Launcher settings › Home) switches the phone screen between Uno's **Side dock** and **iOS**: a strict iPhone grid with widgets in Small, Medium and Large, the dock along the bottom and Search above it. On the iOS layout, hold empty space to start editing; **Edit** at the top left adds a widget or apps and customizes the look, and widgets can be removed with their **−**. **Clear glass** (Appearance) makes Home's glass clear with a bright edge.

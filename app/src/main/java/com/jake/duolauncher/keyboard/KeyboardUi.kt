@@ -901,6 +901,7 @@ private fun SuggestionLane(ui: KeyboardUiState, palette: KeyPalette, actions: Ke
     Row(Modifier.fillMaxWidth().height(LaneHeight).testTag("suggestion-strip"), verticalAlignment = Alignment.CenterVertically) {
         val search = ui.emojiSearch
         when {
+            dictationLaneShown(ui) -> DictationLane(ui, palette, actions)
             search != null -> EmojiSearchLane(search, ui, palette, actions)
             ui.tools || ui.panel != KeyPanel.NONE -> ToolsLane(ui, palette, actions)
             else -> {
@@ -991,6 +992,11 @@ private fun RowScope.ToolsLane(ui: KeyboardUiState, palette: KeyPalette, actions
         LaneButton(Icons.Rounded.Settings, "Keyboard settings", palette, "tool-settings", actions) { actions.openSettings() }
     }
 }
+
+/** The strip while a dictation is under way (and for its fade-out after): Rambler's glowing band, see [DictationBand]. */
+@Composable
+private fun RowScope.DictationLane(ui: KeyboardUiState, palette: KeyPalette, actions: KeyboardActions) =
+    DictationBand(ui, palette.dark, palette.ink, palette.pill, palette.pressedGlow, actions)
 
 @Composable
 private fun RowScope.EmojiSearchLane(query: String, ui: KeyboardUiState, palette: KeyPalette, actions: KeyboardActions) {

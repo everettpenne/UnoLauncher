@@ -55,6 +55,11 @@ import java.util.concurrent.ConcurrentHashMap
  * web address or number field, or from a field that asks keyboards not to (incognito tabs), and its clipboard history skips copies
  * Android marks as sensitive and forgets the rest after an hour unless you pin them. Text goes straight to the app you are typing in
  * through [InputConnection].
+ *
+ * Dictation is the one thing done outside this app: the strip's microphone asks Uno Lab, when it is installed, to listen
+ * ([DictationClient]). Uno Lab opens the microphone in its own process and has no network permission; this keyboard holds no
+ * microphone permission and is sent how loud the voice is and, at the end, the words. Nothing typed is sent to Uno Lab, and a
+ * password field has no microphone.
  */
 class UnoKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
     private val registry = LifecycleRegistry(this)
@@ -131,6 +136,23 @@ class UnoKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegis
     /** The clip the strip has already offered and had used, so the same one is not offered again. */
     private var clipOfferedAt = 0L
     private var voice: Pair<String, InputMethodSubtype?>? = null
+    /** Uno Lab's dictation is there to use (checked each time a field opens); the strip's microphone prefers it to a voice keyboard. */
+    private var labDictation = false
+    /** The field a dictation was begun in: its words go there or nowhere. */
+    private var dictationField: EditorInfo? = null
+    private val dictation by lazy { DictationClient(this, object : DictationClient.Listener {
+        override fun onState(state: Int) {
+            if (ui.dictation == DictationPhase.OFF) return   // cancelled here already
+            ui.dictation = when (state) { 1 -> DictationPhase.LISTENING; 2 -> DictationPhase.WRITING; 3 -> DictationPhase.TIDYING; else -> DictationPhase.OFF }
+            if (state == 0) ui.dictationLevel = 0f
+        }
+        override fun onLevel(level: Float) { if (ui.dictation == DictationPhase.LISTENING) ui.dictationLevel = level.coerceIn(0f, 1f) }
+        override fun onText(text: String) { if (ui.dictation != DictationPhase.OFF) insertDictation(text) }
+        override fun onError(code: Int) {
+            endDictation()
+            if (code == DictationClient.ERROR_NO_PERMISSION || code == DictationClient.ERROR_NO_MODEL) DictationClient.openSetup(this@UnoKeyboardService)
+        }
+    }) }
     private var blurListenerAdded = false
 
     override fun onCreate() {
@@ -280,7 +302,10 @@ class UnoKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegis
         ui.heightScale = prefs.lenientFloat("kbHeight", 1f).coerceIn(.8f, 1.3f)
         // The switcher key is worth having when there is another layout, or another keyboard, to go to.
         ui.otherKeyboards = runCatching { shouldOfferSwitchingToNextInputMethod() }.getOrDefault(true)
-        voice = findVoiceInput(); ui.voice = voice != null
+        voice = findVoiceInput(); labDictation = DictationClient.available(this)
+        // No microphone on a password field: what is said there would be written down like any other words.
+        ui.voice = !ui.password && (labDictation || voice != null)
+        if (ui.dictation != DictationPhase.OFF && !restarting) endDictation()
         hasSelection = info.initialSelStart != info.initialSelEnd
         updatePasteAvailable()
         ui.clips = PersonalStore.clips.list()
@@ -307,6 +332,8 @@ class UnoKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegis
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         ui.inline = emptyList()
+        // Nothing is left listening once the keyboard is away.
+        endDictation(); if (labDictation) dictation.release()
         if (PersonalStore.loaded) PersonalStore.saveNow()
     }
 
@@ -924,7 +951,12 @@ class UnoKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegis
             if (ui.panel == KeyPanel.NONE) ui.selecting = false
         }
         override fun tools(open: Boolean) { ui.tools = open; if (!open && ui.panel != KeyPanel.NONE) ui.panel = KeyPanel.NONE }
-        override fun voice() { voice?.let { (id, subtype) -> runCatching { if (subtype != null) switchInputMethod(id, subtype) else switchInputMethod(id) } } }
+        override fun voice() {
+            if (labDictation && !ui.password) { startDictation(); return }
+            voice?.let { (id, subtype) -> runCatching { if (subtype != null) switchInputMethod(id, subtype) else switchInputMethod(id) } }
+        }
+        override fun dictationDone() { if (ui.dictation == DictationPhase.LISTENING) { ui.dictation = DictationPhase.WRITING; ui.dictationLevel = 0f; dictation.stop() } }
+        override fun dictationCancel() { endDictation() }
         override fun openSettings() {
             runCatching {
                 startActivity(android.content.Intent(this@UnoKeyboardService, com.jake.duolauncher.MainActivity::class.java)
@@ -975,6 +1007,32 @@ class UnoKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegis
         }
     }
 
+    /** Begins a dictation into this field: Uno Lab listens (see [DictationClient]) and the strip shows it. Nothing is written until Done. */
+    private fun startDictation() {
+        if (ui.dictation != DictationPhase.OFF) return
+        dictationField = currentInputEditorInfo
+        ui.tools = false; ui.panel = KeyPanel.NONE; ui.emojiSearch = null; ui.dictationLevel = 0f
+        // Nothing typed goes with it: the words before the cursor are only for tidying, which is not on yet (and then only from a
+        // field that may be learned from, see DictationText.contextFor).
+        if (dictation.start("", 0)) ui.dictation = DictationPhase.LISTENING
+    }
+
+    /** Stops listening and throws away whatever was heard. */
+    private fun endDictation() {
+        if (ui.dictation != DictationPhase.OFF) dictation.cancel()
+        ui.dictation = DictationPhase.OFF; ui.dictationLevel = 0f; dictationField = null
+    }
+
+    /** Puts what was said at the cursor, in the field the dictation began in and only there. */
+    private fun insertDictation(said: String) {
+        val ic = currentInputConnection
+        val here = currentInputEditorInfo
+        val same = here != null && dictationField != null && here.packageName == dictationField?.packageName && here.fieldId == dictationField?.fieldId
+        if (ic == null || !same || ui.password) return
+        val text = DictationText.fit(ic.getTextBeforeCursor(DictationText.MAX_BEFORE, 0)?.toString().orEmpty(), said)
+        if (text.isNotEmpty()) insertExternal(ic, text)
+    }
+
     /** Text from outside the keyboard (a paste or a clip): the field is re-read afterwards, since the keyboard did not type it. */
     private fun insertExternal(ic: InputConnection, text: String) {
         lastFix = null; lastSwipe = null; phantomSpace = false; autoSpace = false; touches.clear()
@@ -989,6 +1047,7 @@ class UnoKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegis
     }
 
     override fun onDestroy() {
+        if (labDictation) dictation.release()
         runCatching { clipboard?.removePrimaryClipChangedListener(clipListener) }
         if (PersonalStore.loaded) PersonalStore.saveNow()
         suggestWorker.shutdown()
@@ -1037,6 +1096,10 @@ internal interface KeyboardActions {
     fun panel(panel: KeyPanel) {}
     fun tools(open: Boolean) {}
     fun voice() {}
+    /** The dictation strip's tick: stop listening and write down what was said. */
+    fun dictationDone() {}
+    /** The dictation strip's cross: stop listening and write nothing. */
+    fun dictationCancel() {}
     fun openSettings() {}
     fun swipeStart() {}
     fun swipeMove(path: List<Pt>) {}
@@ -1109,6 +1172,10 @@ internal class KeyboardUiState {
     var tools by mutableStateOf(false)
     var clips by mutableStateOf<List<Clip>>(emptyList())
     var voice by mutableStateOf(false)
+    /** A dictation is under way: the strip is the dictation band instead of suggestions. */
+    var dictation by mutableStateOf(DictationPhase.OFF)
+    /** How loud the microphone is, 0 to 1, while listening. */
+    var dictationLevel by mutableFloatStateOf(0f)
     /** Arrow keys in the editing panel extend the selection. */
     var selecting by mutableStateOf(false)
     /** Autofill chips from the person's autofill service, shown in the strip in place of suggestions. */

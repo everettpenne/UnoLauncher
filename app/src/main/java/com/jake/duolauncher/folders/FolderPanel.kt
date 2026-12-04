@@ -74,6 +74,8 @@ internal fun FolderPanel(
     editTitle: Boolean = false,
     /** Where the folder's tile is (root px) when it is not a small folder's tile on Home: a large folder's face, which has no region of its own. */
     anchor: androidx.compose.ui.geometry.Rect? = null,
+    /** The folder's own Style, when it chose one: a folder on a Card opens as a card, so the open folder is the tile grown. */
+    ownStyle: WidgetStyle? = null,
 ) {
     // One saved value is both what the field shows and what is committed on close, so the two cannot drift apart. Saved with the
     // screen so a rotation or recreate mid-edit keeps what was typed, selection included.
@@ -163,7 +165,8 @@ internal fun FolderPanel(
             .testTag("folder-panel-content")
         // Everything on the panel is white, on a dark frosted glass: iOS's folder is that whatever the wallpaper. Under the Standard look
         // (or Reduce Transparency) it is Android's instead: a plain card in the theme's colour, with the theme's ink (see Aesthetic).
-        val asCard = com.jake.duolauncher.appearance.UnoAesthetic.material(GlassKind.REGULAR) == com.jake.duolauncher.appearance.SurfaceMaterial.CARD
+        val asCard = com.jake.duolauncher.appearance.UnoAesthetic.material(GlassKind.REGULAR) == com.jake.duolauncher.appearance.SurfaceMaterial.CARD ||
+            ownStyle == WidgetStyle.CARD
         val dark = com.jake.duolauncher.appearance.DuoAppearanceRuntime.dark
         val panelTint = if (asCard) com.jake.duolauncher.appearance.AestheticRules.cardColor(dark) else Color(0xFF1F2024)
         val panelInk = if (asCard && !dark) Color(0xFF1B1B1F) else Color.White
@@ -176,7 +179,7 @@ internal fun FolderPanel(
             CompositionLocalProvider(LocalKitInk provides panelInk) {
                 // Where the card is, for the drag: inside it an app is re-ordered, off it the app leaves the folder.
                 val card = Modifier.fillMaxWidth().aspectRatio(1f).onGloballyPositioned { drag.folderPanelBounds = it.boundsInRoot() }
-                if (glassBackdrop != null) {
+                if (glassBackdrop != null && ownStyle != WidgetStyle.CARD) {
                     Box(card.liquidGlass(glassBackdrop, FolderShape, panelTint, kind = GlassKind.REGULAR, settings = settings)) { content() }
                 } else {
                     // No glass: the plain card, as every panel is without it.

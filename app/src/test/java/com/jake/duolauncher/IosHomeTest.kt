@@ -33,10 +33,54 @@ class IosHomeTest {
     }
 
     @Test fun itScalesWithThePhone() {
-        val pixel = iosHomeGeometry(411f, 860f, labels = true)
+        // With height to spare the grid is the iPhone's at the phone's width over 393.
+        val pixel = iosHomeGeometry(411f, 1000f, labels = true)
         assertEquals(60f * 411f / 393f, pixel.iconSize, .05f)
-        // Small widgets stay square when there is height for it.
         assertEquals(2 * pixel.gridWidth / GRID_COLUMNS - pixel.widgetGapX, pixel.widgetHeight, .05f)
+        assertEquals(27.5f * 411f / 393f, pixel.gridStart + pixel.widgetGapX / 2f, .05f)
+    }
+
+    @Test fun aTallNarrowPhoneScalesTheWholeGridSoSevenRowsFit() {
+        // A Pixel 10a's safe area is about 411 x 845 dp: seven iPhone rows at 411 / 393 do not fit above the dock, so the whole grid is a
+        // little smaller instead of only its rows being squeezed.
+        val g = iosHomeGeometry(411f, 845f, labels = true)
+        val pitchX = g.gridWidth / GRID_COLUMNS
+        assertTrue(g.iconSize < 60f * 411f / 393f)
+        assertTrue(g.contentTop + GRID_ROWS * g.rowHeight + g.bottomBarReserve <= 845f + .01f)
+        // Still the iPhone's proportions: icons 60 to a row pitch of 98 and a column pitch of 90.
+        assertEquals(98f / 60f, g.rowHeight / g.iconSize, .001f)
+        assertEquals(90f / 60f, pitchX / g.iconSize, .001f)
+        // The grid is centred, with what width is left over as margin.
+        assertEquals((411f - g.gridWidth) / 2f, g.gridStart, .01f)
+    }
+
+    @Test fun aWidgetEndsWhereTheIconsOfItsLastRowEnd() {
+        // On every phone the grid can be scaled to, a small widget is square and its bottom is the bottom of its second row's icons, so a
+        // widget beside icons or a folder shares its top and its bottom with them. (It used to end about 6 dp below them on a Pixel.)
+        for ((w, h) in listOf(360f to 780f, 393f to 852f, 411f to 845f, 411f to 923f, 430f to 932f, 480f to 1000f)) {
+            val g = iosHomeGeometry(w, h, labels = true)
+            assertEquals("$w x $h bottom", g.rowHeight + g.box, g.widgetHeight, .01f)
+            assertEquals("$w x $h square", 2 * g.gridWidth / GRID_COLUMNS - g.widgetGapX, g.widgetHeight, .01f)
+        }
+    }
+
+    @Test fun aScreenTooShortSqueezesItsRowsRatherThanShrinkingTheGridFurther() {
+        // A foldable's cover, about 411 x 730: the grid is a tenth smaller than its width's scale and no more; the rows give the rest.
+        val g = iosHomeGeometry(411f, 730f, labels = true)
+        assertEquals(90f * (411f / 393f) * .9f, g.gridWidth / GRID_COLUMNS, .01f)
+        assertTrue(g.rowHeight < 98f * (411f / 393f) * .9f)
+        assertTrue(g.contentTop + GRID_ROWS * g.rowHeight + g.bottomBarReserve <= 730f + .01f)
+    }
+
+    @Test fun theDockNarrowsWithTheGrid() {
+        // Apple's 393 pt: the dock's slab is 10 pt from each side, 17.5 pt outside the widgets' edges. That distance is kept as the grid narrows.
+        val iphone = iosHomeGeometry(393f, 1000f, labels = true)
+        assertEquals(10f, iphone.dockBarSide, .01f)
+        val pixel = iosHomeGeometry(411f, 845f, labels = true)
+        val s = pixel.iconSize / 60f
+        assertEquals(pixel.gridStart + pixel.widgetGapX / 2f - 17.5f * s, pixel.dockBarSide, .01f)
+        // The dock's four apps are set in a row as wide as the grid, so each stands in a Home column.
+        assertTrue(pixel.gridWidth <= 411f - 2 * pixel.dockBarSide)
     }
 
     @Test fun aShortScreenShrinksTheRowsSoNothingRunsUnderTheDock() {

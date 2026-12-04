@@ -468,10 +468,10 @@
     <!-- What's new (WhatsNew.kt): rewrite these with each release -->
     <string name="whats_new_title">What\'s new in Uno %1$s</string>
     <string name="whats_new_done">Got it</string>
-    <string name="whats_new_1">One widget, many faces: Clock, Calendar, Battery, Notes, Tracker, Sky and Timer each gather their variants under Face in Customize. What you had placed is unchanged.</string>
-    <string name="whats_new_2">Make widgets yours: a typeface with sliders (seven new ones), a colour, the title on or off, and figures that react to a touch.</string>
-    <string name="whats_new_3">New faces: a word clock, a flip clock, analog dials, a week strip, a Sticker note, more dice, breathing patterns.</string>
-    <string name="whats_new_4">Fixes across the library: figures that read at a glance, days that change at midnight, checklists that fit, and nothing ticking off screen.</string>
+    <string name="whats_new_1">Home lines up: on the iPhone layout widgets, folders and icons share their edges, and the dock\'s apps stand in Home\'s columns.</string>
+    <string name="whats_new_2">Folder Style: hold any folder to give it its own tile (Card, Frosted, Glass or Hyper Glass). It follows Appearance until you do.</string>
+    <string name="whats_new_3">Large folders are framed like widgets, with a widget\'s corner, and no longer cover the names of the row above.</string>
+    <string name="whats_new_4">Fixed: a Big Type clock set to White ignored the Colour you chose. A colour now always colours the figures.</string>
     <!-- Island theme sharing as text -->
     <string name="island_theme_copy">Copy this theme as text</string>
     <string name="island_theme_paste">Paste a theme from text</string>
@@ -556,6 +556,8 @@
     <string name="hold_rename_folder">Rename</string>
     <string name="hold_open_folder">Open Folder</string>
     <string name="hold_edit_folder">Edit Apps</string>
+    <string name="folder_style">Folder Style</string>
+    <string name="folder_style_detail">The tile this folder is drawn on. Default follows the widget tile in Appearance, as every folder does until it chooses its own.</string>
     <string name="hold_ungroup_folder">Ungroup Apps</string>
     <string name="hold_remove_folder">Remove Folder</string>
     <string name="widget_apps">Apps</string>

@@ -60,6 +60,13 @@ internal object LockClock {
     fun tint(raw: String): Tint = Tint.entries.firstOrNull { it.name == raw } ?: Tint.WHITE
 
     /**
+     * The tint the clock is drawn in: Accent when that was chosen, and also whenever the widget has a Colour of its own (Customize's Colour
+     * row), since choosing a colour for a clock means its figures. Before this a Colour did nothing while the clock was set to White, so the
+     * figures' colour looked stuck once White had been chosen.
+     */
+    fun tint(raw: String, ownColour: Boolean): Tint = if (ownColour) Tint.ACCENT else tint(raw)
+
+    /**
      * The layout to draw from the saved [rawLayout], or, before there was one, from the old [rawStyle] (Stacked was a style then). Words
      * are English only ([WordClock]); in another [language] they fall back to a line.
      */
@@ -140,9 +147,9 @@ internal fun LockClockFace(slot: Int, onOptions: () -> Unit) {
     val now = rememberAlignedNow(TickUnit.Minute, onScreen.visible)
     val is24 = remember { android.text.format.DateFormat.is24HourFormat(context) }
     val rawStyle = WidgetData.get(slot, "style")
-    val tint = LockClock.tint(WidgetData.get(slot, "tint"))
-    val layout = LockClock.layout(WidgetData.get(slot, "layout"), rawStyle, Locale.getDefault().language)
     val persona = LocalWidgetPersona.current
+    val tint = LockClock.tint(WidgetData.get(slot, "tint"), persona.accent != AccentChoice.Default)
+    val layout = LockClock.layout(WidgetData.get(slot, "layout"), rawStyle, Locale.getDefault().language)
     val type = ClockType(WidgetTypefaces.find(persona.typeface), persona.axes, LockClock.style(rawStyle))
     val time = LockClock.time(now, is24)
     val date = LockClock.date(now)
@@ -195,7 +202,10 @@ private fun LockClockText(time: String, date: String, words: String?, layout: Lo
                 // where there is height for it (a widget two cells tall is all clock).
                 val withDate = maxHeight >= 200.dp
                 // A row is two figures, about one and a quarter of the size across: half the width each way leaves a margin beside them.
-                val size = with(density) { minOf(maxHeight * (if (withDate) .44f else .6f), maxWidth * .5f).toSp() }
+                // The old Stacked face (Bagel) was fitted at .6 of the height; a typeface chosen in Customize may draw its figures taller in
+                // their line (Kablammo's ran off the bottom of the tile), so those get a little less.
+                val tall = type.persona != null && type.persona.key != "bagel"
+                val size = with(density) { minOf(maxHeight * (if (withDate) .44f else if (tall) .52f else .6f), maxWidth * .5f).toSp() }
                 val rowHeight = with(density) { size.toDp() * .80f }
                 // Bubble's figures sit low in their line, so the block is lifted by that much to sit in the middle of the widget; other
                 // faces sit true.
@@ -349,7 +359,9 @@ internal fun LockClockChoices(slot: Int) {
     val language = Locale.getDefault().language
     val rawStyle = WidgetData.get(slot, "style")
     val layout = LockClock.layout(WidgetData.get(slot, "layout"), rawStyle, language)
-    val tint = LockClock.tint(WidgetData.get(slot, "tint"))
+    // The two colour choices agree: a Colour of its own (the Colour row below) is Accent here, and White here takes that Colour away.
+    val persona = rememberWidgetPersona(slot)
+    val tint = LockClock.tint(WidgetData.get(slot, "tint"), persona.accent != AccentChoice.Default)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("lock-clock-choices")) {
         GlassHeading(stringResource(R.string.w_choices_layout))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -367,7 +379,10 @@ internal fun LockClockChoices(slot: Int) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             LockClock.Tint.entries.forEach { option ->
                 GlassChip(option == tint, {
-                    if (option == LockClock.Tint.WHITE) WidgetData.remove(slot, "tint") else WidgetData.set(slot, "tint", option.name)
+                    if (option == LockClock.Tint.WHITE) {
+                        WidgetData.remove(slot, "tint")
+                        if (persona.accent != AccentChoice.Default) WidgetPersonas.set(slot, persona.copy(accent = AccentChoice.Default))
+                    } else WidgetData.set(slot, "tint", option.name)
                 }, { Text(stringResource(if (option == LockClock.Tint.WHITE) R.string.w_lock_tint_white else R.string.w_lock_tint_accent), maxLines = 1) },
                     Modifier.testTag("lock-clock-tint-${option.name.lowercase()}"))
             }

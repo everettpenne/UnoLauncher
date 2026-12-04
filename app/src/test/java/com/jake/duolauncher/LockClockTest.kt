@@ -18,6 +18,11 @@ class LockClockTest {
         assertEquals(LockClock.Style.CLASSIC, LockClock.style(""))
         assertEquals(LockClock.Style.SERIF, LockClock.style("SERIF"))
         assertEquals(LockClock.Tint.WHITE, LockClock.tint("PURPLE"))
+        // A Colour of the widget's own colours the figures whatever was saved: it is Accent, even over a saved (or missing) White.
+        assertEquals(LockClock.Tint.ACCENT, LockClock.tint("", ownColour = true))
+        assertEquals(LockClock.Tint.ACCENT, LockClock.tint("WHITE", ownColour = true))
+        assertEquals(LockClock.Tint.WHITE, LockClock.tint("", ownColour = false))
+        assertEquals(LockClock.Tint.ACCENT, LockClock.tint("ACCENT", ownColour = false))
     }
 
     @Test fun thePlayfulStylesAreKeptAndKnown() {

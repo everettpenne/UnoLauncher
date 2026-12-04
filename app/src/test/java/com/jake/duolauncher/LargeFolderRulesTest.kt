@@ -68,4 +68,23 @@ class LargeFolderRulesTest {
         assertEquals(1, LargeFolderRules.grid(60f, 345f, 60f).first)
         assertEquals(1 to 1, LargeFolderRules.grid(20f, 20f, 60f))
     }
+
+    @Test fun aThinTileSetsItsIconsEvenlyAlongItsLength() {
+        // A 2 by 1 folder on a Pixel: about 156 dp long with 45 dp icons. Three fit, with the same space before, between and after them.
+        val (places, gap) = LargeFolderRules.line(156f, 45f)
+        assertEquals(3, places)
+        assertEquals((156f - 3 * 45f) / 4f, gap, .001f)
+        // Never fewer than one place, however short the tile.
+        assertEquals(1, LargeFolderRules.line(30f, 45f).first)
+        // And the gap is never less than a tenth of an icon.
+        for (long in listOf(100f, 156f, 250f, 400f)) assertTrue(LargeFolderRules.line(long, 45f).second >= 4.5f - .001f)
+    }
+
+    @Test fun aLargeFolderHasAWidgetsCornerAndAThinOneAnIcons() {
+        // Two cells each way: the widget's corner, so a folder beside a widget is the same tile.
+        assertEquals(com.jake.duolauncher.appearance.Corner.WIDGET_DP, LargeFolderRules.cornerDp(155f, 155f), 0f)
+        // One icon tall: an icon's corner for that height, as a small folder's tile has.
+        assertEquals(59f * com.jake.duolauncher.appearance.Corner.ICON_FRACTION, LargeFolderRules.cornerDp(155f, 59f), .001f)
+        assertEquals(LargeFolderRules.cornerDp(155f, 59f), LargeFolderRules.cornerDp(59f, 155f), 0f)
+    }
 }

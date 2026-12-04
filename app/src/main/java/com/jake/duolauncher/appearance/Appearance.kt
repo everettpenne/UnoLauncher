@@ -65,7 +65,7 @@ class AppearanceStore(private val context: Context) {
     private fun currentSystemDark() = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
         android.content.res.Configuration.UI_MODE_NIGHT_YES
     var state by mutableStateOf(load(currentSystemDark())); private set
-    init { WidgetStyles.load(context) }
+    init { WidgetStyles.load(context); com.jake.duolauncher.FolderStyles.load(context) }
     init { DuoAppearanceRuntime.dark = state.dark; UnoAesthetic.current = state.aesthetic; UnoAesthetic.glass = state.liquidGlass }
     private fun load(systemDark: Boolean): AppearanceState {
         val mode = runCatching { AppearanceMode.valueOf(prefs.getString("mode", "LIGHT")!!) }.getOrDefault(AppearanceMode.LIGHT)
@@ -126,7 +126,7 @@ class AppearanceStore(private val context: Context) {
     fun reloadFromPreferences(systemDark: Boolean = currentSystemDark()) {
         val transientStatus = state.locationStatus
         state = load(systemDark).copy(locationStatus = transientStatus)
-        WidgetStyles.load(context)
+        WidgetStyles.load(context); com.jake.duolauncher.FolderStyles.load(context)
         // The rest of the look that lives in this file: each widget's shape, the style dial, the text font and the island's headline.
         WidgetShapes.reload(context); com.jake.duolauncher.widgets.WidgetLooks.reload(context); UnoPersonality.load(context); UnoFonts.load(context); com.jake.duolauncher.island.IslandHero.reload(context)
         DuoAppearanceRuntime.dark = state.dark

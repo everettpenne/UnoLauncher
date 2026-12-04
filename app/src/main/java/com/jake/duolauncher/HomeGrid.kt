@@ -526,16 +526,19 @@ internal fun SharedHomeGrid(
                 // A widget scales with the icons beside it (Icon Size): it grows or shrinks about its own centre by the same amount an icon grows out of
                 // its box, so its top and bottom still meet the icons' and a square widget stays square.
                 val grow = -iconInset
-                // A large folder is drawn on the icons' own grid, as an iPhone's is: its tile frames the places where icons would sit (its
-                // top-left icon exactly where an app's would be), a little margin round them, and its name goes under it like an app's label.
+                // A large folder's tile is framed as a widget is: across two columns or more its sides are a widget's sides, and its top and
+                // bottom are the top of the icons in its first row and the bottom of the icons in its last, so beside a widget the two share
+                // every edge. Across one column, or down one row, it is as wide or as tall as an icon (a small folder's tile, stretched), so it
+                // lines up with the icons above and below it. Its name goes under it like an app's label. It used to frame its icons' places
+                // with a margin outside them, which put its edges some 7 dp outside a widget's and over the names of the row above.
                 val largeFolder = placement.id == FOLDER_WIDGET && placement.page >= -1
-                val folderPad = iconSize * LargeFolderRules.PAD_FRACTION
-                val frameX = if (largeFolder) cellWidth * placement.column + (cellWidth - iconSize.dp) / 2 - folderPad.dp
+                val iconWide = largeFolder && placement.spanX == 1
+                val frameX = if (iconWide) cellWidth * placement.column + (cellWidth - iconSize.dp) / 2
                     else cellWidth * placement.column + (geometry.widgetGapX / 2f - grow).dp
-                val frameW = if (largeFolder) cellWidth * (placement.spanX - 1) + (iconSize + 2f * folderPad).dp
+                val frameW = if (iconWide) iconSize.dp
                     else (cellWidth * placement.spanX - (geometry.widgetGapX - 2f * grow).dp).coerceAtLeast(1.dp)
-                val frameY = if (largeFolder) rowTop(placement.row) + iconInset - folderPad else rowTop(placement.row) - grow
-                val frameH = if (largeFolder) rowTop(placement.row + placement.spanY - 1) - rowTop(placement.row) + iconSize + 2f * folderPad
+                val frameY = rowTop(placement.row) - grow
+                val frameH = if (largeFolder) rowTop(placement.row + placement.spanY - 1) - rowTop(placement.row) + iconSize
                     else (rowTop(placement.row + placement.spanY) - rowTop(placement.row) - gapY + 2f * grow).coerceAtLeast(48f)
                 // Where the widget goes glides there, and so does its size, so it re-flows with the icons when Home is rearranged or resized.
                 // Its corner held: the frame is drawn out to the finger (snapped size plus the finger's distance past it, see
@@ -584,14 +587,16 @@ internal fun SharedHomeGrid(
                     val subject = if (live?.shownSlot == placement.slot) live.subject else ResizeSubject.Widget(placement.slot)
                     // Its name sits where the last row's app labels do: just under the tile, in the label room the row already has. Hidden
                     // (its place kept) while its corner arc shows, which sits over it.
-                    if (largeFolder && labels) Box(Modifier.offset(x = x, y = (y + height - folderPad * .5f).dp).width(width)
+                    // As wide as a cell at least, as an app's name is, so a folder one column wide does not cut its name short.
+                    val nameWidth = maxOf(width, cellWidth)
+                    if (largeFolder && labels) Box(Modifier.offset(x = x - (nameWidth - width) / 2, y = (y + height).dp).width(nameWidth)
                         .alpha(if (arcShown(subject)) 0f else if (drag.source?.target == DropTarget.Widget(placement.slot)) .3f else 1f),
                         contentAlignment = Alignment.TopCenter) {
                         HomeLabel(LargeFolders.of(placement.slot).title)
                     }
                     if (editing && !drag.active) RemoveBadge(widgetLabel(placement.id, widgets),
                         Modifier.offset(x = x - 14.dp, y = (y - 10f).dp)) { editActions?.removeWidget?.invoke(placement.slot) }
-                    arcs += ArcFrame(subject, widgetLabel(placement.id, widgets), x, y.dp, width, height.dp, if (largeFolder) (iconSize * .3f).dp else 24.dp,
+                    arcs += ArcFrame(subject, widgetLabel(placement.id, widgets), x, y.dp, width, height.dp, if (largeFolder) LargeFolderRules.cornerDp(width.value, height).dp else 24.dp,
                         placement.spanX, placement.spanY, placement.column, placement.row, folder = largeFolder)
                 }
             }
@@ -733,7 +738,8 @@ internal fun FolderTile(folder: FolderEntry, apps: Map<String, AppEntry>, size: 
         // tile sits straight over the wallpaper, where the lens has almost nothing to bend, and the lens on every tile crashed the view tree
         // when it was torn down; under Glass it is the clear material in plain fills.
         Box(Modifier.size(size.dp)
-            .folderSurface(Corner.icon, live = false)
+            // Its own Style when it chose one (the hold menu's Folder Style); else the launcher-wide tile.
+            .folderSurface(Corner.icon, live = false, own = FolderStyles.shown(folder.id))
             .graphicsLayer { scaleX = 1f - .05f * progress; scaleY = 1f - .05f * progress; alpha = 1f - tileGone }
             .dropRegion(drag, DropTarget.Folder(folder.id), page = page, folderId = folder.id)
             .pressGlow(progress, Corner.icon)

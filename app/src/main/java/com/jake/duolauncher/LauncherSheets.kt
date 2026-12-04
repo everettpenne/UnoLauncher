@@ -474,6 +474,37 @@ private fun InflatedLookChoices(key: Int, tag: String, lookContext: android.cont
 /** Customize's tabs. */
 internal enum class CustomizeTab(val label: String) { LOOK("Look"), SIZE("Size"), ARRANGE("Arrange") }
 
+/**
+ * A folder's Style: the tile it is drawn on, for this folder alone. Default follows the launcher-wide tile (Appearance), as every folder does
+ * until it chooses; No tile is not offered, since a folder needs a container.
+ */
+@Composable
+internal fun FolderStyleSheet(name: String, ownStyle: WidgetStyle?, defaultStyle: WidgetStyle, onStyle: (WidgetStyle?) -> Unit, onClose: () -> Unit) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(com.jake.duolauncher.R.string.folder_style), style = com.jake.duolauncher.appearance.Heads.sheet,
+                    modifier = Modifier.semantics { heading() })
+                Text(name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+            GlassButton(onClick = onClose, modifier = Modifier.testTag("folder-style-done")) { Text(stringResource(com.jake.duolauncher.R.string.done)) }
+        }
+        Text(stringResource(com.jake.duolauncher.R.string.folder_style_detail), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // Default is named and drawn as Home draws it (see the widget's Style above); No tile is a folder's Frosted.
+        val drawnDefault = WidgetStyleRules.available(defaultStyle, com.jake.duolauncher.appearance.UnoAesthetic.glass,
+            com.jake.duolauncher.appearance.UnoAesthetic.hyperAvailable).let { if (it == WidgetStyle.NONE) WidgetStyle.FROSTED else it }
+        SwatchGrid(Modifier.testTag("folder-style")) {
+            SwatchTile(stringResource(com.jake.duolauncher.R.string.widget_style_default, widgetStyleName(drawnDefault)), ownStyle == null,
+                "folder-style-default", { onStyle(null) }, it) { StyleSample(drawnDefault) }
+            widgetStyleChoices().filter { style -> style != WidgetStyle.NONE }.forEach { style ->
+                SwatchTile(widgetStyleName(style), ownStyle == style, "folder-style-${style.name.lowercase()}", { onStyle(style) }, it) { StyleSample(style) }
+            }
+        }
+    }
+}
+
 /** A section's name in Customize, with a line saying what it does (or why it can't be used now). */
 @Composable
 internal fun CustomizeHeading(title: String, detail: String? = null) {

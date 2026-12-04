@@ -78,7 +78,8 @@ internal fun AnalogClockFace(slot: Int, onOptions: () -> Unit) {
                     val colour = if (mark.accent) accentColor else if (mark.major && dial == AnalogDial.Kind.DOTS) ink.primary.copy(alpha = .8f) else tick
                     when {
                         mark.numeral != null && numeralPaint != null -> {
-                            numeralPaint.color = ink.primary.toArgb()
+                            // A Colour of its own (Customize) colours the numerals; with none they are the tile's ink, as before.
+                            numeralPaint.color = (if (persona.accent != AccentChoice.Default) accentColor else ink.primary).toArgb()
                             numeralPaint.textSize = r * .24f
                             val p = at(mark.degrees, r * .74f)
                             // Centred on its point: the baseline sits half the figure's height below it.

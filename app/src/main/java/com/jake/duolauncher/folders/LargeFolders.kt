@@ -85,10 +85,12 @@ internal object LargeFolderRules {
         if (minOf(widthDp, heightDp) < 130f) Metrics(32f, 40f, 40f, false)
         else Metrics(44f, 56f, 62f, heightDp >= 130f)
 
-    /** A large folder's corner: an icon's corner grown by its margin, so the tile's curve runs parallel to its icons'. */
-    fun shape() = ContinuousShape((homeIconDp * (.23f + PAD_FRACTION)).dp)
+    /** A large folder's corner on a tile [widthDp] by [heightDp]: a widget's corner, so a folder beside a widget is the same tile; on a
+     *  tile one icon wide or tall, an icon's corner for that side, so it reads as a small folder's tile stretched. */
+    fun cornerDp(widthDp: Float, heightDp: Float): Float = minOf(Corner.WIDGET_DP, minOf(widthDp, heightDp) * Corner.ICON_FRACTION)
+    fun shape(widthDp: Float, heightDp: Float) = ContinuousShape(cornerDp(widthDp, heightDp).dp)
 
-    /** The margin round a large folder's places, as a share of Home's icon size. */
+    /** The margin inside a large folder's tile round its places, as a share of Home's icon size. */
     const val PAD_FRACTION = .12f
     /** Home's icon size, set by the grid, so a large folder's icons are Home's own size. */
     var homeIconDp by mutableFloatStateOf(60f)
@@ -105,6 +107,14 @@ internal object LargeFolderRules {
             widthDp < iconDp * 1.6f -> 1 to ((heightDp + iconDp * .15f) / line).toInt().coerceIn(1, 8)
             else -> ((widthDp + iconDp * .2f) / pitch).toInt().coerceIn(1, 8) to ((heightDp + iconDp * .2f) / pitch).toInt().coerceIn(1, 8)
         }
+    }
+
+    /** A tile one icon wide or tall, [longDp] along its length, holding icons of [iconDp]: how many places it has and the space between them,
+     *  which is also the space before the first and after the last, so the row reads as evenly set rather than two icons pushed to the ends. */
+    fun line(longDp: Float, iconDp: Float): Pair<Int, Float> {
+        val least = iconDp * .1f
+        val places = ((longDp - least) / (iconDp + least)).toInt().coerceIn(1, 8)
+        return places to (longDp - places * iconDp) / (places + 1)
     }
 
     /** The size of each icon on a face with [columns] by [rows] places in an inside of [widthDp] by [heightDp]: Home's own when there is
@@ -218,7 +228,7 @@ internal fun LargeFolderFace(slot: Int) {
         androidx.compose.animation.core.tween(120), label = "large folder icons")
     // Its own Style from Customize, when it chose one; else the launcher-wide tile, as every folder's.
     LargeFolderTile(folder.appIds.mapNotNull(apps::get), Modifier.fillMaxSize().onGloballyPositioned { bounds = it.boundsInRoot() }
-        .testTag("large-folder-$slot"), title = folder.title, iconsAlpha = { 1f - iconsGone }, ownStyle = WidgetStyles.own(slot)) { HomeAppsBridge.openFolder(slot, bounds) }
+        .testTag("large-folder-$slot"), title = folder.title, iconsAlpha = { 1f - iconsGone }, ownStyle = FolderStyles.shownLarge(slot)) { HomeAppsBridge.openFolder(slot, bounds) }
 }
 
 /**
@@ -299,21 +309,29 @@ internal fun LargeFolderTile(all: List<AppEntry>, modifier: Modifier, title: Str
     val description = if (all.isEmpty()) null
         else androidx.compose.ui.res.pluralStringResource(com.jake.duolauncher.R.plurals.large_folder_open_description, all.size, title, all.size)
     // The same material as Home's widgets and a folder's small tile (see folderSurface), so a folder grown large reads as the same folder,
-    // bigger, and a folder beside a widget is made of what the widget is. Its icons are Home's size; its name is drawn under the tile by the
-    // grid, as an app's label is.
-    Box(modifier
-        .folderSurface(LargeFolderRules.shape(), live = true, own = ownStyle)
+    // bigger, and a folder beside a widget is made of what the widget is, framed as the widget is (HomeGrid). Its icons are Home's size
+    // where there is room, set inside the tile's own margin; its name is drawn under the tile by the grid, as an app's label is.
+    BoxWithConstraints(modifier) {
+    val tileShape = remember(maxWidth, maxHeight) { LargeFolderRules.shape(maxWidth.value, maxHeight.value) }
+    Box(Modifier.fillMaxSize()
+        .folderSurface(tileShape, live = true, own = ownStyle)
         .clickable(onClick = onOpenOptions)
         .semantics { description?.let { contentDescription = it } }) {
         BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { alpha = iconsAlpha() }) {
-            // Home's icon size, and the same margin the grid gave the tile round its places, so the top-left icon is where an app's would be.
+            // Home's icon size, inside the tile's own margin (the tile is a widget's frame, so its icons are a little in from Home's columns).
             val homeIcon = LargeFolderRules.homeIconDp
+            // On a tile one small icon wide or tall (Icon Size turned down) the margin gives way first, so its icons stay 28 dp or more.
             val pad = (homeIcon * LargeFolderRules.PAD_FRACTION).coerceAtMost(minOf(maxWidth.value, maxHeight.value) / 4f)
+                .coerceAtMost(((minOf(maxWidth.value, maxHeight.value) - 28f) / 2f).coerceAtLeast(2f))
             val stretch = LocalFaceStretch.current
             val innerW = maxWidth.value - stretch.width.value - 2 * pad; val innerH = maxHeight.value - stretch.height.value - 2 * pad
-            val (columns, rows) = LargeFolderRules.grid(innerW, innerH, homeIcon)
+            // A tile one icon tall or wide is a line of places, evenly set along it; anything bigger is a grid of them.
+            val across = innerH < homeIcon * 1.6f; val down = !across && innerW < homeIcon * 1.6f
+            val lineIcon = minOf(homeIcon, if (across) innerH else innerW)
+            val (linePlaces, lineGap) = LargeFolderRules.line((if (across) innerW else innerH) + 2 * pad, lineIcon)
+            val (columns, rows) = when { across -> linePlaces to 1; down -> 1 to linePlaces; else -> LargeFolderRules.grid(innerW, innerH, homeIcon) }
             val capacity = columns * rows
-            val icon = LargeFolderRules.iconFor(innerW, innerH, columns, rows, homeIcon)
+            val icon = if (across || down) lineIcon else LargeFolderRules.iconFor(innerW, innerH, columns, rows, homeIcon)
             // More apps than room: the last place holds a little grid of the next four, as an iPhone's large folder does.
             val overflow = all.size > capacity && capacity > 1
             val shown = all.take(if (overflow) capacity - 1 else capacity)
@@ -324,12 +342,12 @@ internal fun LargeFolderTile(all: List<AppEntry>, modifier: Modifier, title: Str
                 color = (if (onCard) cardInk().color else Color.White).copy(alpha = .8f),
                 style = UnoType.caption1, modifier = Modifier.padding(pad.dp))
             val places: List<Any> = shown + (if (rest.isNotEmpty()) listOf(rest) else emptyList())
-            // Places spread evenly from the first icon's spot to the last's, so on a 2 by 2 folder they sit on Home's own columns and rows.
+            // In a grid, places spread evenly from the first icon's spot (the margin in) to the last's.
             val stepX = if (columns > 1) (innerW - icon) / (columns - 1) else 0f
             val stepY = if (rows > 1) (innerH - icon) / (rows - 1) else 0f
             places.forEachIndexed { i, place ->
-                val cx = pad + (i % columns) * stepX + (if (columns == 1) (innerW - icon) / 2 else 0f)
-                val cy = pad + (i / columns) * stepY + (if (rows == 1) (innerH - icon) / 2 else 0f)
+                val cx = if (across) lineGap + i * (icon + lineGap) else pad + (i % columns) * stepX + (if (columns == 1) (innerW - icon) / 2 else 0f)
+                val cy = if (down) lineGap + i * (icon + lineGap) else pad + (i / columns) * stepY + (if (rows == 1) (innerH - icon) / 2 else 0f)
                 // Each icon glides to its new place when the face is re-laid for another size, as Home's own icons do.
                 key(if (place is AppEntry) place.id else "more") {
                 val x by androidx.compose.animation.core.animateDpAsState(cx.dp, HomeMotion.dp, label = "folder icon x")
@@ -349,6 +367,7 @@ internal fun LargeFolderTile(all: List<AppEntry>, modifier: Modifier, title: Str
                 }
             }
         }
+    }
     }
 }
 

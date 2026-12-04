@@ -171,6 +171,8 @@ internal fun LauncherScreen(
     var sheet by rememberSaveable { mutableStateOf("") }
     var dockSlot by rememberSaveable { mutableIntStateOf(0) }
     var widgetSlot by rememberSaveable { mutableIntStateOf(0) }
+    /** The one-cell folder whose Style sheet is open ("" for a large folder's, which goes by [widgetSlot]). */
+    var styleFolderId by rememberSaveable { mutableStateOf("") }
     var widgetTargetIndex by rememberSaveable { mutableIntStateOf(Int.MIN_VALUE) }
     var widgetExactTarget by rememberSaveable { mutableStateOf(false) }
     var widgetPackage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -192,6 +194,9 @@ internal fun LauncherScreen(
     var liveResize by remember { mutableStateOf<LiveResize?>(null) }
     // The layout's revision just after two widgets were stacked (see the Edit Home Undo button).
     var stackedAtRevision by remember { mutableStateOf<Int?>(null) }
+    // A folder's own Style just carried through a resize between one cell and large (see FolderStyles), and the layout's revision just
+    // after: Undo of that resize hands the style back, so the folder that returns looks as it did. Run to put the style back.
+    var styleCarry by remember { mutableStateOf<Pair<Int, () -> Unit>?>(null) }
     var gridSizingNow by remember { mutableStateOf<WidgetGridSizing?>(null) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var appMoveMenu by rememberSaveable { mutableStateOf(false) }
@@ -695,6 +700,7 @@ internal fun LauncherScreen(
                     val slot = liveResize?.shownSlot?.takeIf { liveResize?.subject == subject } ?: model.nextWidgetSlot()
                     HomeResizeRules.enlargeFolder(base, subject.id, slot, w, h).takeIf { it != base }?.let {
                         LargeFolders.previewing = mapOf(slot to HomeResizeRules.asLarge(folder.copy(appIds = installedOnly(folder.appIds))))
+                        FolderStyles.previewSlot = slot to FolderStyles.own(subject.id)
                         LiveResize(subject, w, h, it, slot, null)
                     }
                 }
@@ -710,7 +716,9 @@ internal fun LauncherScreen(
                 when {
                     large != null && w * h == 1 -> {
                         val folder = HomeResizeRules.asFolder(resizeFolderId.value, large.copy(appIds = installedOnly(large.appIds)))
-                        HomeResizeRules.shrinkLargeFolder(base, subject.slot, folder).takeIf { it != base }?.let { LiveResize(subject, 1, 1, it, null, folder.id) }
+                        HomeResizeRules.shrinkLargeFolder(base, subject.slot, folder).takeIf { it != base }?.let {
+                            FolderStyles.previewFolder = folder.id to WidgetStyles.own(subject.slot)
+                            LiveResize(subject, 1, 1, it, null, folder.id) }
                     }
                     w == p.spanX && h == p.spanY -> LiveResize(subject, w, h, base, subject.slot, null)
                     // Things in the way are pushed aside; where they cannot be, the nearest size that fits (the frame's rubber band shows the rest).
@@ -734,15 +742,31 @@ internal fun LauncherScreen(
         liveResize = null
         ResizeStretch.pull = null
         LargeFolders.previewing = emptyMap()
+        FolderStyles.previewSlot = null; FolderStyles.previewFolder = null
         resizeFolderId.value = newFolderId()
         if (!keep) return
         val changed = when (val subject = live.subject) {
-            is ResizeSubject.Folder -> live.spanX * live.spanY > 1 && model.enlargeFolder(subject.id, live.spanX, live.spanY) != null
+            // A folder that grows or shrinks stays the same folder: its own Style goes with it, to where the other kind keeps it.
+            is ResizeSubject.Folder -> {
+                val own = FolderStyles.own(subject.id)
+                live.spanX * live.spanY > 1 && model.enlargeFolder(subject.id, live.spanX, live.spanY)?.also { slot ->
+                    WidgetStyles.set(launcherActivity, slot, own); FolderStyles.set(launcherActivity, subject.id, null)
+                    styleCarry = model.state.value.editRevision to {
+                        FolderStyles.set(launcherActivity, subject.id, own); WidgetStyles.set(launcherActivity, slot, null) }
+                } != null
+            }
             is ResizeSubject.Widget -> {
                 val p = model.placement(subject.slot)
                 when {
                     p == null -> false
-                    p.id == FOLDER_WIDGET && live.spanX * live.spanY == 1 -> model.shrinkLargeFolder(subject.slot, installedOnly(LargeFolders.of(subject.slot).appIds)) != null
+                    p.id == FOLDER_WIDGET && live.spanX * live.spanY == 1 -> {
+                        val own = WidgetStyles.own(subject.slot)
+                        model.shrinkLargeFolder(subject.slot, installedOnly(LargeFolders.of(subject.slot).appIds))?.also { id ->
+                            FolderStyles.set(launcherActivity, id, own); WidgetStyles.set(launcherActivity, subject.slot, null)
+                            styleCarry = model.state.value.editRevision to {
+                                WidgetStyles.set(launcherActivity, subject.slot, own); FolderStyles.set(launcherActivity, id, null) }
+                        } != null
+                    }
                     live.spanX != p.spanX || live.spanY != p.spanY -> model.resizeFromCorner(subject.slot, live.spanX, live.spanY)
                     else -> false
                 }
@@ -1006,7 +1030,12 @@ internal fun LauncherScreen(
                         { if (model.moveHomePage(page, 1)) scope.launch { pager.animateScrollToPage(page + 1) }; Unit }
                     },
                     // Not straight after two widgets were stacked: Undo puts the layout back but not the stack, which would show one widget twice.
-                    onUndo = if (state.canUndoEdit && state.editRevision != stackedAtRevision) {{ model.undoEdit(); UnoFeedback.play(Cue.TICK, haptic) }} else null,
+                    onUndo = if (state.canUndoEdit && state.editRevision != stackedAtRevision) {{
+                        // Undoing a folder's resize hands its own Style back to the folder that returns.
+                        val carried = styleCarry?.takeIf { it.first == state.editRevision }
+                        if (model.undoEdit()) carried?.second?.invoke()
+                        styleCarry = null
+                        UnoFeedback.play(Cue.TICK, haptic) }} else null,
                     onDone = { homeEditing = false }, modifier = barModifier)
         }
         // The iOS layout keeps the status bar's room even while the bar is hidden (in jiggle mode), so Home does not jump up as editing starts.
@@ -1346,8 +1375,12 @@ internal fun LauncherScreen(
                         else Modifier.background(Glass.copy(alpha = .32f), dockShape).border(1.dp, Color.White.copy(alpha = .3f), dockShape))
                     .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
                     .testTag("dock"), contentAlignment = Alignment.Center) {
-                    DockAppColumn(state.dock, previewLayout.dock, appsById, geometry.dockBarHeight, geometry.iconSize, drag, insertionTarget,
-                        onLaunch = onLaunchFrom, onChoose = { dockSlot = it; sheet = "dock" }, glass = controlGlass, horizontal = true)
+                    // The dock's four apps stand in Home's four columns, as an iPhone's do: the row is the grid's width, centred as the grid is.
+                    // It was the slab's own width in quarters, which put the outer two some 5 dp off the columns above them.
+                    Box(Modifier.requiredWidth(geometry.gridWidth.dp)) {
+                        DockAppColumn(state.dock, previewLayout.dock, appsById, geometry.dockBarHeight, geometry.iconSize, drag, insertionTarget,
+                            onLaunch = onLaunchFrom, onChoose = { dockSlot = it; sheet = "dock" }, glass = controlGlass, horizontal = true)
+                    }
                 }
                 // The dots show while the pages move (and a little after), and while something is being dragged; Search otherwise.
                 // Moving means between two pages: Home's own swipe drives the pager itself, so the pager's isScrollInProgress stays false.
@@ -1567,6 +1600,11 @@ internal fun LauncherScreen(
                                 })
                         }
                         "largeFolder" -> LargeFolderEditor(widgetSlot, state.apps) { sheet = "widgetActions" }
+                        // A folder's own Style, from its hold menu: a one-cell folder's is kept by its id, a large folder's with the widgets'.
+                        "folderStyle" -> if (styleFolderId.isNotEmpty()) FolderStyleSheet(state.folders.firstOrNull { it.id == styleFolderId }?.title.orEmpty(),
+                                FolderStyles.own(styleFolderId), appearance.widgetStyle, { FolderStyles.set(launcherActivity, styleFolderId, it) }) { sheet = "" }
+                            else FolderStyleSheet(LargeFolders.of(widgetSlot).title, WidgetStyles.own(widgetSlot), appearance.widgetStyle,
+                                { WidgetStyles.set(launcherActivity, widgetSlot, it) }) { sheet = "" }
                         "stackPick" -> Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)
                             .verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2014,8 +2052,11 @@ internal fun LauncherScreen(
             val items = if (largeHeld != null) listOf(
                 HoldMenuItem(Icons.Rounded.Edit, stringResource(R.string.hold_rename_folder), "hold-rename-folder") { widgetSlot = largeHeld.slot; sheet = "largeFolder"; close() },
                 HoldMenuItem(Icons.Rounded.Tune, stringResource(R.string.hold_edit_folder), "hold-edit-folder") { widgetSlot = largeHeld.slot; sheet = "largeFolder"; close() },
+                HoldMenuItem(Icons.Rounded.Palette, stringResource(R.string.folder_style), "hold-folder-style") { styleFolderId = ""; widgetSlot = largeHeld.slot; sheet = "folderStyle"; close() },
                 HoldMenuItem(Icons.Rounded.GridView, stringResource(R.string.hold_ungroup_folder), "hold-ungroup-folder") {
-                    model.ungroupLargeFolder(largeHeld.slot, installedOnly(LargeFolders.of(largeHeld.slot).appIds)); close() },
+                    // The folder is gone, and its own Style with it, so a widget placed in its slot later starts on the default.
+                    model.ungroupLargeFolder(largeHeld.slot, installedOnly(LargeFolders.of(largeHeld.slot).appIds))
+                    WidgetStyles.set(launcherActivity, largeHeld.slot, null); close() },
                 HoldMenuItem(Icons.Rounded.RemoveCircleOutline, stringResource(R.string.hold_remove_folder), "hold-remove-folder", red) { editActions.removeWidget(largeHeld.slot); close() },
             ) else if (hold.widgetSlot != null) {
                 val held = model.placement(hold.widgetSlot)
@@ -2040,8 +2081,12 @@ internal fun LauncherScreen(
             } else listOf(
                 HoldMenuItem(Icons.Rounded.Edit, stringResource(R.string.hold_rename_folder), "hold-rename-folder") { openFolderId = hold.folderId; close() },
                 HoldMenuItem(Icons.Rounded.Tune, stringResource(R.string.hold_edit_folder), "hold-edit-folder") { openFolderId = hold.folderId; close() },
-                HoldMenuItem(Icons.Rounded.GridView, stringResource(R.string.hold_ungroup_folder), "hold-ungroup-folder") { hold.folderId?.let(model::ungroupFolder); close() },
-                HoldMenuItem(Icons.Rounded.RemoveCircleOutline, stringResource(R.string.hold_remove_folder), "hold-remove-folder", red) { hold.folderId?.let(model::removeFolder); close() },
+                HoldMenuItem(Icons.Rounded.Palette, stringResource(R.string.folder_style), "hold-folder-style") { styleFolderId = hold.folderId.orEmpty(); sheet = "folderStyle"; close() },
+                // A folder that is gone takes its own Style with it.
+                HoldMenuItem(Icons.Rounded.GridView, stringResource(R.string.hold_ungroup_folder), "hold-ungroup-folder") {
+                    hold.folderId?.let { model.ungroupFolder(it); FolderStyles.set(launcherActivity, it, null) }; close() },
+                HoldMenuItem(Icons.Rounded.RemoveCircleOutline, stringResource(R.string.hold_remove_folder), "hold-remove-folder", red) {
+                    hold.folderId?.let { model.removeFolder(it); FolderStyles.set(launcherActivity, it, null) }; close() },
             )
             // The held thing's corner arc, drawn again over the veil: a widget's frame is what was held; a folder's is its tile, at the top
             // middle of the cell that was held.
@@ -2163,7 +2208,7 @@ internal fun LauncherScreen(
                     },
                     glassBackdrop = homeBackdrop.combined.takeIf { glassEnabled },
                     glassTint = glassTint.copy(alpha = .90f),
-                    settings = glassSettings, editTitle = newFolderId == id)
+                    settings = glassSettings, editTitle = newFolderId == id, ownStyle = FolderStyles.own(id))
             } ?: LaunchedEffect(id) { openFolderId = null }
         }
         // A large folder opened as a panel: the same panel a small folder opens into, over a folder made up for it from the large folder's
@@ -2184,7 +2229,7 @@ internal fun LauncherScreen(
                     onMoveOut = { appId, destination -> moveOutOfLargeFolder(slot, appId, destination) },
                     glassBackdrop = homeBackdrop.combined.takeIf { glassEnabled },
                     glassTint = glassTint.copy(alpha = .90f),
-                    settings = glassSettings,
+                    settings = glassSettings, ownStyle = WidgetStyles.own(slot),
                     // Where its face was tapped; after a recreate (the slot is saved, the place is not) the widget's own region.
                     anchor = largeFolderAnchor ?: drag.regions[DropTarget.Widget(slot)]?.bounds)
             } else {

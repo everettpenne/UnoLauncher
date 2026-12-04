@@ -5,7 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -97,6 +100,57 @@ internal object WidgetStyles {
         val edit = context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit()
         if (style == null) { edit.remove(WidgetStyleRules.key(slot)); overrides.remove(slot) }
         else { edit.putString(WidgetStyleRules.key(slot), style.name); overrides[slot] = style }
+        edit.apply()
+    }
+}
+
+/**
+ * A one-cell folder's own Style (the tile it is drawn on), for a folder that does not follow the launcher-wide tile. A large folder is placed
+ * as a widget and keeps its Style with the widgets' ([WidgetStyles]); when a folder grows or shrinks its Style is carried across. Kept in the
+ * appearance settings under a key made from the folder's id, so a backup carries it.
+ */
+internal object FolderStyles {
+    const val PREFIX = "fs_"
+    private val overrides = mutableStateMapOf<String, WidgetStyle>()
+
+    /** The settings key for [folderId] ("folder:" and a UUID): letters and digits only, as a backup's keys must be. */
+    fun key(folderId: String) = PREFIX + folderId.substringAfter(':').filter { it.isLetterOrDigit() }.take(40)
+
+    fun load(context: Context) {
+        val next = context.getSharedPreferences("appearance", Context.MODE_PRIVATE).all.mapNotNull { (key, value) ->
+            if (!key.startsWith(PREFIX)) return@mapNotNull null
+            key to (WidgetStyleRules.parse(value as? String) ?: return@mapNotNull null)
+        }.toMap()
+        overrides.keys.toList().filter { it !in next }.forEach { overrides.remove(it) }
+        overrides.putAll(next)
+    }
+
+    fun own(folderId: String): WidgetStyle? = overrides[key(folderId)]
+
+    /** While a folder is pulled between one cell and large, what is drawn is a stand-in (a large folder in a slot not yet placed, or a
+     *  one-cell folder under an id not yet saved) with no style of its own: these give it the style of the folder being resized, so a
+     *  folder on a Card stays a card under the finger. The slot or id, and its style (null: the launcher-wide tile). */
+    var previewSlot by mutableStateOf<Pair<Int, WidgetStyle?>?>(null)
+    var previewFolder by mutableStateOf<Pair<String, WidgetStyle?>?>(null)
+
+    /** The style a one-cell folder is drawn in: the resize stand-in's, else its own. */
+    fun shown(folderId: String): WidgetStyle? {
+        val preview = previewFolder
+        return if (preview != null && preview.first == folderId) preview.second else own(folderId)
+    }
+    /** The style the large folder in [slot] is drawn in: the resize stand-in's, else its own (kept with the widgets'). */
+    fun shownLarge(slot: Int): WidgetStyle? {
+        val preview = previewSlot
+        return if (preview != null && preview.first == slot) preview.second else WidgetStyles.own(slot)
+    }
+
+    /** Sets the folder's style, or clears its own choice with null so it follows the launcher-wide tile again. No tile is not kept: a
+     *  folder needs a container. */
+    fun set(context: Context, folderId: String, style: WidgetStyle?) {
+        val edit = context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit()
+        val kept = style?.takeIf { it != WidgetStyle.NONE }
+        if (kept == null) { edit.remove(key(folderId)); overrides.remove(key(folderId)) }
+        else { edit.putString(key(folderId), kept.name); overrides[key(folderId)] = kept }
         edit.apply()
     }
 }

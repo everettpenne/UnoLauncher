@@ -61,10 +61,15 @@ data class HomeGeometry(
 /**
  * The iPhone's Home grid, scaled to a phone [width] x [height] dp (the safe area). Apple's 393 pt iPhone has a 4-column grid whose widgets
  * are 158 x 158 (small), 338 x 158 (medium) and 338 x 354 (large), 27.5 pt in from each side, 22 pt apart across and 38 pt apart down, with
- * 60 pt icons. From those: a column pitch of 90 and a row pitch of 98, so two rows less one gap is a square small widget, and four columns
- * less a gap is the medium and large widgets' width. Everything is scaled by width/393 (within 0.85 to 1.15), and on a screen too short for six
- * such rows (a foldable's cover) the row pitch shrinks to fit, the icon with it if the name no longer fits under it; the widgets then are a
- * little wider than tall rather than running under the dock.
+ * 60 pt icons. From those: a column pitch of 90 and a row pitch of 98, so two rows less one gap is a square small widget, four columns
+ * less a gap is the medium and large widgets' width, and a widget ends where the icons of its last row end (98 + 60 = 158).
+ *
+ * The whole grid is one scale of that: the phone's width over 393 (at most 1.15), or less when [GRID_ROWS] such rows would not fit above
+ * the dock, as on a tall narrow phone (a Pixel's seven rows). It was scaled by the width alone and only the row pitch was squeezed to fit,
+ * which kept the widgets square but left them ending some 6 dp below the icons beside them. Scaled as a whole, a widget's top and bottom
+ * are its icons' on a phone-shaped screen, and the grid is centred with what width is left over as margin. The grid is never scaled more
+ * than a tenth below the width's scale: on a screen shorter than that (a foldable's cover) the row pitch shrinks on its own as it used to,
+ * the icon with it if the name no longer fits under it; the widgets then are a little wider than tall rather than running under the dock.
  *
  * It reuses [HomeGeometry]'s fields so the rest of Home needs no second layout: the widget band's pitch, (widgetHeight + widgetGapY) / 2, is made
  * equal to the row pitch, which turns the side layout's two-pitch grid into a uniform one everywhere it is measured.
@@ -73,21 +78,26 @@ data class HomeGeometry(
 const val PAGE_TOP_DP = 16f
 
 fun iosHomeGeometry(width: Float, height: Float, labels: Boolean, labelHeight: Float = 20f, iconScale: Float = 1f): HomeGeometry {
-    val s = (width / 393f).coerceIn(.85f, 1.15f)
-    val margin = 27.5f * s
+    // The grid starts where My feed and the App Library start (PAGE_TOP_DP), so the tops line up as the pages turn.
+    val contentTop = PAGE_TOP_DP
+    val pillHeight = 32f
+    // What the bottom takes at scale s: the dock's gap below it (6 s), the dock (an icon and its padding, 90 s) and the Search pill with a
+    // gap above and below (12 s each): 120 s + 32. The rows above need GRID_ROWS * 98 s.
+    val fitScale = (height - contentTop - pillHeight) / (GRID_ROWS * 98f + 120f)
+    // At most a tenth smaller than the width's scale: a screen shorter than that (a foldable's cover) squeezes its rows instead, as before,
+    // rather than showing a small grid between wide margins.
+    val widthScale = (width / 393f).coerceIn(.85f, 1.15f)
+    val s = minOf(widthScale, fitScale).coerceAtLeast(maxOf(.85f, widthScale * .9f))
     val gapX = 22f * s
-    val pitchX = (width - 2f * margin + gapX) / GRID_COLUMNS
+    val pitchX = 90f * s
     val gridWidth = pitchX * GRID_COLUMNS
-    val gridStart = margin - gapX / 2f
-    // The bottom: the dock (an icon and its padding), its gap above the safe area's bottom, and the Search pill above it.
+    // Centred: on Apple's 393 pt this is 27.5 pt from each side to the widgets' edges.
+    val gridStart = ((width - gridWidth) / 2f).coerceAtLeast(0f)
+    val margin = gridStart + gapX / 2f
     var icon = 60f * s
     val dockBottom = 6f * s
     val dockHeight = icon + 30f * s
-    val pillHeight = 32f
     val pillGap = 12f * s
-    // The grid starts where My feed and the App Library start (PAGE_TOP_DP), so the tops line up as the pages turn. It was 14 dp scaled with
-    // the screen (about 14.6 dp on a Pixel 10a), a little above those pages' 16.
-    val contentTop = PAGE_TOP_DP
     val reserve = dockBottom + dockHeight + pillGap + pillHeight + pillGap
     val fitPitch = (height - contentTop - reserve) / GRID_ROWS
     val pitchY = minOf(98f * s, fitPitch).coerceAtLeast(48f)
@@ -99,10 +109,12 @@ fun iosHomeGeometry(width: Float, height: Float, labels: Boolean, labelHeight: F
     val widgetHeight = 2f * pitchY - gapY
     val box = icon
     icon = box * iconScale.coerceIn(.6f, 1.25f)
+    // The dock's slab keeps Apple's distance outside the widgets' edges (27.5 less 10 on the 393 pt iPhone), so it narrows with the grid.
+    val dockSide = (margin - 17.5f * s).coerceAtLeast(6f)
     return HomeGeometry(expanded = false, homeWidth = width, gridWidth = gridWidth, iconSize = icon, iconBox = box, rowHeight = pitchY,
         widgetHeight = widgetHeight, contentTop = contentTop, dockTop = 0f, dockHeight = dockHeight, dockRowHeight = dockHeight,
         gridStart = gridStart, widgetGapX = gapX, widgetGapY = gapY, ios = true, dockBarHeight = dockHeight, dockBarBottom = dockBottom,
-        dockBarSide = 10f * s, pillHeight = pillHeight, pillGap = pillGap)
+        dockBarSide = dockSide, pillHeight = pillHeight, pillGap = pillGap)
 }
 
 /**

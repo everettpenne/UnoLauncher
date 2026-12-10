@@ -69,7 +69,7 @@ internal object SettingsSearch {
         SettingEntry("Hide Words", CustomizationPage.ISLAND_NOTIFICATIONS, "island block filter peek notifications containing"),
         SettingEntry("Paused Media", CustomizationPage.ISLAND_SHOWS, "island resume minutes music podcasts"),
         SettingEntry("Island Widget", CustomizationPage.ISLAND_EXTRAS, "widget in the island"),
-        SettingEntry("Island Apps", CustomizationPage.ISLAND_EXTRAS, "apps allowed linked timeout"),
+        SettingEntry("Island Apps", CustomizationPage.ISLAND_NOTIFICATIONS, "apps allowed linked timeout per app notifications turn off mute quiet"),
         SettingEntry("Island Preview", CustomizationPage.ISLAND, "demo try see watch example"),
         SettingEntry("Line Up with Status Bar", CustomizationPage.STATUS_GRID, "island icons clipped cut calibrate align gaps"),
         SettingEntry("Tidy the Status Bar", CustomizationPage.STATUS_GRID, "hide icons adb icon_blacklist alarm bluetooth nfc rotate"),
@@ -163,6 +163,6 @@ internal object SettingsSearch {
         CustomizationPage.PRIVACY_DATA -> "Privacy"
         CustomizationPage.ISLAND_SHOWS -> "What It Shows"
         CustomizationPage.ISLAND_NOTIFICATIONS -> "Island Notifications"
-        CustomizationPage.ISLAND_EXTRAS -> "Widget & Apps"
+        CustomizationPage.ISLAND_EXTRAS -> "Widget"
     }
 }

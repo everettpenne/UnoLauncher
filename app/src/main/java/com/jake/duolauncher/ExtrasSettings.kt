@@ -306,7 +306,7 @@ internal fun IslandSettingsGroups(actions: ExtrasActions, apps: List<AppEntry>, 
     }
     // Without notification access nothing below can happen, and the switches look like they work: say so here, with the way to fix it.
     val accessOff = !actions.hasNotificationAccess()
-    if (part == IslandPart.NOTIFICATIONS) SettingsGroup(header = "Notifications", footer = (if (accessOff) "Notification access is off, so nothing can drop down yet. Turning it on in Android's settings is the only step. " else "") + "How much a new notification shows when the island drops down for it. To show the text, Uno reads it and keeps nothing. People Only lets just messages from people drop it down. A chat that floods is quieted for a couple of minutes, and an app whose drop-downs you never open stops dropping down; it is listed below to bring back.") {
+    if (part == IslandPart.NOTIFICATIONS) SettingsGroup(header = "Notifications", footer = (if (accessOff) "Notification access is off, so nothing can drop down yet. Turning it on in Android's settings is the only step. " else "") + "How much a new notification shows when the island drops down for it. To show the text, Uno reads it and keeps nothing. People Only lets just messages from people drop it down. A chat that floods is quieted for a couple of minutes. No app is turned off for you: to stop one, uncheck it under Apps below.") {
         if (accessOff) row { ActionRow("Turn On Notification Access", "island-notification-access", onClick = actions.openNotificationAccess) }
         row { SettingsSwitch("Show Notifications", s.notificationPeek, { store.setNotificationPeek(it); demo(PreviewScene.NOTIFICATION) }, "peek-switch") }
         if (s.notificationPeek) {
@@ -318,17 +318,9 @@ internal fun IslandSettingsGroups(actions: ExtrasActions, apps: List<AppEntry>, 
     }
     // Apps whose notifications Android drops down itself, so the island holds back (island.PopupGuard): their "Pop on screen" can be turned off.
     if (s.notificationPeek && part == IslandPart.NOTIFICATIONS) PopupChannelsGroup(apps)
-    // Apps quieted for never being opened (PeekSmarts): each can be brought back, which forgets what was learned about it.
-    if (s.notificationPeek && part == IslandPart.NOTIFICATIONS) {
-        val context = androidx.compose.ui.platform.LocalContext.current
-        var quieted by remember { mutableStateOf(PeekLearning.quieted(context)) }
-        if (quieted.isNotEmpty()) SettingsGroup(header = "Quieted Automatically", footer = "These apps' drop-downs were never opened, so they stopped. Tap one to bring it back.") {
-            quieted.sorted().forEach { pkg -> row {
-                val label = apps.firstOrNull { it.packageName == pkg }?.label ?: pkg
-                ActionRow("Bring Back $label", "peek-quieted-$pkg") { PeekLearning.opened(context, pkg); quieted = PeekLearning.quieted(context) }
-            } }
-        }
-    }
+    // Each app's own switch for the island, here with the other notification settings: nothing is switched off for the person (apps used
+    // to be quieted by themselves when their drop-downs went unopened, and listed here to bring back).
+    if (part == IslandPart.NOTIFICATIONS) IslandLinksSetting(actions, apps)
     if (s.liveScores && part == IslandPart.SHOWS) SettingsGroup(header = stringResource(com.jake.duolauncher.R.string.favourite_teams), footer = stringResource(com.jake.duolauncher.R.string.favourite_teams_footer)) {
         row { Box(Modifier.padding(vertical = Space.M.dp)) {
             GlassField(s.scoreFavourites, { store.setScoreFavourites(it) }, Modifier.fillMaxWidth().testTag("score-favourites"), minLines = 1, maxLines = 2,
@@ -345,7 +337,7 @@ internal fun IslandSettingsGroups(actions: ExtrasActions, apps: List<AppEntry>, 
         row { DropdownRow("Keep For", IslandPlayback.RESUME_CHOICES_MIN.toList(), s.mediaResumeMinutes, { if (it == 1) "1 Minute" else "$it Minutes" }, "media-resume",
             optionTag = { "media-resume-$it" }) { store.setMediaResumeMinutes(it) } }
     }
-    if (part == IslandPart.EXTRAS) { IslandWidgetSetting(actions.islandWidget); IslandLinksSetting(actions, apps) }
+    if (part == IslandPart.EXTRAS) IslandWidgetSetting(actions.islandWidget)
     if (s.islandEverywhere && part == IslandPart.NOTIFICATIONS) {
         val hideOpen = rememberChecklistOpen("island-hide-over")
         val serviceOn = SystemShadeAccessibilityService.isConnected()
@@ -449,7 +441,7 @@ private fun IslandLinksSetting(actions: ExtrasActions, apps: List<AppEntry>) {
     val s = actions.store.state
     val open = rememberChecklistOpen("island-link")
     val timeouts = PeekTimeouts.parse(s.peekTimeouts)
-    SettingsGroup(header = "Apps", footer = "Every app can use the island until you uncheck it. The time is how long its notification cards stay; tap it to change.") {
+    SettingsGroup(header = "Apps", footer = "Every app's notifications and live activities come to the island until you uncheck it here. Uno never turns one off for you. The time is how long its notification cards stay; tap it to change.") {
         appChecklist(open, apps, emptySet(), "island-link", count = apps.count { IslandLinks.allowed(it.packageName, s.islandMuted) },
             isOn = { IslandLinks.allowed(it.packageName, s.islandMuted) },
             trailing = { app -> Text(PeekTimeouts.label(timeouts, app.packageName), Modifier.heightIn(min = 44.dp).clip(Corner.small)

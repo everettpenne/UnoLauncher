@@ -20,13 +20,12 @@ class PeekSmartsTest {
         assertFalse("old ones no longer count", PeekSmarts.flooding(listOf(0L, 10_000L, 20_000L, 30_000L), now = 200_000L))
     }
 
-    @Test fun anAppNeverOpenedIsQuietedAndOpeningItOnceBringsItBack() {
+    @Test fun anAppIsNeverQuietedForGoingUnopenedHoweverManyTimes() {
         var counts = emptyMap<String, Int>()
-        repeat(PeekSmarts.UNOPENED_LIMIT - 1) { counts = PeekSmarts.shown(counts, "com.shop") }
+        repeat(PeekSmarts.UNOPENED_LIMIT * 3) { counts = PeekSmarts.shown(counts, "com.shop") }
         assertFalse(PeekSmarts.quieted(counts, "com.shop"))
-        counts = PeekSmarts.shown(counts, "com.shop")
-        assertTrue(PeekSmarts.quieted(counts, "com.shop"))
-        assertFalse(PeekSmarts.quieted(PeekSmarts.opened(counts, "com.shop"), "com.shop"))
+        // What an earlier version stored for an app it had quieted no longer counts either.
+        assertFalse(PeekSmarts.quieted(PeekSmarts.parseCounts("com.shop=${PeekSmarts.UNOPENED_LIMIT}"), "com.shop"))
     }
 
     @Test fun countsSurviveBeingStored() {

@@ -365,10 +365,10 @@ private fun IslandPage(appearance: AppearanceState, extras: ExtrasActions?, apps
         if (appearance.island) row { NavRow("Style", "customization-island-style", value = IslandThemes.active.name) { onPage(CustomizationPage.ISLAND_STYLE) } }
     }
     // The rest of the island's settings, by subject: one long page of fifteen groups was hard to find anything on.
-    if (appearance.island && extras != null) SettingsGroup(footer = "What It Shows: live updates, scores, navigation, calls, paused media and the timer. Notifications: the cards that drop down, and when the island steps aside. Widget & Apps: a widget inside the island and the apps on its shortcuts.") {
+    if (appearance.island && extras != null) SettingsGroup(footer = "What It Shows: live updates, scores, navigation, calls, paused media and the timer. Notifications: the cards that drop down, a switch for each app, and when the island steps aside. Widget: a widget inside the island.") {
         row { NavRow("What It Shows", "customization-island-shows") { onPage(CustomizationPage.ISLAND_SHOWS) } }
         row { NavRow("Notifications", "customization-island-notifications", value = if (extras.store.state.notificationPeek) "On" else "Off") { onPage(CustomizationPage.ISLAND_NOTIFICATIONS) } }
-        row { NavRow("Widget & Apps", "customization-island-extras") { onPage(CustomizationPage.ISLAND_EXTRAS) } }
+        row { NavRow("Widget", "customization-island-extras") { onPage(CustomizationPage.ISLAND_EXTRAS) } }
     }
     if (extras != null) IslandSettingsGroups(extras, apps, IslandPart.MAIN)
 }

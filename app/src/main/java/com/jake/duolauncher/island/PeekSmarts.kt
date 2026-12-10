@@ -1,12 +1,13 @@
 package com.jake.duolauncher.island
 
 /**
- * Which notifications drop the island down, beyond the person's own switches: only conversations when they ask (People Only), a chat that
- * floods is quieted for a while, and an app whose drop-downs are never opened stops dropping down by itself (listed in settings, and
- * brought back with a tap). Everything is learned and kept on the phone, from notifications Uno already reads. Pure, so it is unit-tested.
+ * Which notifications drop the island down, beyond the person's own switches: only conversations when they ask (People Only), and a chat
+ * that floods is quieted for a while. An app is never switched off for the person: it used to stop dropping down once ten of its
+ * drop-downs went unopened, and came back only from a list in settings, which read as notifications going missing. Each app has its own
+ * switch instead (Island settings, Notifications, Apps; IslandLinks). Pure, so it is unit-tested.
  */
 internal object PeekSmarts {
-    /** A drop-down from an app this many times in a row, never opened, and its drop-downs stop. */
+    /** The most an app's unopened drop-downs were counted to, when they were counted (see [quieted]). */
     const val UNOPENED_LIMIT = 10
     /** This many drop-downs from one app inside [BURST_WINDOW_MS] is a flood: the app is quiet for [BURST_QUIET_MS]. */
     const val BURST_COUNT = 4
@@ -33,22 +34,22 @@ internal object PeekSmarts {
     fun shown(counts: Map<String, Int>, pkg: String): Map<String, Int> = counts + (pkg to ((counts[pkg] ?: 0) + 1).coerceAtMost(UNOPENED_LIMIT))
     /** After a notification from [pkg] was opened (from the island or the shade): it is wanted after all. */
     fun opened(counts: Map<String, Int>, pkg: String): Map<String, Int> = counts - pkg
-    /** Whether [pkg] has been quieted by never being opened. */
-    fun quieted(counts: Map<String, Int>, pkg: String): Boolean = (counts[pkg] ?: 0) >= UNOPENED_LIMIT
+    /** Whether [pkg] has been quieted by never being opened: never, any more. Whatever was counted before is ignored, so an app that had
+     *  been quieted drops down again. The notification listener still asks, so the answer stays here. */
+    @Suppress("UNUSED_PARAMETER")
+    fun quieted(counts: Map<String, Int>, pkg: String): Boolean = false
 }
 
-/** Where PeekSmarts' unopened counts live: the extras preferences, so the settings page lists quieted apps and can bring them back. */
+/** Where the unopened counts lived (the extras preferences, "peekUnopened"). Nothing is counted now: the listener and the island still
+ *  report a drop-down shown or opened, and the first report clears what an earlier version stored. */
 internal object PeekLearning {
     private const val KEY = "peekUnopened"
-    private fun prefs(context: android.content.Context) = context.getSharedPreferences("extras", android.content.Context.MODE_PRIVATE)
-    private fun update(context: android.content.Context, change: (Map<String, Int>) -> Map<String, Int>) {
-        val p = prefs(context)
-        val next = change(PeekSmarts.parseCounts(p.getString(KEY, null)))
-        p.edit().putString(KEY, PeekSmarts.serializeCounts(next)).apply()
+    private fun clear(context: android.content.Context) {
+        val p = context.getSharedPreferences("extras", android.content.Context.MODE_PRIVATE)
+        if (p.contains(KEY)) p.edit().remove(KEY).apply()
     }
-    fun shown(context: android.content.Context, pkg: String) = update(context) { PeekSmarts.shown(it, pkg) }
-    fun opened(context: android.content.Context, pkg: String) = update(context) { PeekSmarts.opened(it, pkg) }
-    /** The apps quieted for never being opened. */
-    fun quieted(context: android.content.Context): Set<String> =
-        PeekSmarts.parseCounts(prefs(context).getString(KEY, null)).filterValues { it >= PeekSmarts.UNOPENED_LIMIT }.keys
+    @Suppress("UNUSED_PARAMETER")
+    fun shown(context: android.content.Context, pkg: String) = clear(context)
+    @Suppress("UNUSED_PARAMETER")
+    fun opened(context: android.content.Context, pkg: String) = clear(context)
 }

@@ -445,7 +445,9 @@ private sealed interface AskView {
     class Act(val action: QuickAction, val app: AppEntry? = null, val contacts: List<ContactPhone> = emptyList()) : AskView
     /** [search]: what a "Search the web" row under the card would look for, or null for no row. [awaiting]: the text is a question
      *  from the agent that the next words typed can answer. */
-    data class Answer(val text: String, val done: Boolean, val error: String? = null, val search: String? = null, val awaiting: Boolean = false) : AskView
+    data class Answer(val text: String, val done: Boolean, val error: String? = null, val search: String? = null, val awaiting: Boolean = false,
+        /** The words came from the person's remote model, not from the phone. Only ever true for an answer to a question. */
+        val remote: Boolean = false) : AskView
     /** What was asked is understood but can't be done here ([why]); [settings]: turning something on in search settings would fix it. */
     data class Info(val why: String, val settings: Boolean = false) : AskView
     /** A plan that leaves the phone: the exact steps, waiting for a yes. */
@@ -734,7 +736,7 @@ internal fun Spotlight(
             is AssistantSession.State.Running -> askView = AskView.Thinking
             is AssistantSession.State.Failed -> askView = AskView.Answer("", done = true, error = s.why)
             is AssistantSession.State.Ready -> askView = if (s.actionJson == null) {
-                AnswerText.clean(s.answer.orEmpty())?.let { AskView.Answer(it, done = true, search = AnswerText.searchFor(s.query, it)) } ?: AskView.Info(AnswerText.UNCLEAR)
+                AnswerText.clean(s.answer.orEmpty())?.let { AskView.Answer(it, done = true, search = AnswerText.searchFor(s.query, it), remote = AnswerSource.remote) } ?: AskView.Info(AnswerText.UNCLEAR)
             } else when (val outcome = AssistantIntent.read(s.actionJson, s.query)) {
                 is AssistantIntent.Outcome.Cannot -> AskView.Info(outcome.why)
                 is AssistantIntent.Outcome.None -> null
@@ -1351,6 +1353,13 @@ internal fun HandoffRow(target: HandoffTarget, ink: Color, modifier: Modifier = 
     }
 }
 
+/** Whether a question would be tried on the person's remote model first, read again when its settings change. */
+@Composable
+private fun remoteReady(): Boolean {
+    val context = LocalContext.current
+    return remember(RemoteModelStore.revision) { RemoteModelStore.ready(context) }
+}
+
 /** The Ask Qwen part of the results: the row to ask, then what came back (an action row, or the answer card). */
 private fun androidx.compose.foundation.lazy.LazyListScope.askItems(view: AskView?, query: String, state: AssistantState, ink: Color,
     capCorner: androidx.compose.ui.unit.Dp, copied: Boolean, rateId: Long? = null, onAsk: () -> Unit, onRun: (QuickAction) -> Unit, onLaunch: (AppEntry) -> Unit,
@@ -1368,7 +1377,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.askItems(view: AskVie
     }
     when (view) {
         null -> item("ask") {
-            SpotlightRow(rowMotion(), stringResource(com.jake.duolauncher.R.string.spotlight_ask), stringResource(if (state == AssistantState.LOADING) com.jake.duolauncher.R.string.spotlight_ask_loading else com.jake.duolauncher.R.string.spotlight_ask_detail),
+            SpotlightRow(rowMotion(), stringResource(com.jake.duolauncher.R.string.spotlight_ask), stringResource(if (state == AssistantState.LOADING) com.jake.duolauncher.R.string.spotlight_ask_loading
+                else if (remoteReady()) com.jake.duolauncher.R.string.spotlight_ask_detail_remote else com.jake.duolauncher.R.string.spotlight_ask_detail),
                 "spotlight-ask", false, ink, onAsk) { mark(Icons.Rounded.AutoAwesome) }
         }
         // The asking row, the answer being written and the finished answer are one item, with the card at one place in it, so the text's
@@ -1379,7 +1389,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.askItems(view: AskVie
             // Cleaning trims the end; keep a trailing space, which tells the reveal the last word is complete.
             val live = if (finished != null) null else AssistantSession.streamed.takeIf { it.isNotBlank() }?.let { raw ->
                 AnswerText.clean(raw)?.let { if (raw.last().isWhitespace()) "$it " else it } }
-            if (finished == null && live == null) SpotlightRow(rowMotion(), stringResource(com.jake.duolauncher.R.string.spotlight_asking), stringResource(if (state == AssistantState.LOADING) com.jake.duolauncher.R.string.spotlight_ask_loading else com.jake.duolauncher.R.string.spotlight_ask_on_phone),
+            if (finished == null && live == null) SpotlightRow(rowMotion(), stringResource(com.jake.duolauncher.R.string.spotlight_asking), stringResource(if (state == AssistantState.LOADING) com.jake.duolauncher.R.string.spotlight_ask_loading
+                // A question being answered may already be on its way to the remote model: the row does not say "on this phone" then.
+                else if (remoteReady() && AssistantSession.state is AssistantSession.State.Running) com.jake.duolauncher.R.string.spotlight_ask_remote_first
+                else com.jake.duolauncher.R.string.spotlight_ask_on_phone),
                 "spotlight-ask-thinking", false, ink, {}) {
                 // While Qwen thinks, Material's shape-morphing loader where the mark was: the loader My feed already shows at these
                 // levels (the one thing this round gives Balanced). Calm keeps the still mark.
@@ -1389,6 +1402,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.askItems(view: AskVie
             }
             else AnswerCard(rowMotion(), finished?.text ?: live.orEmpty(), done = finished?.done ?: false, error = finished?.error, ink = ink,
                 capCorner = capCorner, copied = copied, onCopy = onCopy, onContinue = onContinue,
+                // Whose words these are belongs to this card's own turn: a finished answer carries it, and one still being written is
+                // the remote model's only while a question (never a task) is being answered. A task's question or result is the phone's.
+                remote = finished?.remote ?: (AnswerSource.remote && AssistantSession.state is AssistantSession.State.Running),
                 // Once it is finished, whatever it is: an answer, a question back, a refusal or a failure.
                 rateId = rateId.takeIf { finished?.done == true })
         }.also {
@@ -1485,7 +1501,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.askItems(view: AskVie
  *  one still being written, under the same list key, so the card carries on growing rather than being replaced when the answer completes. */
 @Composable
 private fun AnswerCard(modifier: Modifier, text: String, done: Boolean, error: String?, ink: Color, capCorner: androidx.compose.ui.unit.Dp,
-    copied: Boolean, onCopy: (String) -> Unit, onContinue: () -> Unit, rateId: Long? = null) {
+    copied: Boolean, onCopy: (String) -> Unit, onContinue: () -> Unit, rateId: Long? = null, remote: Boolean = false) {
             // Styled like the smart answer above it: a faint plate, tap to copy. While the answer is written, each word falls softly into place
             // and a faint glow turns round the card's edge (AnswerReveal); with Android's animations off, it simply appears.
             val context = LocalContext.current
@@ -1496,7 +1512,9 @@ private fun AnswerCard(modifier: Modifier, text: String, done: Boolean, error: S
                 .answerGlow(glowing = !done && error == null, shape = cardShape, animate = animate)
                 .clickable(enabled = done && text.isNotBlank()) { onCopy(text) }
                 .padding(horizontal = 16.dp, vertical = 12.dp).testTag("spotlight-ask-answer")) {
-                Text(stringResource(com.jake.duolauncher.R.string.spotlight_ask_answer_by), color = ink.copy(alpha = .7f), style = UnoType.caption1)
+                // Who is answering: Uno Lab on the phone, or the person's own remote model once its first word has arrived.
+                Text(stringResource(if (remote) com.jake.duolauncher.R.string.spotlight_ask_answer_remote else com.jake.duolauncher.R.string.spotlight_ask_answer_by),
+                    color = ink.copy(alpha = .7f), style = UnoType.caption1, modifier = Modifier.testTag("spotlight-ask-source"))
                 when {
                     text.isNotBlank() -> RevealText(text, streaming = !done, ink = ink, style = UnoType.body, animate = animate, modifier = Modifier.testTag("spotlight-ask-text"))
                     error == null -> Text(stringResource(com.jake.duolauncher.R.string.spotlight_ask_thinking), color = ink.copy(alpha = .6f), style = UnoType.body)

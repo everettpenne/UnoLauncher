@@ -304,6 +304,9 @@
     <string name="spotlight_ask_on_phone">On this phone</string>
     <string name="spotlight_ask_suggested">Suggested by Qwen</string>
     <string name="spotlight_ask_answer_by">Qwen · on this phone</string>
+    <string name="spotlight_ask_answer_remote">Your remote model · off this phone</string>
+    <string name="spotlight_ask_detail_remote">Answered by your remote model, or on this phone</string>
+    <string name="spotlight_ask_remote_first">Your remote model first, then this phone</string>
     <string name="spotlight_ask_thinking">Thinking…</string>
     <string name="spotlight_ask_continue">Continue in Uno Lab</string>
     <string name="spotlight_open_search_settings">Opens search settings</string>

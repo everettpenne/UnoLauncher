@@ -1,5 +1,6 @@
 package com.jake.duolauncher
 
+import androidx.compose.ui.focus.onFocusChanged
 import com.jake.duolauncher.island.PreviewScene
 
 import androidx.compose.ui.res.stringResource
@@ -144,7 +145,7 @@ private fun AssistantGroups(actions: ExtrasActions, store: ExtrasStore, s: Extra
     val context = androidx.compose.ui.platform.LocalContext.current
     val labPresent = remember { com.jake.duolauncher.search.LocalAssistant.isAvailable(context) }
     if (!labPresent) SettingsGroup(footer = "The assistant is Qwen, a model that runs on this phone inside Uno Lab, a separate app. Uno Lab is not installed, so there is nothing to switch on here yet.") {}
-    if (labPresent) SettingsGroup(footer = "Adds an Ask Qwen row to search for questions nothing else answers. Only when you tap it, the words you typed go to Uno Lab, which answers on this phone with no network. A suggested action runs only when you tap it.") {
+    if (labPresent) SettingsGroup(footer = "Adds an Ask Qwen row to search for questions nothing else answers. Only when you tap it, the words you typed go to Uno Lab, which answers on this phone with no network (or to a remote model of your own, only if you set one up below). A suggested action runs only when you tap it.") {
         row { SettingsSwitch("Local assistant (Uno Lab)", s.localAssistant, store::setLocalAssistant, "local-assistant-switch") }
     }
     if (labPresent && s.localAssistant) SettingsGroup(footer = "When you ask for something to be done (a timer, a note, opening an app), Qwen does it and says what it did, with Undo where it can be taken back. Anything that leaves the phone, such as a reply to a message, shows exactly what will be sent and waits for your tap. Needs Uno Lab 0.3.9 or later.") {
@@ -154,11 +155,12 @@ private fun AssistantGroups(actions: ExtrasActions, store: ExtrasStore, s: Extra
     if (labPresent && s.localAssistant) {
         com.jake.duolauncher.search.ChatStore.load(context)
         val kept = com.jake.duolauncher.search.ChatLog.listed(com.jake.duolauncher.search.ChatStore.chats).size
-        SettingsGroup(footer = "What you ask and what Qwen answers or does is kept on this phone, so a conversation can be read back and carried on: pull down under an answer in search. It is never backed up or sent anywhere. Delete one conversation there, or all of them here. The assistant log below, if you keep one, is separate and has its own delete.") {
+        SettingsGroup(footer = "What you ask and what Qwen answers or does is kept on this phone, so a conversation can be read back and carried on: pull down under an answer in search. It is never backed up. The last three exchanges go with your next question to whichever model answers it (Uno Lab on this phone, or your remote model if you set one up); nothing else of it is sent anywhere. Delete one conversation there, or all of them here. The assistant log below, if you keep one, is separate and has its own delete.") {
             row { ValueRow("Conversations kept", kept.toString(), "chat-count") }
             row { ActionRow("Delete all conversations", "chat-delete-all", enabled = kept > 0, destructive = true) { com.jake.duolauncher.search.ChatStore.deleteAll(context) } }
         }
     }
+    if (labPresent && s.localAssistant) RemoteModelGroup()
     if (labPresent && s.localAssistant) AssistantLogGroup()
     if (labPresent && s.localAssistant) AssistantContextGroups(actions, store, s)
 }
@@ -216,7 +218,7 @@ private fun AssistantContextGroups(actions: ExtrasActions, store: ExtrasStore, s
     var expanded by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     val sources = com.jake.duolauncher.search.context.PhoneContext.sources
     SettingsGroup(footer = "With each question, Uno sends Qwen the facts it points at, read from this phone at that moment: the date and time " +
-        "always, and, for example, your battery or calendar only for a question about them. They go to Uno Lab, on this phone, for that question only, and are " +
+        "always, and, for example, your battery or calendar only for a question about them. They go to Uno Lab, on this phone (or to your remote model, if you have set one up), for that question only, and are " +
         "never stored or sent over the network. Messages, headlines, the clipboard and — when Uno Lab is the system assistant — what was on your screen " +
         "when it opened are written by others, so they are marked as quotes, and no facts go with a request Qwen may turn into an action.") {
         row { ActionRow(if (expanded) "Hide What Qwen Can See" else "What Qwen Can See (${sources.count { it.id !in s.contextOff }} of ${sources.size} on)",
@@ -700,5 +702,62 @@ private fun SensorLogGroup(store: ExtrasStore, s: ExtrasState) {
             } }
         }
         if (entries.isNotEmpty()) row { ActionRow("Clear Log", "sensor-log-clear", onClick = { com.jake.duolauncher.island.SensorLog.clear(context); revision++ }) }
+    }
+}
+
+
+/**
+ * The person's own model on a machine of theirs (search.RemoteModel): a switch, off until they turn it on, and the address, model
+ * name and key they type. The footer says what is sent and where, since this is the one way a question leaves the phone. The key is
+ * never shown again once saved.
+ */
+@Composable
+internal fun RemoteModelGroup() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // Read again whenever a setting is saved.
+    val saved = remember(com.jake.duolauncher.search.RemoteModelStore.revision) { com.jake.duolauncher.search.RemoteModelStore.settings(context) }
+    SettingsGroup(header = "Remote Model", footer = "Answers come from a model of your own, on a computer you run, in place of Uno Lab. " +
+        "With this on, your question, the recent conversation and everything under What Qwen Can See (which can include text other people wrote, " +
+        "such as notifications) are sent to the address you enter here, over https, and nowhere else. Tasks are still done by Uno Lab on this phone, and " +
+        "Uno Lab answers when your computer can't be reached. The key is stored sealed on this phone and is not in settings backups." +
+        (saved.missing?.let { " Not in use yet: $it" } ?: "") +
+        // Why the last question went to Uno Lab instead, so a wrong key is not mistaken for a computer that is asleep.
+        (com.jake.duolauncher.search.RemoteModelStore.lastProblem?.takeIf { saved.missing == null }?.let { " Last question: Uno Lab answered, because $it." } ?: "")) {
+        row { SettingsSwitch("Remote model", saved.enabled, { com.jake.duolauncher.search.RemoteModelStore.setEnabled(context, it) }, "remote-model-switch") }
+        if (saved.enabled) {
+            row { SettingsField("Address", saved.address, "https://…/v1", "remote-model-address") { com.jake.duolauncher.search.RemoteModelStore.setAddress(context, it) } }
+            row { SettingsField("Model", saved.model, "The model's name", "remote-model-name") { com.jake.duolauncher.search.RemoteModelStore.setModel(context, it) } }
+            row { SettingsField("API key", "", if (saved.hasKey) "Saved. Type to replace" else "Paste or type it", "remote-model-key", secret = true) {
+                if (it.isNotBlank()) com.jake.duolauncher.search.RemoteModelStore.setKey(context, it) } }
+            if (saved.hasKey) row { ActionRow("Forget the key", "remote-model-forget", destructive = true) { com.jake.duolauncher.search.RemoteModelStore.setKey(context, "") } }
+        }
+    }
+}
+
+/** One line of text to fill in, saved when the keyboard's Done is pressed or the field is left. A secret one is shown as dots and never refilled. */
+@Composable
+private fun SettingsField(title: String, value: String, hint: String, tag: String, secret: Boolean = false, onSave: (String) -> Unit) {
+    var text by remember(value) { mutableStateOf(value) }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    // The colour the row's own label is drawn in, so what is typed reads on the card whatever the theme.
+    val ink = androidx.compose.material3.LocalContentColor.current
+    val save = { if (text != value) onSave(text); if (secret) text = "" }
+    // Leaving the page without pressing Done still saves what was typed.
+    val latest by androidx.compose.runtime.rememberUpdatedState(text)
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { if (latest != value && latest.isNotBlank()) onSave(latest) } }
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.padding(end = Space.L.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            if (text.isEmpty()) Text(hint, color = ink.copy(alpha = .5f), maxLines = 1)
+            androidx.compose.foundation.text.BasicTextField(text, { text = it.replace("\n", "") }, singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(color = ink, textAlign = androidx.compose.ui.text.style.TextAlign.End, fontSize = UnoType.body.fontSize),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(ink),
+                visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false,
+                    keyboardType = if (secret) androidx.compose.ui.text.input.KeyboardType.Password else androidx.compose.ui.text.input.KeyboardType.Uri,
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { save(); focus.clearFocus() }),
+                modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) save() }.testTag(tag))
+        }
     }
 }

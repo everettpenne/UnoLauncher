@@ -62,8 +62,9 @@ internal fun SearchPanel(
 ) {
     // Uno Lab's assistant, only with the setting on and Lab (signed with its own key) installed; Spotlight binds it while open.
     val assistantOn = extras?.localAssistant == true
-    val assistant = remember(assistantOn) {
-        if (assistantOn && LocalAssistant.isAvailable(context)) LocalAssistant(context) else null
+    // With the person's remote model switched on it answers in front of Uno Lab (Assistants); a change to its settings makes a new client.
+    val assistant = remember(assistantOn, RemoteModelStore.revision) {
+        if (assistantOn && LocalAssistant.isAvailable(context)) Assistants.create(context) else null
     }
     // The phone's facts for the assistant, read from the latest state whenever a question is asked.
     val latestLauncher by rememberUpdatedState(launcher)

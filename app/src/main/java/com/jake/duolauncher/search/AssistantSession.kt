@@ -56,6 +56,7 @@ internal object AssistantSession {
     var asked by mutableStateOf<String?>(null)
 
     private var client: AssistantClient? = null
+    private var clientRevision = 0
     /** Device tests put a stand-in assistant here; the app never sets it. */
     @androidx.annotation.VisibleForTesting internal var clientForTests: AssistantClient? = null
     /** Kept so clearing the result can take its card off the island. */
@@ -77,11 +78,13 @@ internal object AssistantSession {
     /** Writes a turn into the chat history (when it has words to keep) and the assistant log under one id, and returns it. */
     private fun keep(app: Context, t: Turn, route: String, outcome: String, reply: String, chat: Boolean): Long {
         val id = AssistantLog.newId()
-        if (chat) ChatStore.record(app, t.query, reply, ChatTurn.Kind.ANSWER, id)
-        AssistantLog.record(app, LogEntry(id = id, route = route, said = t.query, context = t.shown,
+        if (chat) ChatStore.record(app, t.query, reply, ChatTurn.Kind.ANSWER, id, remote = AnswerSource.remote)
+        // Which model answered is in the route, so a rated answer is never put down to the wrong one.
+        AssistantLog.record(app, LogEntry(id = id, route = if (route == "answer" && AnswerSource.remote) "answer_remote" else route, said = t.query, context = t.shown,
             // Word for word as the model wrote it: the action reading first, when one was asked for, then the answer.
             raw = listOfNotNull(t.actionJson, t.written.toString().takeIf { it.isNotEmpty() }),
             reply = reply, outcome = outcome, ms = System.currentTimeMillis() - t.t0))
+
         return id
     }
     private var current: Turn? = null
@@ -102,7 +105,9 @@ internal object AssistantSession {
     fun start(context: Context, query: String, phoneContext: String) {
         val app = context.applicationContext
         appContext = app
-        val c = clientForTests ?: client ?: LocalAssistant(app).also { client = it }
+        // The client is kept between turns, and made again when the remote model's settings have changed since it was made.
+        if (clientRevision != RemoteModelStore.revision) { client?.close(); client = null; clientRevision = RemoteModelStore.revision }
+        val c = clientForTests ?: client ?: Assistants.create(app).also { client = it }
         c.open()
         // The turn being replaced is let go of before it is cancelled: on Main.immediate its cancellation runs here, inside cancel(),
         // and it must already see that it is no longer the current turn (or it unbinds the client this turn has just opened).
@@ -115,6 +120,7 @@ internal object AssistantSession {
         asked = query
         logId = null
         resetStream()
+        AnswerSource.remote = false
         state = State.Running(query)
         publish(app)
         // What this turn has written so far, kept here and not only in the shared stream, so a turn replaced mid-answer can still be

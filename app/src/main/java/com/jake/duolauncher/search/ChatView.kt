@@ -283,6 +283,8 @@ internal fun ChatBody(modifier: Modifier, ink: Color, m: ChatMetrics, listing: B
                 // The reply's words start on the text edge, the same line the header and the field's text start on.
                 Column(Modifier.animateItem().padding(start = (m.edge - m.inset).dp, top = m.gapWithin.dp).widthIn(max = m.replyMax.dp).testTag("spotlight-chat-reply")) {
                     Text(turn.reply, color = ink.copy(alpha = if (turn.kind == ChatTurn.Kind.REFUSED) .7f else 1f), style = UnoType.body)
+                    // An answer that came from the person's own machine says so; one with no mark was written on the phone.
+                    if (turn.remote) Text(stringResource(R.string.spotlight_ask_answer_remote), color = ink.copy(alpha = .4f), style = UnoType.caption2)
                     // The time is said where it means something: after a pause, and on the last.
                     if (ChatLayout.stamped(past, i)) Text(ChatPull.ago(turn.atMs, now), color = ink.copy(alpha = .4f), style = UnoType.caption2)
                     // A turn the log has can be judged here too, long after its card has gone (its entry has the turn's own time).

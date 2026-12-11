@@ -105,6 +105,8 @@ class SystemShadeAccessibilityService : AccessibilityService() {
     companion object {
         private var instance = WeakReference<SystemShadeAccessibilityService>(null)
         internal fun isConnected() = instance.get() != null
+        /** The connected service has its island window up (see [syncIsland]); for the status readout. */
+        internal fun drawsIsland() = instance.get()?.islandHost != null
         /** The connected service, for search over other apps: its window type sits above the status bar, as the island's does, and it can
          *  take the one screenshot search's glass bends (see search.AssistOverlay). */
         internal fun connected(): SystemShadeAccessibilityService? = instance.get()

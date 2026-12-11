@@ -24,7 +24,7 @@ class IslandStatusTest {
         assertTrue(only(good.copy(mediaDetails = false)).startsWith("Media Details is off"))
         assertTrue(only(good.copy(accessGranted = false, listenerConnected = false)).startsWith("Notification access is off"))
         assertTrue(only(good.copy(listenerConnected = false)).startsWith("Notification access is on but"))
-        assertTrue(only(good.copy(overOtherApps = false, homeOverlay = false)).startsWith("Over Other Apps is off"))
+        assertTrue(only(good.copy(overOtherApps = false)).startsWith("Over Other Apps is off"))
         assertTrue(only(good.copy(serviceEnabled = false, serviceConnected = false, overlayDrawn = false)).startsWith("Uno's accessibility service is off"))
         assertTrue(only(good.copy(overlayDrawn = false)).contains("is not drawing the island"))
         assertTrue(only(good.copy(otherUno = "com.jake.duolauncher.dev")).startsWith("Another Uno (com.jake.duolauncher.dev)"))

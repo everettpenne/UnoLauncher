@@ -72,8 +72,8 @@ internal object IslandStatus {
         }
         if (s.playerUnchecked) add("The app that is playing is unchecked under Island > Notifications > Apps.")
         if (s.otherUno != null) add("Another Uno (${s.otherUno}) also has its accessibility service on. Its island is drawn over this one's and takes its taps.")
-        if (!s.overOtherApps && !s.homeOverlay) add("Over Other Apps is off. In the iPhone layout the island then sits under Android's status bar, which takes its taps.")
-        else if (!s.serviceEnabled) add("Uno's accessibility service is off in Android's settings, so the island cannot be drawn over the status bar or other apps, and taps do not reach it.")
+        if (!s.overOtherApps) add("Over Other Apps is off, so the island shows on Home only: not over the player, the map or any other app.")
+        if (!s.serviceEnabled) add("Uno's accessibility service is off in Android's settings. The island is then drawn under Android's status bar, and in the iPhone layout the bar takes its taps.")
         else if (!s.serviceConnected || !s.overlayDrawn) add("Uno's accessibility service is on in Android's settings but is not drawing the island. Turning the service off and on again restarts it.")
         if (s.sideways) add("The phone is sideways: only the leading activity shows, with no capsules beside it.")
         if (s.activitiesShown < s.activities) add("An activity has stepped aside because its own app is in front (Step Aside in Its App).")
@@ -160,9 +160,10 @@ internal object IslandStatus {
         )
     }
 
-    /** The accessibility service has its island window up. It stays up while the island steps aside for a settings sheet or search, so a
-     *  reading taken on the settings page still says whether the service is drawing. */
-    fun drawn(): Boolean = IslandRuntime.overlayActive
+    /** The accessibility service has its island window up, asked of the service itself. (IslandRuntime.overlayActive is not used: turning
+     *  Over Other Apps off marks it false while the service goes on drawing the Home island.) The window stays up while the island steps
+     *  aside for a settings sheet or search, so a reading taken on the settings page still says whether the service is drawing. */
+    fun drawn(): Boolean = SystemShadeAccessibilityService.drawsIsland()
 
     private const val BASE_PACKAGE = "com.jake.duolauncher"
 }

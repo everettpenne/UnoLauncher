@@ -9,6 +9,7 @@ class DuoApplication : Application() {
         com.jake.duolauncher.appearance.UnoPersonality.load(this)
         com.jake.duolauncher.appearance.SystemWallpaperSync.start(this)
         com.jake.duolauncher.island.IslandOwnApp.migrate(this)
+        com.jake.duolauncher.island.IslandStatusLog.start()
     }
 
     /** The system's light/dark switch: keep Android's lock screen wallpaper in step with the launcher (see SystemWallpaperSync). */

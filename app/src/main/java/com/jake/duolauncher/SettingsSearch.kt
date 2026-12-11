@@ -70,6 +70,7 @@ internal object SettingsSearch {
         SettingEntry("Paused Media", CustomizationPage.ISLAND_SHOWS, "island resume minutes music podcasts"),
         SettingEntry("Island Widget", CustomizationPage.ISLAND_EXTRAS, "widget in the island"),
         SettingEntry("Island Apps", CustomizationPage.ISLAND_NOTIFICATIONS, "apps allowed linked timeout per app notifications turn off mute quiet"),
+        SettingEntry("Island Status", CustomizationPage.ISLAND, "diagnose fault broken not working media artwork controls copy report"),
         SettingEntry("Island Preview", CustomizationPage.ISLAND, "demo try see watch example"),
         SettingEntry("Line Up with Status Bar", CustomizationPage.STATUS_GRID, "island icons clipped cut calibrate align gaps"),
         SettingEntry("Tidy the Status Bar", CustomizationPage.STATUS_GRID, "hide icons adb icon_blacklist alarm bluetooth nfc rotate"),

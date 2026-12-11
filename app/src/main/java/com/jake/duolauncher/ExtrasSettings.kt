@@ -368,6 +368,7 @@ internal fun IslandSettingsGroups(actions: ExtrasActions, apps: List<AppEntry>, 
         com.jake.duolauncher.R.string.what_shows_where_intro, com.jake.duolauncher.R.string.what_shows_where_ongoing,
         com.jake.duolauncher.R.string.what_shows_where_notification, com.jake.duolauncher.R.string.what_shows_where_system,
         com.jake.duolauncher.R.string.what_shows_where_privacy, com.jake.duolauncher.R.string.what_shows_where_time).map { stringResource(it) }.joinToString("\n")) {}
+    if (part == IslandPart.MAIN) IslandStatusGroup(store)
     // Developer HUD: only offered by debuggable builds, so a release build has neither the switch nor the overlay.
     if (part == IslandPart.MAIN && context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
         val hudPrefs = remember { context.getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE) }

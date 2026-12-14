@@ -152,11 +152,11 @@ internal object AssistantIntent {
     }
 
     private val actionWords = Regex(
-        """\b(timers?|alarms?|stopwatches?|torch|flash ?light|focus|do not disturb|dnd|ringer|silent|vibrat\w*|volume|brightness|wi-?fi|bluetooth|airplane|notes?|reminders?|remind|call|text|message|open|launch|play|pause|skip|snooze|dismiss|calendar|events?|wake me|wake up)\b""",
+        """\b(timers?|alarms?|stopwatch(?:es)?|torch|flash ?light|focus|do not disturb|dnd|ringer|silent|vibrat\w*|volume|brightness|wi-?fi|bluetooth|airplane|notes?|reminders?|remind|call|text|message|open|launch|play|pause|skip|snooze|dismiss|calendar|events?|wake me|wake up)\b""",
         RegexOption.IGNORE_CASE)
 
     private val commandStart = Regex(
-        """^(set|start|stop|cancel|turn|open|launch|call|text|message|remind|add|make|play|pause|snooze|dismiss|note|remember|create|wake|count|time|reply|dial)\b""",
+        """^(set|start|stop|reset|cancel|turn|open|launch|call|text|message|remind|add|make|play|pause|snooze|dismiss|note|remember|create|wake|count|time|reply|dial)\b""",
         RegexOption.IGNORE_CASE)
     private val politeStart = Regex("""^(?:(?:please|pls|hey|ok|okay|hi|qwen|uno)[\s,]+)+""", RegexOption.IGNORE_CASE)
     private val requestStart = Regex("""^(can|could|would|will)\s+you\b""", RegexOption.IGNORE_CASE)

@@ -304,6 +304,12 @@
     <string name="spotlight_ask_on_phone">On this phone</string>
     <string name="spotlight_ask_suggested">Suggested by Qwen</string>
     <string name="spotlight_ask_answer_by">Qwen · on this phone</string>
+    <string name="spotlight_ask_stop">Stop</string>
+    <string name="spotlight_ask_stop_progress">%1$d of up to %2$d steps done</string>
+    <string name="remote_consent_title">Send this to your remote model?</string>
+    <string name="remote_consent_body">Your question, the recent conversation, facts from this phone (which can include text other people wrote, such as notifications), what you asked it to remember, and what the phone finds while it works on a task will go to the computer you set up, and nowhere else. Choose Send and you won\'t be asked again; you can turn that off in Search settings under Remote Model.</string>
+    <string name="remote_consent_no">Keep on phone</string>
+    <string name="remote_consent_yes">Send</string>
     <string name="spotlight_ask_answer_remote">Your remote model · off this phone</string>
     <string name="spotlight_ask_detail_remote">Answered by your remote model, or on this phone</string>
     <string name="spotlight_ask_remote_first">Your remote model first, then this phone</string>
@@ -471,10 +477,10 @@
     <!-- What's new (WhatsNew.kt): rewrite these with each release -->
     <string name="whats_new_title">What\'s new in Uno %1$s</string>
     <string name="whats_new_done">Got it</string>
-    <string name="whats_new_1">Uno Launcher can now update Uno Lab. In Settings, General, Uno Lab Updates: check, download and install. The checksum and Uno Lab\'s signing key are verified first.</string>
-    <string name="whats_new_2">Uno Lab itself still has no network access. Its own update button (Uno Lab 0.4.1 and later) opens that page here.</string>
-    <string name="whats_new_3">Nothing is downloaded until you tap Download (about 210 MB), and Uno Lab is never updated automatically.</string>
-    <string name="whats_new_4">Also recent: Remote Model, in Assistant settings, lets Ask Qwen be answered by a model on a computer of your own.</string>
+    <string name="whats_new_1">With Remote Model and tasks on, the assistant can work through a task in up to five steps. Each step is still carried out and checked on this phone, and Stop ends it.</string>
+    <string name="whats_new_2">Uno asks before anything is sent to your remote model. Send is remembered; turn Send Without Asking off under Remote Model to be asked each time.</string>
+    <string name="whats_new_3">Say \u201cremember that\u2026\u201d and the assistant keeps it on this phone for later answers. See and delete them in Assistant settings, Memories.</string>
+    <string name="whats_new_4">Also recent: Uno Launcher can update Uno Lab, in Settings, General, Uno Lab Updates.</string>
     <!-- Island theme sharing as text -->
     <string name="island_theme_copy">Copy this theme as text</string>
     <string name="island_theme_paste">Paste a theme from text</string>

@@ -26,6 +26,12 @@ internal object GroundingLogic {
     private val word = Regex("""[\p{L}\p{N}']+""")
 
     private const val MAX_REPLIES = 4
+    private val peopleLine = Regex("""(?m)^People: (.*)$""")
+    private val person = Regex("""^(.*) \(([^()]*)\)$""")
+
+    /** The people a `<known>` block names, read back from it ("People: Sam Patel (555 0142); Ana (555 0177)"). */
+    fun peopleIn(known: String): List<KnownPerson> = peopleLine.find(known)?.groupValues?.get(1).orEmpty().split("; ")
+        .mapNotNull { each -> person.find(each.trim())?.let { KnownPerson(it.groupValues[1].trim(), it.groupValues[2].trim()) } }
     private val replyWords = setOf("reply", "respond", "answer", "tell", "say", "write", "text", "message")
 
     /** Whether a request reads as wanting to answer a message. */
@@ -93,6 +99,14 @@ internal object GroundingLogic {
         }
         return out.take(MAX_PEOPLE)
     }
+
+    /** Every word of a request that could be part of a name, for a planner that asked to look someone up: more than [namesIn]
+     *  tries, which wants a verb for reaching someone or a capital letter ("write back to mateo" has neither). */
+    fun wordsToLookUp(query: String): List<String> = Regex("""[\p{L}']+""").findAll(query.lineSequence().first()).map { it.value }
+        .filter { it.length >= 3 && it.lowercase() !in notNames && it.lowercase() !in lookStop }.distinctBy { it.lowercase() }.take(4).toList()
+
+    private val lookStop = setOf("write", "send", "give", "get", "drop", "line", "ring", "saying", "say", "says", "phone", "text", "call", "message", "email", "note",
+        "back", "when", "you", "can", "way", "late", "running", "see", "the", "and", "for", "with", "about")
 
     /** The request the loop runs, with the grounded names folded in. */
     fun planning(

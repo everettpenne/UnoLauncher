@@ -1,5 +1,8 @@
 package com.jake.duolauncher.search.agent
 
+import com.jake.duolauncher.search.agent.tools.MemoryForgetTool
+import com.jake.duolauncher.search.agent.tools.MemorySaveTool
+
 /**
  * Things the assistant can do that the launcher recognises by itself: no model is asked, so they are instant, and they are not in the
  * catalogue the planner is sent ([ToolRegistry.builtIn]), so the planner trained on that catalogue sees exactly what it was trained on.
@@ -13,7 +16,21 @@ package com.jake.duolauncher.search.agent
  * for a yes, Undo works, and the turn goes into the conversation and the assistant log (route `direct`).
  */
 internal object DirectSkills {
-    val tools: List<Tool> = listOf(ReminderTool, StyleTool, UnoSettingsTool)
+    val tools: List<Tool> = listOf(ReminderTool, StyleTool, UnoSettingsTool, MemorySaveTool, MemoryForgetTool)
+
+    // ---- "remember that I'm vegetarian", "forget what I said about my partner" ------------------------------------------------
+    // Something to do later ("remember to call Sam") is a reminder or a note, not a fact to keep, and is left to the planner.
+    // Said about the person ("remember that…", "remember I'm…", "remember my…"). Any other "remember…" ("remember the boiler is
+    // serviced in May") is still the planner's, which writes it down as a note, as it was trained to.
+    private val rememberThat = Regex("""^(?:(?:remember|keep in mind|don't forget|do not forget)(?: that|:) |(?:remember|keep in mind) (?=(?:i|i'm|i am|i've|my|we|our)\b))(?!to )(.{3,})$""", RegexOption.IGNORE_CASE)
+    private val forgetThat = Regex("""^forget (?:that |about |what i (?:said|told you) about |what you (?:know|remember) about )(.{3,})$""", RegexOption.IGNORE_CASE)
+    private fun memory(q: String): Step? {
+        forgetThat.matchEntire(q)?.let { return Step(MemoryForgetTool, Params(mapOf("text" to it.groupValues[1].trim()))) }
+        val what = rememberThat.matchEntire(q)?.groupValues?.get(1)?.trim() ?: return null
+        // "remember this" / "remember that" on their own point at something else: nothing to keep.
+        if (what.lowercase() in setOf("this", "that", "it", "me")) return null
+        return com.jake.duolauncher.search.MemoryLogic.clean(what)?.let { Step(MemorySaveTool, Params(mapOf("text" to it))) }
+    }
 
     private val polite = Regex("""^(?:(?:please|pls|hey|ok|okay|hi|qwen|uno)[\s,]+)+""", RegexOption.IGNORE_CASE)
     private val politeEnd = Regex("""[\s,]+(?:please|pls|thanks|thank you)$""", RegexOption.IGNORE_CASE)
@@ -24,7 +41,7 @@ internal object DirectSkills {
     fun read(query: String): Plan.Steps? {
         val q = plain(query)
         if (q.isEmpty() || q.contains('\n')) return null
-        val step = reminder(q) ?: style(q) ?: settings(q) ?: return null
+        val step = reminder(q) ?: style(q) ?: settings(q) ?: memory(q) ?: return null
         return Plan.Steps(listOf(step))
     }
 

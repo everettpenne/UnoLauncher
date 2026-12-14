@@ -83,6 +83,7 @@ internal object PhoneContext {
 
     val sources: List<Source> = listOf(
         Source("time", "Date, time, language and region", Group.TIME, Core.ALWAYS, emptyList(), priority = 0),
+        Source("memory", "What you asked it to remember", Group.YOURS, Core.ALWAYS, emptyList(), priority = 1),
         Source("holidays", "Public holidays", Group.TIME, Core.NO, listOf("holiday*", "day off", "bank holiday", "long weekend", "christmas", "thanksgiving", "easter")),
         Source("place", "Place you set", Group.TIME, Core.NO, listOf("where", "here", "near*", "local", "city", "town", "weather", "place")),
         Source("location", "Precise location", Group.TIME, Core.NO, listOf("where am i", "my location", "exact location", "coordinates", "gps")),
@@ -121,21 +122,36 @@ internal object PhoneContext {
         val off = env.extras()?.contextOff.orEmpty()
         val chosen = ContextPolicy.select(sources, question, action, off)
         val parts = coroutineScope {
-            chosen.map { s -> async { s to withTimeoutOrNull(TIMEOUT_MS) { runCatching { read(s.id, question, env) }.getOrNull() } } }.awaitAll()
+            chosen.map { s -> async { s to withTimeoutOrNull(TIMEOUT_MS) { runCatching { read(s.id, question, env, action) }.getOrNull() } } }.awaitAll()
         }
         ContextPolicy.assemble(parts)
+    }
+
+    /**
+     * What the sources named by [ids] say now, a line each ("- calendar: …"), for a planner that asked to look (protocol 2). Only
+     * sources that are switched on and hold nothing written by other people; one that says nothing is said to hold nothing.
+     */
+    suspend fun look(ids: List<Pair<String, String>>, question: String, env: ContextEnv): String = withContext(Dispatchers.IO) {
+        val off = env.extras()?.contextOff.orEmpty()
+        val lines = ArrayList<String>(ids.size)
+        for ((name, id) in ids) {
+            val source = sources.firstOrNull { it.id == id && !it.untrusted && it.id !in off }
+            lines += ContextText.found(name, source?.let { runCatching { read(it.id, question, env) }.getOrNull() })
+        }
+        lines.joinToString("\n")
     }
 
     private fun granted(c: Context, permission: String) = c.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
     private fun is24(c: Context) = android.text.format.DateFormat.is24HourFormat(c)
 
-    private fun read(id: String, question: String, env: ContextEnv): String? {
+    private fun read(id: String, question: String, env: ContextEnv, action: Boolean = false): String? {
         val c = env.context
         val now = ZonedDateTime.now()
         val today = now.toLocalDate()
         return when (id) {
             "screen" -> env.screen()?.trim()?.takeIf { it.isNotEmpty() }
+            "memory" -> com.jake.duolauncher.search.MemoryLogic.forQuestion(com.jake.duolauncher.search.MemoryStore.all(c), question, onlyAbout = action)
             "time" -> ContextText.dateTime(now, Locale.getDefault(), is24(c), WeekFields.of(Locale.getDefault()).firstDayOfWeek)
             "holidays" -> Holidays.line(Locale.getDefault().country, today)
             "place" -> env.appearance()?.let { a ->
@@ -156,7 +172,10 @@ internal object PhoneContext {
                 val nowMs = System.currentTimeMillis()
                 listOfNotNull(
                     if (IslandTools.timerActive || IslandTools.ringing) ContextText.timer(IslandTools.timerEndAt - nowMs, IslandTools.timerTotal, IslandTools.ringing) else null,
-                    if (IslandTools.stopwatchStarted) ContextText.stopwatch(IslandTools.elapsedMs(nowMs), IslandTools.swRunning) else null,
+                    // A stopwatch that is going is live. One left stopped with time on it is not: it went with every question for as
+                    // long as it sat there, and the assistant kept bringing it up. It is said only when the question is about it.
+                    if (IslandTools.swRunning || (IslandTools.stopwatchStarted && ContextPolicy.matches(question, listOf("stopwatch*", "timer*", "timing", "lap*"))))
+                        ContextText.stopwatch(IslandTools.elapsedMs(nowMs), IslandTools.swRunning) else null,
                 ).joinToString("\n").ifBlank { null }
             }
             "countdowns" -> unoSlots(env, UnoWidgets.COUNTDOWN).mapNotNull { slot ->
@@ -328,9 +347,9 @@ internal object PhoneContext {
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
             android.content.ContentUris.appendId(it, from); android.content.ContentUris.appendId(it, to)
         }.build()
-        val rows = ArrayList<String>()
-        c.contentResolver.query(uri, arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.ALL_DAY),
-            null, null, "${CalendarContract.Instances.BEGIN} ASC")?.use { cur ->
+        val rows = ArrayList<Triple<String, String, String?>>()
+        c.contentResolver.query(uri, arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.ALL_DAY,
+            CalendarContract.Instances.EVENT_LOCATION), null, null, "${CalendarContract.Instances.BEGIN} ASC")?.use { cur ->
             val f = DateTimeFormatter.ofPattern(if (is24(c)) "EEE d MMM HH:mm" else "EEE d MMM h:mm a", Locale.ENGLISH)
             val day = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
             while (cur.moveToNext() && rows.size < 10) {
@@ -338,9 +357,10 @@ internal object PhoneContext {
                 val begin = Instant.ofEpochMilli(cur.getLong(1))
                 val allDay = cur.getInt(2) == 1
                 val at = if (allDay) begin.atZone(ZoneId.of("UTC")).toLocalDate().format(day) + ", all day" else begin.atZone(now.zone).format(f)
-                rows += "$at: $title"
+                // Where it is, when the event says: "directions to my next meeting" has somewhere to go. One line, not long.
+                rows += Triple(at, title, cur.getString(3)?.replace('\n', ' ')?.trim()?.take(80))
             }
         }
-        return if (rows.isEmpty()) "Calendar: nothing in the next 7 days" else "Calendar (next 7 days):\n" + rows.joinToString("\n")
+        return ContextText.calendar(rows)
     }
 }

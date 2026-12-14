@@ -1,6 +1,7 @@
 package com.jake.duolauncher.search.agent.tools
 
 import com.jake.duolauncher.search.agent.*
+import com.jake.duolauncher.search.context.ContextText
 
 internal object StopwatchTool : Tool(
     name = "stopwatch",
@@ -13,7 +14,10 @@ internal object StopwatchTool : Tool(
 
     override suspend fun execute(params: Params, env: ToolEnv): ToolResult = when (params.text("action") ?: "start") {
         "stop" ->
-            if (!env.stopwatchRunning()) ToolResult(true, "The stopwatch isn't running")
+            // Stopped with time still on it: "turn it off" then means clear it, which cannot be taken back, so it is offered, not done.
+            if (!env.stopwatchRunning() && env.stopwatchStarted())
+                ToolResult(true, "Already stopped at ${ContextText.duration(env.stopwatchElapsedMs())}. Say \"reset the stopwatch\" to clear it")
+            else if (!env.stopwatchRunning()) ToolResult(true, "The stopwatch isn't running")
             else { env.toggleStopwatch(); ToolResult(true, "Stopwatch stopped", undo = { env.toggleStopwatch(); ToolResult(true, "Stopwatch running again") }) }
         "reset" ->
             if (!env.stopwatchStarted()) ToolResult(true, "The stopwatch is already at zero")

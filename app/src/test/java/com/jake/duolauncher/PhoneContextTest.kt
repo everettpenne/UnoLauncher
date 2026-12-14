@@ -98,6 +98,9 @@ class PhoneContextTest {
         assertEquals("Countdown \"Lisbon\": 23 days, until Thu 3 Dec 2026", ContextText.countdown("Lisbon", LocalDate.of(2026, 11, 10), LocalDate.of(2026, 12, 3)))
         assertEquals("Checklist: 1 of 3 done; still to do: b, c", ContextText.checklist(listOf("a" to true, "b" to false, "c" to false)))
         assertEquals("Timer: 4 min left of 10 min", ContextText.timer(240_000, 600_000, false))
+        // A stopped stopwatch must not read as one that is going.
+        assertEquals("Stopwatch: 2 min, running", ContextText.stopwatch(120_000, true))
+        assertEquals("Stopwatch: stopped at 13 min, not running", ContextText.stopwatch(13 * 60_000L, false))
     }
 
     @Test fun holidaysAreWorkedOutFromTheYear() {

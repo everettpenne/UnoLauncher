@@ -21,7 +21,10 @@ internal class AgentSession(
     private val planner: () -> Planner,
     /** The environment for this turn: re-read per run, because the panel that supplies it can be rebuilt between turns. */
     private val env: () -> ToolEnv,
-    private val tools: List<Tool> = ToolRegistry.builtIn,
+    /** The tools on offer; null for the list the planner's contract goes with ([ToolRegistry.forProtocol]). */
+    private val tools: List<Tool>? = null,
+    private val protocol: () -> Int = { AgentSessionHolder.protocol() },
+    private val look: suspend (List<LookSource>, String) -> String = { sources, query -> AgentSessionHolder.look(sources, query) },
     /** Read for each turn, so a switch flipped in settings holds from the next question. */
     private val settings: () -> AgentSettings = { AgentSettings() },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
@@ -74,6 +77,20 @@ internal class AgentSession(
     var awaiting by mutableStateOf<Awaiting?>(null)
         private set
 
+    /** A reply of this turn was written by the person's remote model, off the phone: its result says so. */
+    var remote by mutableStateOf(false)
+        private set
+    /** Planning, acting or waiting for a yes: there is something for Stop to stop. */
+    val working: Boolean get() = state is AgentState.Planning || state is AgentState.Acting || state is AgentState.Confirming
+    private var loopNow: AgentLoop? = null
+    /** Stop, pressed while a turn is under way: nothing more is planned or run, and the turn ends with what it had already done
+     *  (which can still be undone). Nothing to do with a turn that is over. */
+    fun stop() {
+        if (!working) return
+        loopNow?.stop()
+        gate?.complete(false)
+        gate = null
+    }
     private var job: Job? = null
     private var expiry: Job? = null
     private var gate: CompletableDeferred<Boolean>? = null
@@ -175,10 +192,14 @@ internal class AgentSession(
         val settings = settings()
         val env = env()
         // Only what the phone can do right now is offered: a tool whose capability is missing is not in the catalogue at all.
-        val tools = ToolRegistry.available(env.capabilities(), tools)
-        val executor = Executor(env, settings)
+        val plannerNow = planner()
+        // A planner with a contract of its own (the remote model's) is asked under that one; the phone's follows the model it has.
+        val protocol = plannerNow.protocol ?: protocol()
+        remote = false
+        val tools = ToolRegistry.available(env.capabilities(), tools ?: ToolRegistry.forProtocol(protocol))
+        val executor = if (protocol >= Catalogue.V2) Executor(env, settings, maxSteps = Catalogue.MAX_STEPS_V2, maxPerTool = Executor.MAX_PER_TOOL_V2) else Executor(env, settings)
         val loop = AgentLoop(
-            planner = planner(),
+            planner = plannerNow,
             executor = executor,
             tools = tools,
             settings = settings,
@@ -188,8 +209,11 @@ internal class AgentSession(
                 gate = waiting
                 waiting.await()
             },
-            onState = { state = it; log("state ${it::class.simpleName}: $it"); publish() },
+            onState = { remote = plannerNow.remote; state = it; log("state ${it::class.simpleName}: $it"); publish() },
+            protocol = protocol,
+            facts = look,
         )
+        loopNow = loop
         val grounding = groundingNow
         job = scope.launch {
             val started = clock()
@@ -216,8 +240,11 @@ internal class AgentSession(
             val planned = loop.plan?.steps.orEmpty()
             val used = ran.map { com.jake.duolauncher.search.LoggedTool(it.step.tool.name, shown(it.step.params), it.result.ok, it.result.say, it.ms) } +
                 planned.drop(ran.size).map { com.jake.duolauncher.search.LoggedTool(it.tool.name, shown(it.params), null) }
-            log(com.jake.duolauncher.search.LogEntry(id = id, route = route, said = asked.trim(), request = sent, context = facts, grounding = known,
-                catalogue = Catalogue.hash(tools), raw = loop.replies.toList(), tools = used, reply = summary.orEmpty(),
+            remote = plannerNow.remote
+            // A turn a remote model planned is kept apart in the log: it says nothing about how the phone's own planner did. So is one
+            // Uno Lab planned after the remote model could not: its catalogue below is the remote contract's, not what Uno Lab was shown.
+            log(com.jake.duolauncher.search.LogEntry(id = id, route = if (plannerNow.remote) route + "_remote" else if (plannerNow.protocol != null) route + "_fallback" else route, said = asked.trim(), request = sent, context = facts, grounding = known,
+                catalogue = Catalogue.hash(tools, protocol), raw = loop.replies.toList(), tools = used, reply = summary.orEmpty(),
                 outcome = when (outcome) {
                     is AgentOutcome.Done -> if (planOnly && ran.isEmpty()) "planned" else "done"
                     is AgentOutcome.Asks -> "asked"

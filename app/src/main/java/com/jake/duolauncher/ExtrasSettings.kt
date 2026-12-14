@@ -161,6 +161,7 @@ private fun AssistantGroups(actions: ExtrasActions, store: ExtrasStore, s: Extra
         }
     }
     if (labPresent && s.localAssistant) RemoteModelGroup()
+    if (labPresent && s.localAssistant) MemoriesGroup()
     if (labPresent && s.localAssistant) AssistantLogGroup()
     if (labPresent && s.localAssistant) AssistantContextGroups(actions, store, s)
 }
@@ -716,21 +717,46 @@ internal fun RemoteModelGroup() {
     val context = androidx.compose.ui.platform.LocalContext.current
     // Read again whenever a setting is saved.
     val saved = remember(com.jake.duolauncher.search.RemoteModelStore.revision) { com.jake.duolauncher.search.RemoteModelStore.settings(context) }
-    SettingsGroup(header = "Remote Model", footer = "Answers come from a model of your own, on a computer you run, in place of Uno Lab. " +
-        "With this on, your question, the recent conversation and everything under What Qwen Can See (which can include text other people wrote, " +
-        "such as notifications) are sent to the address you enter here, over https, and nowhere else. Tasks are still done by Uno Lab on this phone, and " +
-        "Uno Lab answers when your computer can't be reached. The key is stored sealed on this phone and is not in settings backups." +
+    SettingsGroup(header = "Remote Model", footer = "Answers and the planning of tasks come from a model of your own, on a computer you run, with Uno Lab behind it. " +
+        "With this on, your question, the recent conversation, everything under What Qwen Can See (which can include text other people wrote, " +
+        "such as notifications), what you asked it to remember and, for a task, what each step did are sent to the address you enter here, over https, " +
+        "and nowhere else. A task is planned there in up to five steps, each carried out and checked on this phone; anything that leaves the phone " +
+        "still waits for your yes, and Stop ends it. Uno Lab takes over when your computer can't be reached. The first time, Uno asks before anything is sent; " +
+        "choosing Send turns on Send Without Asking. Turn that off to be asked again. The key is stored sealed on this phone and is not in settings backups." +
         (saved.missing?.let { " Not in use yet: $it" } ?: "") +
         // Why the last question went to Uno Lab instead, so a wrong key is not mistaken for a computer that is asleep.
         (com.jake.duolauncher.search.RemoteModelStore.lastProblem?.takeIf { saved.missing == null }?.let { " Last question: Uno Lab answered, because $it." } ?: "")) {
         row { SettingsSwitch("Remote model", saved.enabled, { com.jake.duolauncher.search.RemoteModelStore.setEnabled(context, it) }, "remote-model-switch") }
         if (saved.enabled) {
+            row { SettingsSwitch("Send without asking", com.jake.duolauncher.search.RemoteModelStore.shareAllowed(context),
+                { com.jake.duolauncher.search.RemoteModelStore.setShare(context, it) }, "remote-model-share") }
             row { SettingsField("Address", saved.address, "https://…/v1", "remote-model-address") { com.jake.duolauncher.search.RemoteModelStore.setAddress(context, it) } }
             row { SettingsField("Model", saved.model, "The model's name", "remote-model-name") { com.jake.duolauncher.search.RemoteModelStore.setModel(context, it) } }
             row { SettingsField("API key", "", if (saved.hasKey) "Saved. Type to replace" else "Paste or type it", "remote-model-key", secret = true) {
                 if (it.isNotBlank()) com.jake.duolauncher.search.RemoteModelStore.setKey(context, it) } }
             if (saved.hasKey) row { ActionRow("Forget the key", "remote-model-forget", destructive = true) { com.jake.duolauncher.search.RemoteModelStore.setKey(context, "") } }
         }
+    }
+}
+
+/** What the assistant was asked to remember: every one can be read and deleted here, and they stay on this phone. */
+@Composable
+private fun MemoriesGroup() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) { com.jake.duolauncher.search.MemoryStore.all(context) }
+    val memories = com.jake.duolauncher.search.MemoryStore.items
+    var armed by remember { mutableStateOf(false) }
+    SettingsGroup(header = "Memories", footer = "Lasting things you ask the assistant to keep (\"remember that I'm vegetarian\"), so later answers can use them. " +
+        "They are kept in the launcher's private storage on this phone and are not in settings backups. A few go with each question (the ones it is about first) " +
+        "like any other fact from this phone, so with the remote model on they go there too. \"Forget that…\" removes one, as does a tap here. " +
+        "Switch them off for questions under What Qwen Can See.") {
+        if (memories.isEmpty()) row { ValueRow("Nothing remembered yet", "", "memories-empty") }
+        memories.asReversed().take(com.jake.duolauncher.search.MemoryLogic.MAX).forEach { memory ->
+            row { ActionRow("Forget: " + memory.text, "memory-forget", destructive = false) { com.jake.duolauncher.search.MemoryStore.remove(context, memory); armed = false } }
+        }
+        if (memories.isNotEmpty()) row { ActionRow(if (armed) "Forget all ${memories.size}?" else "Forget everything", "memories-clear", destructive = true) {
+            if (armed) { com.jake.duolauncher.search.MemoryStore.clear(context); armed = false } else armed = true
+        } }
     }
 }
 

@@ -104,6 +104,8 @@ internal object SettingsSearch {
         SettingEntry("Keep an assistant log", CustomizationPage.ASSISTANT, "qwen log responses thumbs up down rate feedback tool use export save file improve training"),
         SettingEntry("Let Qwen do tasks", CustomizationPage.ASSISTANT, "assistant agent actions timer note open app reply do it for me"),
         SettingEntry("Remote model", CustomizationPage.ASSISTANT, "assistant own model server computer address api key llm openai endpoint self hosted"),
+        SettingEntry("Send without asking", CustomizationPage.ASSISTANT, "remote model consent ask before sending off the phone privacy popup share information"),
+        SettingEntry("Memories", CustomizationPage.ASSISTANT, "assistant remember forget memory facts about me saved on phone"),
         SettingEntry("Ask before every action", CustomizationPage.ASSISTANT, "assistant agent confirm tap first permission"),
         // My Feed (once called News Feed: "news" still finds it)
         SettingEntry("My Feed", CustomizationPage.FEED, "news feed rss headlines articles opml"),

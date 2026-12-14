@@ -39,6 +39,7 @@ class AssistantSmartsTest {
         override fun stopwatchRunning() = running
         override fun stopwatchStarted() = started
         override fun resetStopwatch() { running = false; started = false }
+        override fun stopwatchElapsedMs() = if (started) 13 * 60_000L else 0L
         override fun toggleTorch(): Boolean { lit = !lit; return lit }
         override fun setTorch(on: Boolean) { lit = on }
         override fun openAlarm(hour: Int?, minute: Int?, inMinutes: Int?) { did += "alarm $hour:$minute +$inMinutes" }
@@ -296,6 +297,13 @@ class AssistantSmartsTest {
         assertEquals("The stopwatch is already running", run(StopwatchTool, phone, "action" to "start").say)
         assertTrue(phone.running)
         assertEquals("Stopwatch stopped", run(StopwatchTool, phone, "action" to "stop").say)
+        // Stopped with time on it: asked to stop again, it says where it stands and how to clear it, and clears nothing.
+        assertEquals("Already stopped at 13 min. Say \"reset the stopwatch\" to clear it", run(StopwatchTool, phone, "action" to "stop").say)
+        assertTrue(phone.started)
+        // The words it offers must reach the task path. "stopwatch" alone used not to count as an action word (the pattern only
+        // matched "stopwatche(s)"), so "reset the stopwatch" was answered in words.
+        for (said in listOf("reset the stopwatch", "Reset the stopwatch.", "I need a stopwatch", "the stopwatch, reset it"))
+            assertTrue(said, com.jake.duolauncher.search.AssistantIntent.mightBeAction(said))
         assertEquals("Stopwatch reset", run(StopwatchTool, phone, "action" to "reset").say)
         assertEquals("The stopwatch is already at zero", run(StopwatchTool, phone, "action" to "reset").say)
     }

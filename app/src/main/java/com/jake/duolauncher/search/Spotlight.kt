@@ -453,7 +453,7 @@ private sealed interface AskView {
     /** A plan that leaves the phone: the exact steps, waiting for a yes. */
     class Steps(val steps: List<String>) : AskView
     /** What the agent did, in one sentence, and whether it can be taken back. */
-    data class Done(val summary: String, val canUndo: Boolean) : AskView
+    data class Done(val summary: String, val canUndo: Boolean, /** The plan was written by the person's remote model. */ val remote: Boolean = false) : AskView
 }
 
 /** Search from anywhere on Home: a panel that grows out of the island over whatever page you are on. One box finds apps, contacts (if you
@@ -592,14 +592,40 @@ internal fun Spotlight(
     val agentSession = remember(agentEnv) {
         agentEnv?.let { env ->
             com.jake.duolauncher.search.agent.AgentSessionHolder.bind(
-                planner = { com.jake.duolauncher.search.agent.LabPlanner { assistant } },
+                planner = {
+                    val lab = com.jake.duolauncher.search.agent.LabPlanner { assistant }
+                    // The person's remote model plans when it is switched on and set up, with Uno Lab behind it; otherwise Uno Lab alone,
+                    // exactly as before. A new one each turn: it asks before sending and falls back once per turn.
+                    RemoteModelStore.config(context)?.let { remote ->
+                        com.jake.duolauncher.search.agent.RemotePlanner(lab, { com.jake.duolauncher.search.agent.AgentRouting.protocol(context) }, remote,
+                            labTools = { protocol -> com.jake.duolauncher.search.agent.ToolRegistry.available(env.capabilities(), com.jake.duolauncher.search.agent.ToolRegistry.forProtocol(protocol)) },
+                            consent = { RemoteConsent.allowed(context) }, onOutcome = { RemoteModelStore.lastProblem = it })
+                    } ?: lab
+                },
                 env = { env },
                 publish = { NotificationFeed.publishAssistant(context, System.currentTimeMillis()) },
                 settings = { com.jake.duolauncher.search.agent.AgentRouting.settings(context) },
                 searchOpen = { com.jake.duolauncher.island.IslandRuntime.state.surface.state.mode == com.jake.duolauncher.island.SurfaceMode.SEARCH },
-                record = { said, reply, kind, at -> ChatStore.record(context, said, reply, kind, at) },
+                record = { said, reply, kind, at -> ChatStore.record(context, said, reply, kind, at,
+                    remote = com.jake.duolauncher.search.agent.AgentSessionHolder.current()?.remote == true) },
                 log = { AssistantLog.record(context, it) }, logUndone = { AssistantLog.markUndone(context, it) }, newId = { AssistantLog.newId() },
             )
+        }
+    }
+    // The planner's contract and what it may look at follow the phone, read for each turn.
+    androidx.compose.runtime.SideEffect {
+        com.jake.duolauncher.search.agent.AgentSessionHolder.protocol = { com.jake.duolauncher.search.agent.AgentRouting.protocol(context) }
+        com.jake.duolauncher.search.agent.AgentSessionHolder.look = { sources, question ->
+            sources.map { source ->
+                if (source == com.jake.duolauncher.search.agent.LookSource.CONTACTS) {
+                    // The request's words looked up in the contacts, and who was found with their numbers; nothing without the permission.
+                    val people = if (!contactsEnabled) emptyList() else withContext(Dispatchers.IO) {
+                        com.jake.duolauncher.search.agent.GroundingLogic.wordsToLookUp(question).flatMap { word -> ContactActions.search(context, word, limit = 3) }.map { it.name to it.number }
+                    }
+                    com.jake.duolauncher.search.context.ContextText.found(source.id, com.jake.duolauncher.search.context.ContextText.people(people))
+                } else contextEnv?.let { env -> com.jake.duolauncher.search.context.PhoneContext.look(listOf(source.id to source.context), question, env) }
+                    ?: com.jake.duolauncher.search.context.ContextText.found(source.id, null)
+            }.joinToString("\n")
         }
     }
     val agentScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -716,8 +742,8 @@ internal fun Spotlight(
             is com.jake.duolauncher.search.agent.AgentState.Planning -> askView = AskView.Thinking
             is com.jake.duolauncher.search.agent.AgentState.Confirming -> askView = AskView.Steps(s.steps)
             is com.jake.duolauncher.search.agent.AgentState.Acting -> askView = AskView.Thinking
-            is com.jake.duolauncher.search.agent.AgentState.Done -> askView = AskView.Done(s.summary, s.canUndo)
-            is com.jake.duolauncher.search.agent.AgentState.Asking -> askView = AskView.Answer(s.question, done = true, awaiting = awaiting)
+            is com.jake.duolauncher.search.agent.AgentState.Done -> askView = AskView.Done(s.summary, s.canUndo, remote = agentSession?.remote == true)
+            is com.jake.duolauncher.search.agent.AgentState.Asking -> askView = AskView.Answer(s.question, done = true, awaiting = awaiting, remote = agentSession?.remote == true)
             is com.jake.duolauncher.search.agent.AgentState.Failed -> askView = AskView.Answer("", done = true, error = s.why, search = s.search)
             com.jake.duolauncher.search.agent.AgentState.Idle -> Unit
         }
@@ -1163,6 +1189,7 @@ internal fun Spotlight(
             }
     }
     Box(modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() }) {
+        RemoteConsentPopup()
     Box(Modifier.layout { measurable, constraints ->
             // Exactly the window's size, placed so its top-left corner is the window's (a size modifier would centre it instead).
             // The window's size, from Compose's own (observed) window info: a window added straight to the WindowManager, as the assistant's
@@ -1391,7 +1418,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.askItems(view: AskVie
                 AnswerText.clean(raw)?.let { if (raw.last().isWhitespace()) "$it " else it } }
             if (finished == null && live == null) SpotlightRow(rowMotion(), stringResource(com.jake.duolauncher.R.string.spotlight_asking), stringResource(if (state == AssistantState.LOADING) com.jake.duolauncher.R.string.spotlight_ask_loading
                 // A question being answered may already be on its way to the remote model: the row does not say "on this phone" then.
-                else if (remoteReady() && AssistantSession.state is AssistantSession.State.Running) com.jake.duolauncher.R.string.spotlight_ask_remote_first
+                else if (remoteReady() && (AssistantSession.state is AssistantSession.State.Running || agent?.working == true)) com.jake.duolauncher.R.string.spotlight_ask_remote_first
                 else com.jake.duolauncher.R.string.spotlight_ask_on_phone),
                 "spotlight-ask-thinking", false, ink, {}) {
                 // While Qwen thinks, Material's shape-morphing loader where the mark was: the loader My feed already shows at these
@@ -1408,6 +1435,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.askItems(view: AskVie
                 // Once it is finished, whatever it is: an answer, a question back, a refusal or a failure.
                 rateId = rateId.takeIf { finished?.done == true })
         }.also {
+            // A task under way can be stopped: nothing more is planned or run, and what was already done stands (and can be undone).
+            if (view is AskView.Thinking && agent?.working == true) item("ask-stop") {
+                val done = (agent.state as? com.jake.duolauncher.search.agent.AgentState.Planning)?.done ?: 0
+                SpotlightRow(rowMotion(), stringResource(com.jake.duolauncher.R.string.spotlight_ask_stop),
+                    if (done > 0) stringResource(com.jake.duolauncher.R.string.spotlight_ask_stop_progress, done, com.jake.duolauncher.search.agent.Catalogue.MAX_STEPS_V2) else "",
+                    "spotlight-ask-stop", true, ink, { agent.stop() }) { mark(Icons.Rounded.Close) }
+            }
             val answer = view as? AskView.Answer
             if (answer?.awaiting == true && query.isNotBlank() && query.trim() != agent?.asked) item("ask-reply") {
                 SpotlightRow(rowMotion(), stringResource(com.jake.duolauncher.R.string.spotlight_ask_reply, query.trim()), "", "spotlight-ask-reply", true, ink, onAsk) { mark(Icons.Rounded.Check) }
@@ -1440,8 +1474,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.askItems(view: AskVie
                 .padding(start = 16.dp, top = 10.dp, bottom = 10.dp, end = 4.dp).testTag("spotlight-ask-done"),
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
-                    Text(stringResource(com.jake.duolauncher.R.string.spotlight_ask_answer_by), color = ink.copy(alpha = .7f), style = UnoType.caption1)
+                    if (!view.remote) Text(stringResource(com.jake.duolauncher.R.string.spotlight_ask_answer_by), color = ink.copy(alpha = .7f), style = UnoType.caption1)
                     Text(view.summary, color = ink, style = UnoType.body, modifier = Modifier.testTag("spotlight-ask-done-text"))
+                    if (view.remote) RemoteNote(ink)
                     // What can be said next, so following up is found without being told.
                     Text(stringResource(com.jake.duolauncher.R.string.spotlight_ask_follow), color = ink.copy(alpha = .5f), style = UnoType.caption2)
                     RateButtons(rateId, ink, Modifier.offset(x = (-11).dp))
@@ -1513,13 +1548,16 @@ private fun AnswerCard(modifier: Modifier, text: String, done: Boolean, error: S
                 .clickable(enabled = done && text.isNotBlank()) { onCopy(text) }
                 .padding(horizontal = 16.dp, vertical = 12.dp).testTag("spotlight-ask-answer")) {
                 // Who is answering: Uno Lab on the phone, or the person's own remote model once its first word has arrived.
-                Text(stringResource(if (remote) com.jake.duolauncher.R.string.spotlight_ask_answer_remote else com.jake.duolauncher.R.string.spotlight_ask_answer_by),
+                // "Qwen · on this phone" is not said over words that were written off it; those say so underneath.
+                if (!remote) Text(stringResource(com.jake.duolauncher.R.string.spotlight_ask_answer_by),
                     color = ink.copy(alpha = .7f), style = UnoType.caption1, modifier = Modifier.testTag("spotlight-ask-source"))
                 when {
                     text.isNotBlank() -> RevealText(text, streaming = !done, ink = ink, style = UnoType.body, animate = animate, modifier = Modifier.testTag("spotlight-ask-text"))
                     error == null -> Text(stringResource(com.jake.duolauncher.R.string.spotlight_ask_thinking), color = ink.copy(alpha = .6f), style = UnoType.body)
                 }
                 if (error != null) Text(error, color = ink.copy(alpha = .7f), style = UnoType.footnote)
+                // Under the words, small and in italics: these came from the person's remote model, not from the phone.
+                if (remote && text.isNotBlank()) RemoteNote(ink)
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (done && text.isNotBlank()) Text(stringResource(if (copied) com.jake.duolauncher.R.string.spotlight_copied else com.jake.duolauncher.R.string.spotlight_tap_to_copy), Modifier.weight(1f),
                         color = ink.copy(alpha = .5f), style = UnoType.caption2)
@@ -1530,6 +1568,44 @@ private fun AnswerCard(modifier: Modifier, text: String, done: Boolean, error: S
                         color = ink.copy(alpha = .8f), style = UnoType.caption1.copy(fontWeight = FontWeight.SemiBold))
                 }
             }
+}
+
+/** The small italic line under anything the person's remote model wrote or planned. */
+@Composable
+internal fun RemoteNote(ink: Color, modifier: Modifier = Modifier) {
+    Text(stringResource(com.jake.duolauncher.R.string.spotlight_ask_answer_remote), modifier.padding(top = 2.dp).testTag("spotlight-ask-remote-note"),
+        color = ink.copy(alpha = .55f), style = UnoType.caption2.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic))
+}
+
+/**
+ * The one question before anything goes to the person's remote model ([RemoteConsent]). Drawn inside search, not as a window of its
+ * own, so it is the same over Home and over another app. A tap outside it is "Keep on phone".
+ */
+@Composable
+internal fun RemoteConsentPopup() {
+    if (!RemoteConsent.asking) return
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { RemoteConsent.answer(false) } }
+    val surface = androidx.compose.material3.MaterialTheme.colorScheme.surface
+    val ink = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
+    Box(Modifier.fillMaxSize().zIndex(30f).background(Color.Black.copy(alpha = .45f))
+        .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { RemoteConsent.answer(false) }
+        .imePadding().padding(24.dp).testTag("remote-consent"), contentAlignment = Alignment.Center) {
+        Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(Corner.xlarge).background(surface)
+            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
+            .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp)) {
+            Text(stringResource(com.jake.duolauncher.R.string.remote_consent_title), color = ink, style = UnoType.headline)
+            Spacer(Modifier.height(8.dp))
+            Text(stringResource(com.jake.duolauncher.R.string.remote_consent_body), color = ink.copy(alpha = .8f), style = UnoType.subheadline)
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+                Text(stringResource(com.jake.duolauncher.R.string.remote_consent_no), color = ink.copy(alpha = .8f), style = UnoType.subheadline.copy(fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.clip(Corner.medium).clickable(role = androidx.compose.ui.semantics.Role.Button) { RemoteConsent.answer(false) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp).testTag("remote-consent-no"))
+                Text(stringResource(com.jake.duolauncher.R.string.remote_consent_yes), color = ink, style = UnoType.subheadline.copy(fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.clip(Corner.medium).clickable(role = androidx.compose.ui.semantics.Role.Button) { RemoteConsent.answer(true) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp).testTag("remote-consent-yes"))
+            }
+        }
+    }
 }
 
 /** How a row of the results list arrives, goes and moves (see SpotlightBar). */

@@ -13,6 +13,10 @@ internal object SmallTalk {
     /** The reply for [query], or null when it is not only small talk. */
     fun replyTo(query: String): String? = replies[normalise(query)]
 
+    /** Only the courtesies ("thanks", "good night"), which are true whichever model answers. Who it is and what it can do are the
+     *  model's to say when the person's own model is the one answering: the table speaks for the one on the phone. */
+    fun courtesy(query: String): String? = replyTo(query)?.takeIf { it == THANKS || it == BYE || it == GREETINGS }
+
     /** Lowercased, with punctuation and spacing flattened: "  Hello,  Qwen! " is "hello qwen". Apostrophes stay: "what's". */
     fun normalise(query: String): String =
         query.lowercase().replace(Regex("""[^\p{L}\p{N}\s']"""), " ").replace(Regex("""\s+"""), " ").trim()

@@ -18,7 +18,8 @@ internal object StopwatchTool : Tool(
             if (!env.stopwatchRunning() && env.stopwatchStarted())
                 ToolResult(true, "Already stopped at ${ContextText.duration(env.stopwatchElapsedMs())}. Say \"reset the stopwatch\" to clear it")
             else if (!env.stopwatchRunning()) ToolResult(true, "The stopwatch isn't running")
-            else { env.toggleStopwatch(); ToolResult(true, "Stopwatch stopped", undo = { env.toggleStopwatch(); ToolResult(true, "Stopwatch running again") }) }
+            // What it stopped at is part of what was done: it is what "how long was that?" is answered from.
+            else { env.toggleStopwatch(); ToolResult(true, "Stopwatch stopped at ${ContextText.duration(env.stopwatchElapsedMs())}", undo = { env.toggleStopwatch(); ToolResult(true, "Stopwatch running again") }) }
         "reset" ->
             if (!env.stopwatchStarted()) ToolResult(true, "The stopwatch is already at zero")
             else { env.resetStopwatch(); ToolResult(true, "Stopwatch reset") }

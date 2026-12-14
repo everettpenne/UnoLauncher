@@ -212,6 +212,7 @@ internal object AssistantLog {
         val stamped = entry.copy(launcher = entry.launcher.ifEmpty { versionOf(app, app.packageName) }, lab = entry.lab.ifEmpty { versionOf(app, LAB) })
         entries = AssistantLogRules.kept(entries.filter { it.id != stamped.id } + stamped)
         append(app, AssistantLogRules.line(stamped))
+        AssistantTestHook.logged(app)
     }
 
     fun entry(id: Long?): LogEntry? = if (id == null || !on) null else entries.firstOrNull { it.id == id }

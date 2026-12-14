@@ -114,7 +114,7 @@ internal object BrightnessTool : Tool(
     override suspend fun execute(params: Params, env: ToolEnv): ToolResult {
         val before = env.brightness() ?: return ToolResult(false, "I couldn't read the brightness.")
         val to = target(params.text("level").orEmpty(), before) ?: return ToolResult(false, "I didn't catch how bright.")
-        if (!env.setBrightness(to)) return ToolResult(false, "Android would not let me change the brightness.")
+        if (!env.setBrightness(to)) return ToolResult(false, "I can't change the brightness until Uno is allowed to modify system settings. Allow it in Android's Settings, under Apps, Uno, Modify system settings.")
         return ToolResult(true, "Brightness at $to%", undo = { env.setBrightness(before); ToolResult(true, "Brightness back at $before%") })
     }
 }
@@ -182,7 +182,7 @@ internal object AlarmsShowTool : Tool(
     examples = listOf("show my alarms", "turn off my alarm", "cancel the 7am alarm"),
 ) {
     override suspend fun execute(params: Params, env: ToolEnv): ToolResult =
-        if (env.showAlarms()) ToolResult(true, "Your alarms are open, change them there") else ToolResult(false, "There is no clock app to show them.")
+        if (env.showAlarms()) ToolResult(true, "Your alarms are open in Clock") else ToolResult(false, "The clock app wouldn't open its alarms.")
 }
 
 /** The calendar, opened at a day. */

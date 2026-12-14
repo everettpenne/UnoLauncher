@@ -35,6 +35,10 @@ internal class AndroidToolEnv(
     /** Best effort: the camera's torch callback reports only when it is already on, so the tool keeps its own idea. */
     private var torchOn = false
 
+    private var openRefused = false
+    private fun opened(open: () -> Boolean) { if (!open()) openRefused = true }
+    override fun openFailed(): Boolean = openRefused.also { openRefused = false }
+
     private fun start(intent: android.content.Intent): Boolean =
         runCatching { context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); true }.getOrElse { Log.w(TAG, "could not start ${intent.action}", it); false }
 
@@ -103,6 +107,52 @@ internal class AndroidToolEnv(
 
     override fun showAlarms(): Boolean = start(android.content.Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS))
 
+    override val clock24: Boolean get() = android.text.format.DateFormat.is24HourFormat(context)
+
+    private fun alarmIntent(hour: Int, minute: Int, label: String?, skipUi: Boolean) = android.content.Intent(android.provider.AlarmClock.ACTION_SET_ALARM)
+        .putExtra(android.provider.AlarmClock.EXTRA_HOUR, hour).putExtra(android.provider.AlarmClock.EXTRA_MINUTES, minute)
+        .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, skipUi)
+        .apply { if (!label.isNullOrBlank()) putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, label.take(80)) }
+
+    /**
+     * The clock app is asked to set it and to show nothing (EXTRA_SKIP_UI), which it only does for an app that holds SET_ALARM. Then
+     * the phone's own next alarm is read to see that it took: it should be this time, unless an earlier alarm (or a timer of Uno's)
+     * stands in front of it, when there is nothing to read and the clock app's silence is taken as a yes.
+     */
+    override suspend fun setAlarm(hour: Int, minute: Int, label: String?): AlarmSet {
+        val manager = context.getSystemService(android.app.AlarmManager::class.java)
+        val wanted = Speak.nextAt(hour, minute, java.time.LocalDateTime.now()).withSecond(0).withNano(0)
+            .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        // True: the next alarm is this one. Null: an earlier alarm stands in front of it, so there is nothing to read. False: not yet.
+        fun shows(): Boolean? {
+            val next = manager?.nextAlarmClock?.triggerTime ?: return false
+            return if (kotlin.math.abs(next - wanted) < 60_000) true else if (next < wanted) null else false
+        }
+        if (!start(alarmIntent(hour, minute, label, skipUi = true))) {
+            // Refused outright (no permission on this build of the clock app, or none installed): the editor, if that opens.
+            return if (start(alarmIntent(hour, minute, label, skipUi = false))) AlarmSet.OPENED else AlarmSet.FAILED
+        }
+        var hidden = false
+        repeat(20) {
+            when (shows()) { true -> return AlarmSet.SET; null -> hidden = true; false -> Unit }
+            if (hidden && it >= 5) return AlarmSet.SET
+            kotlinx.coroutines.delay(150)
+        }
+        showAlarms()
+        return AlarmSet.UNCONFIRMED
+    }
+
+    override fun dismissNextAlarm(): Boolean = start(android.content.Intent(android.provider.AlarmClock.ACTION_DISMISS_ALARM)
+        .putExtra(android.provider.AlarmClock.EXTRA_ALARM_SEARCH_MODE, android.provider.AlarmClock.ALARM_SEARCH_MODE_NEXT))
+
+    override fun nextAlarm(): java.time.LocalDateTime? = context.getSystemService(android.app.AlarmManager::class.java)?.nextAlarmClock?.triggerTime
+        ?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime() }
+
+    override fun dismissAlarm(hour: Int, minute: Int): Boolean = start(android.content.Intent(android.provider.AlarmClock.ACTION_DISMISS_ALARM)
+        .putExtra(android.provider.AlarmClock.EXTRA_ALARM_SEARCH_MODE, android.provider.AlarmClock.ALARM_SEARCH_MODE_TIME)
+        .putExtra(android.provider.AlarmClock.EXTRA_HOUR, hour).putExtra(android.provider.AlarmClock.EXTRA_MINUTES, minute)
+        .putExtra(android.provider.AlarmClock.EXTRA_IS_PM, hour >= 12))
+
     override fun openCalendarAt(day: java.time.LocalDate): Boolean = start(android.content.Intent(android.content.Intent.ACTION_VIEW,
         android.provider.CalendarContract.CONTENT_URI.buildUpon().appendPath("time")
             .appendPath(day.atTime(9, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli().toString()).build()))
@@ -121,6 +171,29 @@ internal class AndroidToolEnv(
     }
 
     /** The next few days of the calendar: titles and start times only, read when a step points at the calendar and kept nowhere. */
+    /** The event goes into the person's own calendar: the primary one that is shown and can be written to, else the first such. */
+    override fun addEvent(title: String, start: java.time.LocalDateTime, minutes: Int): Long? {
+        val write = android.Manifest.permission.WRITE_CALENDAR
+        if (!calendarAllowed() || context.checkSelfPermission(write) != android.content.pm.PackageManager.PERMISSION_GRANTED) return null
+        return runCatching {
+            val calendar = context.contentResolver.query(android.provider.CalendarContract.Calendars.CONTENT_URI, arrayOf(android.provider.CalendarContract.Calendars._ID, android.provider.CalendarContract.Calendars.IS_PRIMARY),
+                "${android.provider.CalendarContract.Calendars.VISIBLE} = 1 AND ${android.provider.CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ${android.provider.CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR}", null, "${android.provider.CalendarContract.Calendars.IS_PRIMARY} DESC, ${android.provider.CalendarContract.Calendars._ID} ASC")?.use { rows ->
+                if (rows.moveToFirst()) rows.getLong(0) else null
+            } ?: return null
+            val zone = java.time.ZoneId.systemDefault()
+            val begin = start.atZone(zone).toInstant().toEpochMilli()
+            val values = android.content.ContentValues().apply {
+                put(android.provider.CalendarContract.Events.CALENDAR_ID, calendar); put(android.provider.CalendarContract.Events.TITLE, title.take(120)); put(android.provider.CalendarContract.Events.DTSTART, begin); put(android.provider.CalendarContract.Events.DTEND, begin + minutes * 60_000L)
+                put(android.provider.CalendarContract.Events.EVENT_TIMEZONE, zone.id)
+            }
+            context.contentResolver.insert(android.provider.CalendarContract.Events.CONTENT_URI, values)?.lastPathSegment?.toLongOrNull()
+        }.getOrElse { Log.w(TAG, "the event could not be added", it); null }
+    }
+
+    override fun deleteEvent(id: Long): Boolean = runCatching {
+        context.contentResolver.delete(android.content.ContentUris.withAppendedId(android.provider.CalendarContract.Events.CONTENT_URI, id), null, null) > 0
+    }.getOrDefault(false)
+
     override fun events(): List<CalendarEvent> {
         if (!calendarAllowed()) return emptyList()
         return runCatching {
@@ -183,7 +256,7 @@ internal class AndroidToolEnv(
         }
         val alarm = ActionLogic.alarmIntent(target.first, target.second)
         // A reminder's alarm carries what it is for, which the clock app shows when it rings (AlarmClock.EXTRA_MESSAGE).
-        resolver.open(if (label.isNullOrBlank()) alarm else alarm.copy(stringExtras = alarm.stringExtras + (android.provider.AlarmClock.EXTRA_MESSAGE to label.take(80))))
+        opened { resolver.open(if (label.isNullOrBlank()) alarm else alarm.copy(stringExtras = alarm.stringExtras + (android.provider.AlarmClock.EXTRA_MESSAGE to label.take(80)))) }
     }
 
     override fun style(): String = com.jake.duolauncher.appearance.UnoPersonality.level.name.lowercase()
@@ -209,9 +282,9 @@ internal class AndroidToolEnv(
         false
     }
 
-    override fun openDialer(number: String) = resolver.openContact(ContactActionKind.DIAL, number)
-    override fun openMessages(number: String) = resolver.openContact(ContactActionKind.TEXT, number)
-    override fun openMessage(number: String, text: String) = resolver.open(ActionLogic.smsIntent(number, text))
+    override fun openDialer(number: String) = opened { resolver.openContact(ContactActionKind.DIAL, number) }
+    override fun openMessages(number: String) = opened { resolver.openContact(ContactActionKind.TEXT, number) }
+    override fun openMessage(number: String, text: String) = opened { resolver.open(ActionLogic.smsIntent(number, text)) }
 
     override fun media(action: String): Boolean {
         val controls = com.jake.duolauncher.NotificationFeed.nowPlaying?.controller?.transportControls ?: return false
@@ -256,16 +329,16 @@ internal class AndroidToolEnv(
         if (at >= 0) WidgetData.set(slot, "items", com.jake.duolauncher.widgets.Checklist.serialize(com.jake.duolauncher.widgets.Checklist.removeAt(items, at)))
     }
 
-    override fun openDirections(place: String) = resolver.open(ActionLogic.viewIntent("geo:0,0?q=" + android.net.Uri.encode(place)))
+    override fun openDirections(place: String) = opened { resolver.open(ActionLogic.viewIntent("geo:0,0?q=" + android.net.Uri.encode(place))) }
 
-    override fun openUrl(url: String) = resolver.open(ActionLogic.viewIntent(url))
+    override fun openUrl(url: String) = opened { resolver.open(ActionLogic.viewIntent(url)) }
 
     override fun openCalendar(title: String, inMinutes: Int, durationMinutes: Int) {
         val (begin, end) = ActionLogic.calendarSpan(System.currentTimeMillis(), inMinutes, durationMinutes)
-        resolver.open(ActionLogic.calendarIntent(title, begin, end))
+        opened { resolver.open(ActionLogic.calendarIntent(title, begin, end)) }
     }
 
-    override fun openWebSearch(query: String) = resolver.open(ActionLogic.webSearchIntent(query))
+    override fun openWebSearch(query: String) = opened { resolver.open(ActionLogic.webSearchIntent(query)) }
 
     override fun openSettingsPanel(panel: String) {
         val action = when (panel) {
@@ -288,7 +361,7 @@ internal class AndroidToolEnv(
             "vpn" -> android.provider.Settings.ACTION_VPN_SETTINGS
             else -> return
         }
-        resolver.open(ActionLogic.settingsIntent(action))
+        opened { resolver.open(ActionLogic.settingsIntent(action)) }
     }
 
     override fun writeNote(text: String): String? {

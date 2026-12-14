@@ -132,6 +132,34 @@ internal class AgentSession(
         turn(asked = query, request = query, mayAwait = false, route = "direct", facts = "", planOnly = planOnly) { loop, _ -> loop.rerun(plan, query, "", planOnly, recognised = true) }
     }
 
+    /** A conversation's reply in words, as it is being written; "" when none is. Only the card that shows it reads it. */
+    var streamed by mutableStateOf("")
+        private set
+
+    /** What the turn that just ended did on the phone, as the conversation keeps it ([ConverseRules.did]); "" when nothing. Read by
+     *  what records the turn. */
+    var didNow: String = ""
+        private set
+
+    /**
+     * [query] as the next message of a conversation with [talker] (the person's remote model): it is sent with [history], and replies
+     * in words or by using tools ([AgentLoop.converse]). [saidBefore]: the person's own earlier words in that conversation. When the
+     * model cannot be reached before anything was done, nothing is kept of the turn and [onUnreachable] is told why, so the message
+     * can be answered on the phone instead.
+     */
+    fun converse(query: String, talker: Talker, history: List<Msg>, saidBefore: String, facts: String = "", grounding: Grounding = Grounding(),
+        /** "Let Qwen do tasks" is on: off, the conversation is offered no tools and only talks. */
+        tasks: Boolean = true, onUnreachable: (String) -> Unit = {}) {
+        awaiting = null
+        groundingNow = grounding
+        turn(asked = query, request = query, mayAwait = false, route = "converse", facts = facts, planOnly = false, conversing = true, tasks = tasks, onUnreachable = onUnreachable) { loop, block ->
+            loop.converse(talker, history, query, facts, block(saidBefore + " " + query), saidBefore) { streamed = it }
+        }
+    }
+
+    /** Whether [query] is "undo that" or "again" about the last task: the two follow-ups that need no model at all. */
+    fun quickFollow(query: String): Boolean = previous()?.let { FollowUp.read(query, it.steps) }.let { it == FollowUp.Kind.Undo || it == FollowUp.Kind.Again }
+
     private var groundingNow: Grounding = Grounding()
 
     private var last: LastTurn? = null
@@ -163,7 +191,7 @@ internal class AgentSession(
         turn(asked = query, request = said, mayAwait = kind == FollowUp.Kind.Refers, route = route, facts = facts, planOnly = planOnly) { loop, block ->
             when (kind) {
                 FollowUp.Kind.Undo -> {
-                    val result = prev.executor.undoLast()
+                    val result = prev.executor.undoAll()
                     val outcome = if (result == null) AgentOutcome.Done("There is nothing left to undo.", emptyList(), false)
                         else if (result.ok) AgentOutcome.Done(result.say, emptyList(), prev.executor.canUndo) else AgentOutcome.Failed(result.say)
                     state = if (outcome is AgentOutcome.Done) AgentState.Done(outcome.summary, outcome.canUndo) else AgentState.Failed((outcome as AgentOutcome.Failed).why)
@@ -179,6 +207,8 @@ internal class AgentSession(
 
     /** [route], [facts], [planOnly] and [sent] (what the planner is asked, when it is not [request]) are for the assistant log. */
     private fun turn(asked: String, request: String, mayAwait: Boolean, route: String, facts: String, planOnly: Boolean, sent: String = request,
+        /** A conversation's turn: every looping tool is on offer under the remote contract, and the words are the remote model's. */
+        conversing: Boolean = false, tasks: Boolean = true, onUnreachable: (String) -> Unit = {},
         body: suspend (AgentLoop, (String) -> String) -> AgentOutcome) {
         job?.cancel()
         expiry?.cancel()
@@ -188,15 +218,18 @@ internal class AgentSession(
         summary = null
         canUndo = false
         logId = null
+        streamed = ""
+        didNow = ""
         this.asked = asked.trim()
         val settings = settings()
         val env = env()
         // Only what the phone can do right now is offered: a tool whose capability is missing is not in the catalogue at all.
         val plannerNow = planner()
         // A planner with a contract of its own (the remote model's) is asked under that one; the phone's follows the model it has.
-        val protocol = plannerNow.protocol ?: protocol()
+        val protocol = if (conversing) Catalogue.V3 else plannerNow.protocol ?: protocol()
         remote = false
-        val tools = ToolRegistry.available(env.capabilities(), tools ?: ToolRegistry.forProtocol(protocol))
+        // A conversation with tasks switched off is offered no tools at all: it talks, and says why it cannot act.
+        val tools = if (conversing && !tasks) emptyList() else ToolRegistry.available(env.capabilities(), tools ?: ToolRegistry.forProtocol(protocol))
         val executor = if (protocol >= Catalogue.V2) Executor(env, settings, maxSteps = Catalogue.MAX_STEPS_V2, maxPerTool = Executor.MAX_PER_TOOL_V2) else Executor(env, settings)
         val loop = AgentLoop(
             planner = plannerNow,
@@ -209,7 +242,7 @@ internal class AgentSession(
                 gate = waiting
                 waiting.await()
             },
-            onState = { remote = plannerNow.remote; state = it; log("state ${it::class.simpleName}: $it"); publish() },
+            onState = { remote = conversing || plannerNow.remote; state = it; log("state ${it::class.simpleName}: $it"); publish() },
             protocol = protocol,
             facts = look,
         )
@@ -219,31 +252,44 @@ internal class AgentSession(
             val started = clock()
             var known = ""
             val outcome = body(loop) { words -> GroundingLogic.block(words, grounding.people, grounding.apps, grounding.replies).also { known = it } }
+            if (outcome is AgentOutcome.Unreachable) {
+                // Nothing was said or done: the turn is as if it had not begun, and the message is answered another way.
+                log("unreachable: ${outcome.problem}")
+                streamed = ""
+                onUnreachable(outcome.problem)
+                return@launch
+            }
             summary = when (outcome) {
                 is AgentOutcome.Done -> outcome.summary
                 is AgentOutcome.Asks -> outcome.question
                 is AgentOutcome.Refused -> outcome.reason
                 is AgentOutcome.Failed -> outcome.why
                 AgentOutcome.Cancelled -> "Nothing was done."
+                is AgentOutcome.Said -> outcome.text
+                is AgentOutcome.Unreachable -> ""
             }
             log("outcome $outcome")
             val kind = when (outcome) {
                 is AgentOutcome.Done, AgentOutcome.Cancelled -> com.jake.duolauncher.search.ChatTurn.Kind.DONE
                 is AgentOutcome.Asks -> com.jake.duolauncher.search.ChatTurn.Kind.ASKED
                 is AgentOutcome.Refused -> com.jake.duolauncher.search.ChatTurn.Kind.REFUSED
-                is AgentOutcome.Failed -> null
+                is AgentOutcome.Said -> com.jake.duolauncher.search.ChatTurn.Kind.ANSWER
+                // A conversation keeps what could not be done too: the next message may be about it ("why not?", "try again").
+                is AgentOutcome.Failed -> if (conversing) com.jake.duolauncher.search.ChatTurn.Kind.REFUSED else null
+                is AgentOutcome.Unreachable -> null
             }
             val id = newId()
-            if (kind != null) record(asked, summary.orEmpty(), kind, id)
             // The whole turn, for the log: steps that ran with what each did, and steps that were planned and never run.
             val ran = (outcome as? AgentOutcome.Done)?.outcomes.orEmpty()
+            remote = conversing || plannerNow.remote
+            didNow = ConverseRules.did(ran)
+            if (kind != null) record(asked, summary.orEmpty(), kind, id)
             val planned = loop.plan?.steps.orEmpty()
             val used = ran.map { com.jake.duolauncher.search.LoggedTool(it.step.tool.name, shown(it.step.params), it.result.ok, it.result.say, it.ms) } +
                 planned.drop(ran.size).map { com.jake.duolauncher.search.LoggedTool(it.tool.name, shown(it.params), null) }
-            remote = plannerNow.remote
             // A turn a remote model planned is kept apart in the log: it says nothing about how the phone's own planner did. So is one
             // Uno Lab planned after the remote model could not: its catalogue below is the remote contract's, not what Uno Lab was shown.
-            log(com.jake.duolauncher.search.LogEntry(id = id, route = if (plannerNow.remote) route + "_remote" else if (plannerNow.protocol != null) route + "_fallback" else route, said = asked.trim(), request = sent, context = facts, grounding = known,
+            log(com.jake.duolauncher.search.LogEntry(id = id, route = if (route in setOf("direct", "undo", "again", "amend")) route else if (conversing || plannerNow.remote) route + "_remote" else if (plannerNow.protocol != null) route + "_fallback" else route, said = asked.trim(), request = if (conversing) loop.sent.drop(1).joinToString("\n") { "[${it.role}] ${it.text}" } else sent, context = facts, grounding = known,
                 catalogue = Catalogue.hash(tools, protocol), raw = loop.replies.toList(), tools = used, reply = summary.orEmpty(),
                 outcome = when (outcome) {
                     is AgentOutcome.Done -> if (planOnly && ran.isEmpty()) "planned" else "done"
@@ -251,6 +297,8 @@ internal class AgentSession(
                     is AgentOutcome.Refused -> "refused"
                     is AgentOutcome.Failed -> "failed"
                     AgentOutcome.Cancelled -> "cancelled"
+                    is AgentOutcome.Said -> "answered"
+                    is AgentOutcome.Unreachable -> "unreachable"
                 }, ms = clock() - started))
             logId = id
             if (outcome is AgentOutcome.Asks && mayAwait) awaiting = Awaiting(request, outcome.question, outcome.fix)
@@ -308,7 +356,7 @@ internal class AgentSession(
         if (undoing) return null
         val executor = lastExecutor ?: return null
         undoing = true
-        val result = try { executor.undoLast() } finally { undoing = false }
+        val result = try { executor.undoAll() } finally { undoing = false }
         result ?: return null
         canUndo = executor.canUndo
         summary = result.say
@@ -333,6 +381,7 @@ internal class AgentSession(
         summary = null
         canUndo = false
         logId = null
+        streamed = ""
         lastExecutor = null
         publish()
     }

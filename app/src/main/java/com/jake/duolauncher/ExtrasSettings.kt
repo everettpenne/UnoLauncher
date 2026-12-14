@@ -155,7 +155,7 @@ private fun AssistantGroups(actions: ExtrasActions, store: ExtrasStore, s: Extra
     if (labPresent && s.localAssistant) {
         com.jake.duolauncher.search.ChatStore.load(context)
         val kept = com.jake.duolauncher.search.ChatLog.listed(com.jake.duolauncher.search.ChatStore.chats).size
-        SettingsGroup(footer = "What you ask and what Qwen answers or does is kept on this phone, so a conversation can be read back and carried on: pull down under an answer in search. It is never backed up. The last three exchanges go with your next question to whichever model answers it (Uno Lab on this phone, or your remote model if you set one up); nothing else of it is sent anywhere. Delete one conversation there, or all of them here. The assistant log below, if you keep one, is separate and has its own delete.") {
+        SettingsGroup(footer = "What you ask and what Qwen answers or does is kept on this phone, so a conversation can be read back and carried on: pull down under an answer in search. It is never backed up. The conversation you are in goes with your next message to the model that answers it: the last three exchanges to Uno Lab on this phone, or, if you set up a remote model, its last half hour including what was done; nothing else of it is sent anywhere. Delete one conversation there, or all of them here. The assistant log below, if you keep one, is separate and has its own delete.") {
             row { ValueRow("Conversations kept", kept.toString(), "chat-count") }
             row { ActionRow("Delete all conversations", "chat-delete-all", enabled = kept > 0, destructive = true) { com.jake.duolauncher.search.ChatStore.deleteAll(context) } }
         }
@@ -246,8 +246,10 @@ private fun AssistantContextGroups(actions: ExtrasActions, store: ExtrasStore, s
 private fun contextNeed(id: String, actions: ExtrasActions, s: ExtrasState): Pair<String, () -> Unit>? {
     val context = androidx.compose.ui.platform.LocalContext.current
     return when (id) {
-        "calendar" -> if (actions.hasPermission(android.Manifest.permission.READ_CALENDAR)) null
-            else "Allow Calendar Access" to { actions.requestPermission(android.Manifest.permission.READ_CALENDAR) }
+        "calendar" -> if (!actions.hasPermission(android.Manifest.permission.READ_CALENDAR)) "Allow Calendar Access" to { actions.requestPermission(android.Manifest.permission.READ_CALENDAR) }
+            // Reading is enough for answers. Adding an event without opening the calendar app is a second yes.
+            else if (!actions.hasPermission(android.Manifest.permission.WRITE_CALENDAR)) "Let the Assistant Add Events" to { actions.requestPermission(android.Manifest.permission.WRITE_CALENDAR) }
+            else null
         "location" -> if (actions.hasPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) || actions.hasPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)) null
             else "Allow Location Access" to { actions.requestPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) }
         "contacts" -> if (s.contactSearch && actions.hasContactsPermission()) null

@@ -12,7 +12,10 @@ import java.io.File
 /** One exchange with the assistant: what the person said and what came back. */
 internal data class ChatTurn(val atMs: Long, val said: String, val reply: String, val kind: Kind,
     /** The reply came from the person's remote model, not from Uno Lab on the phone. */
-    val remote: Boolean = false) {
+    val remote: Boolean = false,
+    /** What was done on the phone for it, when anything was: the steps and what each said (ConverseRules.did), "" otherwise. Kept so
+     *  the conversation that goes with the next message says what really happened, not only what was said about it. */
+    val did: String = "") {
     /** What the reply was: an answer, something done, a question back, a refusal. */
     enum class Kind { ANSWER, DONE, ASKED, REFUSED }
 }
@@ -90,7 +93,7 @@ internal object ChatLog {
 
     fun toJson(chats: List<Chat>): String = JSONArray(chats.filter { it.turns.isNotEmpty() }.map { chat ->
         JSONObject().put("id", chat.id).put("turns", JSONArray(chat.turns.map { t ->
-            JSONObject().put("at", t.atMs).put("said", t.said).put("reply", t.reply).put("kind", t.kind.name).apply { if (t.remote) put("remote", true) }
+            JSONObject().put("at", t.atMs).put("said", t.said).put("reply", t.reply).put("kind", t.kind.name).apply { if (t.remote) put("remote", true); if (t.did.isNotBlank()) put("did", t.did) }
         }))
     }).toString()
 
@@ -103,7 +106,7 @@ internal object ChatLog {
             val read = (0 until turns.length()).mapNotNull { j ->
                 val t = turns.optJSONObject(j) ?: return@mapNotNull null
                 val kind = runCatching { ChatTurn.Kind.valueOf(t.optString("kind")) }.getOrNull() ?: return@mapNotNull null
-                ChatTurn(t.optLong("at"), t.optString("said"), t.optString("reply"), kind, t.optBoolean("remote", false)).takeIf { it.said.isNotBlank() || it.reply.isNotBlank() }
+                ChatTurn(t.optLong("at"), t.optString("said"), t.optString("reply"), kind, t.optBoolean("remote", false), t.optString("did")).takeIf { it.said.isNotBlank() || it.reply.isNotBlank() }
             }
             Chat(chat.optLong("id"), read).takeIf { it.turns.isNotEmpty() }
         }
@@ -138,10 +141,10 @@ internal object ChatStore {
         activeId = ChatLog.listed(chats).firstOrNull()?.id ?: 0L
     }
 
-    fun record(context: Context, said: String, reply: String, kind: ChatTurn.Kind, nowMs: Long = System.currentTimeMillis(), remote: Boolean = false) {
+    fun record(context: Context, said: String, reply: String, kind: ChatTurn.Kind, nowMs: Long = System.currentTimeMillis(), remote: Boolean = false, did: String = "") {
         if (said.isBlank() || reply.isBlank()) return
         load(context)
-        val (next, id) = ChatLog.add(chats, activeId.takeIf { it != 0L }, ChatTurn(nowMs, said.trim(), reply.trim(), kind, remote))
+        val (next, id) = ChatLog.add(chats, activeId.takeIf { it != 0L }, ChatTurn(nowMs, said.trim(), reply.trim(), kind, remote, did.take(ChatLog.MAX_TEXT)))
         chats = next; activeId = id
         save(context)
     }

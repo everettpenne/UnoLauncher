@@ -452,6 +452,7 @@ class MainActivity : ComponentActivity() {
             testAsk.value = intent.getBooleanExtra("uno_ask", false)
             com.jake.duolauncher.search.agent.AgentRouting.planOnly = intent.getBooleanExtra("uno_plan_only", false)
         }
+        if (testBuild) com.jake.duolauncher.search.AssistantTestHook.take(this, intent)
         intent.removeExtra("uno_query"); intent.removeExtra("uno_ask"); intent.removeExtra("uno_plan_only")
     }
 

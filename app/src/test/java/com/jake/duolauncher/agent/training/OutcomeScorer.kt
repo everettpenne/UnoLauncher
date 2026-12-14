@@ -148,6 +148,9 @@ internal object OutcomeScorer {
             is AgentOutcome.Refused -> Ending("refused", env.did, outcome.reason)
             is AgentOutcome.Failed -> Ending("failed", env.did, outcome.why)
             AgentOutcome.Cancelled -> Ending("cancelled", env.did, "")
+            // Only a conversation (AgentLoop.converse) ends in these; a planned turn never does.
+            is AgentOutcome.Said -> Ending("said", env.did, outcome.text)
+            is AgentOutcome.Unreachable -> Ending("failed", env.did, outcome.problem)
         }
     }
 

@@ -23,6 +23,9 @@
     <!-- The local assistant's Calendar source: lets Qwen (in Uno Lab, on the phone) answer "what's on tomorrow". Asked for from its row in
          Search › Local assistant; read only when a question is about the schedule. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- The assistant's "add it to my calendar": with this allowed the event is added, and can be taken back; without it the calendar
+         app is opened with the event filled in, for the person to save. Asked for in settings, never used for anything else. -->
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <!-- Wallpaper page, "Also set home and lock screen": lets the launcher set the Android wallpaper when the person turns that on.
          An install-time permission with no prompt; nothing happens unless the switch is on. -->
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
@@ -33,6 +36,9 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <!-- Island timer: lets it fire to the second with Home closed. Off by default on Android 14+, and the
          user can leave it off; the timer then ends a little late (still in Doze) instead of failing. -->
+    <!-- The assistant's "set an alarm": lets Uno hand a time to the clock app (AlarmClock.ACTION_SET_ALARM), which keeps and rings it.
+         Granted at install with no prompt. Without it the clock app refuses the request, and nothing is set. -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <!-- The island timer buzzes while it rings. -->
     <uses-permission android:name="android.permission.VIBRATE" />

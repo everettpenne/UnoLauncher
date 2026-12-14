@@ -31,8 +31,11 @@ internal class Executor(
             perTool[step.tool.name] = seen
             onStep(step)
             val started = clock()
+            env.openFailed()
             val result = runCatching { step.tool.execute(step.params, env) }
                 .getOrElse { ToolResult(false, "That didn't work: ${it.message ?: "unknown error"}") }
+                // A step that handed something to another app reports what it meant to do. If the app never opened, that is what is said.
+                .let { if (it.ok && env.openFailed()) ToolResult(false, "No app on this phone would open that.") else it.also { _ -> env.openFailed() } }
             val ms = clock() - started
             outcomes += Outcome(step, result, ms)
             Trace.record(TraceEntry(started, step.tool.name, step.params.values, result.ok, result.say, ms))
@@ -49,6 +52,14 @@ internal class Executor(
         // Only an undo that worked is used up: one that failed can be tried again.
         if (result.ok) undoStack.removeLast()
         return result
+    }
+
+    /** Takes back the whole of what was done, newest first: an alarm and a timer set together go together. It stops at the first step
+     *  that will not come back, which stays to be tried again. Null when there is nothing to take back. */
+    suspend fun undoAll(): ToolResult? {
+        val each = ArrayList<ToolResult>()
+        while (true) { val one = undoLast() ?: break; each += one; if (!one.ok || !canUndo) break }
+        return if (each.isEmpty()) null else if (each.size == 1) each[0] else ToolResult(each.all { it.ok }, each.joinToString(" · ") { it.say })
     }
 
     /** What the plan would run, without running it: the dry run the tests and the "what would you do?" mode use. A tool's own

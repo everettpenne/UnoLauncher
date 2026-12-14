@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The conversation with the assistant: the turn in flight, drawn as part of the conversation. -->
+    <string name="chat_thinking">Thinking…</string>
+    <string name="chat_working">Working on it…</string>
+    <string name="chat_undo_said">Undo</string>
+    <string name="chat_confirm_keep">Keep this in memory?</string>
+    <string name="chat_from_remote">Remote model</string>
+</resources>

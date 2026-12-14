@@ -150,8 +150,9 @@ internal class ActionResolver(
         open(ActionLogic.alarmIntent(hour, minute))
     }
 
-    /** Starts [spec] if some installed app can handle it, saying so otherwise (so a tap never looks like a dead button). */
-    fun open(spec: ActionIntent) {
+    /** Starts [spec] if some installed app can handle it, saying so otherwise (so a tap never looks like a dead button). False when
+     *  nothing was opened: no app takes it, or the app that does refused. */
+    fun open(spec: ActionIntent): Boolean {
         val intent = Intent(spec.action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         spec.dataUri?.let { intent.data = Uri.parse(it) }
         spec.hour?.let { intent.putExtra(AlarmClock.EXTRA_HOUR, it) }
@@ -161,15 +162,14 @@ internal class ActionResolver(
         if (intent.resolveActivity(context.packageManager) == null) {
             android.widget.Toast.makeText(context, "No app on this device can do this.",
                 android.widget.Toast.LENGTH_SHORT).show()
-            return
+            return false
         }
-        runCatching { context.startActivity(intent) }
+        return runCatching { context.startActivity(intent); true }.getOrDefault(false)
     }
 
     /** Dials (shows the dialer, never places the call) or texts a matched contact. */
-    fun openContact(kind: ContactActionKind, number: String) {
+    fun openContact(kind: ContactActionKind, number: String): Boolean =
         open(if (kind == ContactActionKind.DIAL) ActionLogic.dialIntent(number) else ActionLogic.smsIntent(number))
-    }
 }
 
 @Composable

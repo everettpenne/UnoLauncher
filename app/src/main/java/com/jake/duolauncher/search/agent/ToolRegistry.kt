@@ -40,7 +40,7 @@ internal object ToolRegistry {
     )
 
     /** For a planner that works in a loop (protocol 3): everything in [next], and what it may remember and forget. */
-    val looping: List<Tool> = next + listOf(MemorySaveTool, MemoryForgetTool)
+    val looping: List<Tool> = next + listOf(MemorySaveTool, MemoryForgetTool, AlarmCancelTool)
 
     fun forProtocol(protocol: Int): List<Tool> = if (protocol >= Catalogue.V3) looping else if (protocol >= Catalogue.V2) next else builtIn
 

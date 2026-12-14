@@ -68,10 +68,10 @@ class DirectSkillsTest {
         val env = FakeEnv()
         val plan = DirectSkills.read("remind me to call Sam at 5")!!
         // Asked at two in the afternoon, "at 5" is five that afternoon; asked at nine at night, it is five in the morning.
-        assertEquals("Open Clock to set “call Sam” for ${Speak.clock(17, 0)}", ReminderTool.describe(plan.steps[0].params, env))
+        assertEquals("Set a reminder “call Sam” for ${Speak.clock(17, 0)}", ReminderTool.describe(plan.steps[0].params, env))
         env.clock = java.time.LocalDateTime.of(2026, 11, 23, 21, 0)
-        assertEquals("Open Clock to set “call Sam” for ${Speak.clock(5, 0)}", ReminderTool.describe(plan.steps[0].params, env))
-        assertEquals("said outright, it is what was said", "Open Clock to set “call Sam” for ${Speak.clock(5, 0)}",
+        assertEquals("Set a reminder “call Sam” for ${Speak.clock(5, 0)}", ReminderTool.describe(plan.steps[0].params, env))
+        assertEquals("said outright, it is what was said", "Set a reminder “call Sam” for ${Speak.clock(5, 0)}",
             ReminderTool.describe(Params(mapOf("what" to "call Sam", "when" to "5am")), FakeEnv()))
         assertNotNull(ReminderTool.missing(Params(mapOf("what" to "call Sam")), ""))
         assertNotNull(StyleTool.missing(Params(mapOf("level" to "loud")), ""))
@@ -85,7 +85,8 @@ class DirectSkillsTest {
         assertTrue(set.undo!!.invoke().ok); assertEquals("balanced", env.styleNow)
         assertEquals("Uno's Style is already Balanced", StyleTool.execute(Params(mapOf("level" to "balanced")), env).say)
         assertTrue(ReminderTool.execute(Params(mapOf("what" to "call Sam", "when" to "in 20 minutes")), env).ok)
-        assertEquals("call Sam", env.alarmLabel); assertEquals(20, env.alarmIn)
+        // "In 20 minutes" reaches the clock app as the time that is: 14:20, asked at two.
+        assertEquals("call Sam", env.alarmLabel); assertEquals(14 to 20, env.alarmAt)
         assertTrue(UnoSettingsTool.execute(Params(mapOf("page" to "keyboard")), env).ok); assertEquals("keyboard", env.opened)
     }
 
@@ -102,7 +103,7 @@ class DirectSkillsTest {
     }
 
     @Test fun everyDirectSkillRunsToDoneWithNoModelAndNoQuestion() = kotlinx.coroutines.runBlocking {
-        for ((asked, done) in listOf("remind me in 20 minutes to take the bread out" to "Clock is open with “take the bread out” in 20 minutes, tap Save",
+        for ((asked, done) in listOf("remind me in 20 minutes to take the bread out" to "Reminder “take the bread out” set for 14:20 today (in 20 minutes)",
             "use the expressive style" to "Uno's Style is Expressive", "open uno settings" to "Uno's settings are open")) {
             val env = FakeEnv(); val turn = Turn()
             val s = session(env, turn)
@@ -135,7 +136,7 @@ class DirectSkillsTest {
     }
 
     private class FakeEnv : ToolEnv {
-        var styleNow = "balanced"; var alarmLabel: String? = null; var alarmIn: Int? = null; var opened: String? = null
+        var styleNow = "balanced"; var alarmLabel: String? = null; var alarmIn: Int? = null; var alarmAt: Pair<Int, Int>? = null; var opened: String? = null
         var clock: java.time.LocalDateTime = java.time.LocalDateTime.of(2026, 11, 23, 14, 0)
         override fun now() = clock
         override val noteSlot: Int? = null
@@ -148,6 +149,7 @@ class DirectSkillsTest {
         override fun toggleTorch() = true
         override fun openAlarm(hour: Int?, minute: Int?, inMinutes: Int?) = Unit
         override fun openAlarm(hour: Int?, minute: Int?, inMinutes: Int?, label: String?) { alarmLabel = label; alarmIn = inMinutes }
+        override suspend fun setAlarm(hour: Int, minute: Int, label: String?): AlarmSet { alarmLabel = label; alarmAt = hour to minute; return AlarmSet.SET }
         override fun openApp(entry: com.jake.duolauncher.AppEntry) = true
         override fun openDialer(number: String) = Unit
         override fun openMessages(number: String) = Unit

@@ -136,6 +136,25 @@ internal interface ToolEnv {
     fun addContact(name: String, number: String): Boolean = false
     fun openAppInfo(entry: AppEntry): Boolean = false
     fun showAlarms(): Boolean = false
+    /** Sets an alarm in the clock app for the next [hour]:[minute] without opening it, named [label] when given. Until a phone says
+     *  otherwise the clock app is opened with it filled in, as it always was. */
+    suspend fun setAlarm(hour: Int, minute: Int, label: String? = null): AlarmSet { openAlarm(hour, minute, null, label); return AlarmSet.OPENED }
+    /** Asks the clock app to switch off the next alarm for [hour]:[minute]; false when it could not be asked. */
+    fun dismissAlarm(hour: Int, minute: Int): Boolean = false
+    /** Adds an event to the person's calendar without opening it, and returns its id; null when that is not allowed (no permission,
+     *  no calendar that can be written to) or did not work, and the calendar app is to be opened instead. */
+    fun addEvent(title: String, start: java.time.LocalDateTime, minutes: Int): Long? = null
+    /** Removes an event [addEvent] added. */
+    fun deleteEvent(id: Long): Boolean = false
+    /** True, once, when another app was asked to open something since this was last read and did not: none takes it, or it refused.
+     *  A step that says it opened something is not believed over this ([Executor]). */
+    fun openFailed(): Boolean = false
+    /** Asks the clock app to switch off the next alarm there is; false when it could not be asked. */
+    fun dismissNextAlarm(): Boolean = false
+    /** When the phone's next alarm is (the clock app's, or a timer of Uno's); null when there is none. */
+    fun nextAlarm(): java.time.LocalDateTime? = null
+    /** Whether this phone says times on a 24-hour clock. */
+    val clock24: Boolean get() = true
     fun openCalendarAt(day: java.time.LocalDate): Boolean = false
     /** What the phone can offer right now; a tool that needs something not in here is not offered (ToolRegistry.available). */
     fun capabilities(): Set<Capability> = emptySet()
@@ -143,6 +162,18 @@ internal interface ToolEnv {
     fun replyTargets(): List<ReplyTarget> = emptyList()
     /** Sends [text] as the reply to the notification [key] names; false when it is gone or the app refused it. */
     fun sendReply(key: String, text: String): Boolean = false
+}
+
+/** What became of an alarm handed to the clock app. */
+internal enum class AlarmSet {
+    /** Set, with nothing opened: the phone's next alarm is now this one (or an earlier one still stands in front of it). */
+    SET,
+    /** The clock app took the request without a word, and the phone's next alarm does not show it: said so, and the alarms opened. */
+    UNCONFIRMED,
+    /** The clock app could only be opened with the time filled in: the person saves it there. */
+    OPENED,
+    /** The clock app refused, or there is none. */
+    FAILED,
 }
 
 /** Something a step needs that only the person can give: the [question] to ask, and the [param] their answer fills, when one value

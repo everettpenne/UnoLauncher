@@ -88,8 +88,8 @@ internal object DirectSkills {
     }
 }
 
-/** A reminder: an alarm in the clock app, named for what it is about, so it rings with its reason on it. The clock app opens with it
- *  filled in and is the one that keeps and rings it (the launcher has no way of its own to wake at a time). */
+/** A reminder: an alarm in the clock app, named for what it is about, so it rings with its reason on it. It is set there without the
+ *  clock app being opened ([com.jake.duolauncher.search.agent.tools.Alarms]); the clock app keeps and rings it. */
 internal object ReminderTool : Tool(
     name = "reminder",
     summary = "Sets a named alarm as a reminder. what: what it is about. when: a clock time today, or how long from now.",
@@ -122,17 +122,21 @@ internal object ReminderTool : Tool(
     override fun describe(params: Params, env: ToolEnv): String? {
         val what = params.text("what") ?: return null
         return when (val t = target(params, env.now())) {
-            is SpokenTime.Alarm.At -> "Open Clock to set “$what” for ${Speak.clock(t.hour, t.minute)}"
-            is SpokenTime.Alarm.In -> "Open Clock to set “$what” in ${Speak.duration(t.minutes * 60)}"
+            is SpokenTime.Alarm.At -> "Set a reminder “$what” for ${Speak.time(t.hour, t.minute, env.clock24)}"
+            is SpokenTime.Alarm.In -> "Set a reminder “$what” in ${Speak.duration(t.minutes * 60)}"
             null -> null
         }
     }
 
     override suspend fun execute(params: Params, env: ToolEnv): ToolResult {
         val what = params.text("what") ?: return ToolResult(false, "I didn't catch what to remind you about.")
-        return when (val t = target(params, env.now())) {
-            is SpokenTime.Alarm.At -> { env.openAlarm(t.hour, t.minute, null, what); ToolResult(true, "Clock is open with “$what” at ${Speak.clock(t.hour, t.minute)}, tap Save") }
-            is SpokenTime.Alarm.In -> { env.openAlarm(null, null, t.minutes, what); ToolResult(true, "Clock is open with “$what” in ${Speak.duration(t.minutes * 60)}, tap Save") }
+        val now = env.now()
+        return when (val t = target(params, now)) {
+            is SpokenTime.Alarm.At -> com.jake.duolauncher.search.agent.tools.Alarms.set(env, t.hour, t.minute, what, asked = params.text("when").orEmpty())
+            is SpokenTime.Alarm.In -> {
+                val (hour, minute) = com.jake.duolauncher.search.ActionLogic.alarmAt(t.minutes, now.hour, now.minute)
+                com.jake.duolauncher.search.agent.tools.Alarms.set(env, hour, minute, what, " (in ${Speak.duration(t.minutes * 60)})")
+            }
             null -> ToolResult(false, "I didn't catch when to remind you.")
         }
     }

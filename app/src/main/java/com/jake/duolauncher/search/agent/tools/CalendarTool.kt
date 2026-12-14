@@ -21,7 +21,8 @@ internal object CalendarTool : Tool(
 
     /** Minutes from now until the start, or null when the start is not a time, is past, or is more than a year off. */
     private fun inMinutes(params: Params, env: ToolEnv): Int? {
-        val now = env.now()
+        // Counted from the start of this minute: from 8:59:30, noon tomorrow is a whole number of minutes away, not one short.
+        val now = env.now().withSecond(0).withNano(0)
         val start = params.text("start")?.let { SpokenTime.start(it, now) } ?: return null
         return Duration.between(now, start).toMinutes().takeIf { it in 0..MAX_AHEAD_MINUTES }?.toInt()
     }
@@ -74,12 +75,18 @@ internal object CalendarTool : Tool(
         val title = params.text("title") ?: return ToolResult(false, "I didn't catch what the event is called.")
         val inMinutes = inMinutes(params, env) ?: return ToolResult(false, "I didn't catch when it should start.")
         val duration = minutes(params) ?: return ToolResult(false, "I didn't catch how long it should last.")
-        env.openCalendar(title, inMinutes, duration)
         val whenText = when {
             inMinutes == 0 -> "now"
             inMinutes < 24 * 60 && SpokenTime.digits(params.text("start").orEmpty()).startsWith("in ") -> "in ${Speak.duration(inMinutes * 60)}"
             else -> Speak.dayTime(env.now().plusMinutes(inMinutes.toLong()), env.now())
         }
+        // Added outright where the person has allowed it (and taken back with Undo); otherwise their calendar app, filled in.
+        env.addEvent(title, env.now().plusMinutes(inMinutes.toLong()).withSecond(0).withNano(0), duration)?.let { id ->
+            return ToolResult(true, "Added “$title” to your calendar, $whenText for ${Speak.duration(duration * 60)}", undo = {
+                if (env.deleteEvent(id)) ToolResult(true, "Removed “$title” from your calendar") else ToolResult(false, "I couldn't remove it. Open your calendar to delete it.")
+            })
+        }
+        env.openCalendar(title, inMinutes, duration)
         return ToolResult(true, "Calendar open with \"$title\" $whenText for ${Speak.duration(duration * 60)} — tap Save to add it")
     }
 }

@@ -137,6 +137,8 @@ class HarnessRulesTest {
         override fun capabilities() = if (calendar) setOf(Capability.CalendarRead) else emptySet()
         override fun openAlarm(hour: Int?, minute: Int?, inMinutes: Int?, label: String?) { alarms += "$hour:$minute +$inMinutes $label" }
         override fun openAlarm(hour: Int?, minute: Int?, inMinutes: Int?) = openAlarm(hour, minute, inMinutes, null)
+        // The clock app takes it without opening (Alarms.set): an alarm "in 45 minutes" reaches it as the clock time that is.
+        override suspend fun setAlarm(hour: Int, minute: Int, label: String?): AlarmSet { alarms += "$hour:$minute $label"; return AlarmSet.SET }
     }
 
     private val wake = """{"steps":[{"tool":"alarm","params":{"when":"30 minutes before my first meeting tomorrow"}}]}"""
@@ -144,8 +146,8 @@ class HarnessRulesTest {
     @Test fun anAlarmBeforeAMeetingIsSetFromTheCalendar() = runBlocking {
         val phone = Phone(now, events)
         val outcome = loop(wake, phone).run("wake me 30 minutes before my first meeting tomorrow") as AgentOutcome.Done
-        assertEquals(listOf("9:0 +null Standup"), phone.alarms)
-        assertEquals("Clock is open at 09:00, 30 minutes before “Standup”, tap Save", outcome.summary)
+        assertEquals(listOf("9:0 Standup"), phone.alarms)
+        assertEquals("Reminder “Standup” set for 09:00 tomorrow, 30 minutes before “Standup”", outcome.summary)
     }
 
     @Test fun whatTheCalendarCannotAnswerIsSaidAndNothingIsSet() = runBlocking {
@@ -168,7 +170,7 @@ class HarnessRulesTest {
         val phone = Phone(now, events)
         loop("""{"steps":[{"tool":"alarm","params":{"when":"7:15"}}]}""", phone).run("alarm for 7:15")
         loop("""{"steps":[{"tool":"alarm","params":{"when":"in 45 minutes"}}]}""", phone).run("wake me up in 45 minutes")
-        assertEquals(listOf("7:15 +null null", "null:null +45 null"), phone.alarms)
+        assertEquals(listOf("7:15 null", "20:25 null"), phone.alarms)
     }
 
     @Test fun aNamedEventIsNotMatchedOnALittleWord() {

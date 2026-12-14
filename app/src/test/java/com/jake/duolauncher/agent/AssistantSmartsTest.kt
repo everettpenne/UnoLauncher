@@ -296,7 +296,8 @@ class AssistantSmartsTest {
         assertEquals("Stopwatch running", run(StopwatchTool, phone, "action" to "start").say)
         assertEquals("The stopwatch is already running", run(StopwatchTool, phone, "action" to "start").say)
         assertTrue(phone.running)
-        assertEquals("Stopwatch stopped", run(StopwatchTool, phone, "action" to "stop").say)
+        // What it stopped at is said, so "how long was that?" can be answered from it.
+        assertEquals("Stopwatch stopped at 13 min", run(StopwatchTool, phone, "action" to "stop").say)
         // Stopped with time on it: asked to stop again, it says where it stands and how to clear it, and clears nothing.
         assertEquals("Already stopped at 13 min. Say \"reset the stopwatch\" to clear it", run(StopwatchTool, phone, "action" to "stop").say)
         assertTrue(phone.started)

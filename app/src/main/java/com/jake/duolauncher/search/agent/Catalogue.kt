@@ -77,6 +77,9 @@ internal object Catalogue {
         }
     }
 
+    /** The tools as a model that reads a description is told them (the conversation's prompt): the same lines as [prompt] ends with. */
+    fun toolLines(tools: List<Tool>): String = prompt(tools, V3).substringAfter("\nTools:\n")
+
     const val MAX_STEPS_V2 = 5
     const val MAX_LOOKS = 2
 

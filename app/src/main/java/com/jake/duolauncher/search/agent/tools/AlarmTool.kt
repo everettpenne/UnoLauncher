@@ -54,8 +54,8 @@ internal object AlarmTool : Tool(
     private fun because(params: Params): String = params.values[EVENT]?.let { ", ${params.values[LEAD]} before “$it”" }.orEmpty()
 
     override fun describe(params: Params, env: ToolEnv): String? = when (val t = target(params)) {
-        is SpokenTime.Alarm.At -> "Open Clock to set an alarm for ${Speak.clock(t.hour, t.minute)}${because(params)}"
-        is SpokenTime.Alarm.In -> "Open Clock to set an alarm in ${Speak.duration(t.minutes * 60)}"
+        is SpokenTime.Alarm.At -> "Set an alarm for ${Speak.time(t.hour, t.minute, env.clock24)}${because(params)}"
+        is SpokenTime.Alarm.In -> "Set an alarm in ${Speak.duration(t.minutes * 60)}"
         null -> null
     }
 
@@ -64,16 +64,70 @@ internal object AlarmTool : Tool(
         val bound = if (event(params) != null && params.values[AT] == null) bind(params, env) else params
         if (event(bound) != null && bound.values[AT] == null) return ToolResult(false, problem(bound, env) ?: "I couldn't find that in your calendar.")
         return when (val t = target(bound)) {
-            is SpokenTime.Alarm.At -> {
-                // Named for what it is before, so the alarm says why it is ringing.
-                env.openAlarm(t.hour, t.minute, null, bound.values[EVENT])
-                ToolResult(true, "Clock is open at ${Speak.clock(t.hour, t.minute)}${because(bound)}, tap Save")
-            }
+            // Named for what it is before, so the alarm says why it is ringing.
+            is SpokenTime.Alarm.At -> Alarms.set(env, t.hour, t.minute, bound.values[EVENT], because(bound), asked = bound.text("when").orEmpty())
             is SpokenTime.Alarm.In -> {
-                env.openAlarm(null, null, t.minutes)
-                ToolResult(true, "Clock is open for an alarm in ${Speak.duration(t.minutes * 60)}, tap Save")
+                val now = env.now()
+                val (hour, minute) = com.jake.duolauncher.search.ActionLogic.alarmAt(t.minutes, now.hour, now.minute)
+                Alarms.set(env, hour, minute, null, " (in ${Speak.duration(t.minutes * 60)})")
             }
             null -> ToolResult(false, "I didn't catch what time the alarm is for.")
         }
+    }
+}
+
+/**
+ * Setting an alarm, for every tool that does: it is handed to the clock app, which keeps and rings it, and what is said afterwards is
+ * what happened and nothing more. Set means the phone's next alarm shows it (or an earlier one stands in front of it); anything less
+ * is said as what it is, so "set" is never said of an alarm the person still has to save.
+ */
+internal object Alarms {
+    private val tomorrow = Regex("""\btomorrow\b""", RegexOption.IGNORE_CASE)
+
+    /** [label]: what it is for, when it is a reminder. [why]: words that go after the time. [asked]: the time as the person put it. */
+    suspend fun set(env: ToolEnv, hour: Int, minute: Int, label: String?, why: String = "", asked: String = ""): ToolResult {
+        val now = env.now()
+        val at = Speak.nextAt(hour, minute, now)
+        val time = Speak.time(hour, minute, env.clock24)
+        val day = if (at.toLocalDate() == now.toLocalDate()) "today" else "tomorrow"
+        val named = label?.takeIf { it.isNotBlank() }?.let { "“$it” " }.orEmpty()
+        // The clock app sets the next time the clock reads this, and has no way to be told a day: said, when that is not the day asked for.
+        val sooner = if (day == "today" && tomorrow.containsMatchIn(asked)) ". The clock app rings at the next $time, which is today" else ""
+        return when (env.setAlarm(hour, minute, label)) {
+            AlarmSet.SET -> ToolResult(true, (if (label.isNullOrBlank()) "Alarm set for " else "Reminder ${named}set for ") + "$time $day$why$sooner", undo = {
+                if (env.dismissAlarm(hour, minute)) ToolResult(true, "Asked Clock to cancel the $time alarm") else ToolResult(false, "I couldn't cancel it. Open Clock to switch it off.")
+            })
+            AlarmSet.UNCONFIRMED -> ToolResult(true, "I asked Clock for an alarm ${named}at $time, but couldn't confirm it was set. Your alarms are open to check")
+            AlarmSet.OPENED -> ToolResult(true, "Clock is open with ${named}$time filled in. It is not set until you tap Save there")
+            AlarmSet.FAILED -> ToolResult(false, "The clock app wouldn't take an alarm for $time.")
+        }
+    }
+}
+
+/** Switching an alarm off: the clock app is asked to, by its time or as the next one there is, and nothing is opened unless it has to ask which. */
+internal object AlarmCancelTool : Tool(
+    name = "alarm_cancel",
+    summary = "Switches off an alarm in the clock app without opening it. when: that alarm's clock time, or empty for the next alarm.",
+    params = listOf(Param("when", Kind.Text, required = false, maxLength = 60)),
+    effect = Effect.Local,
+    examples = listOf("cancel my 7am alarm", "turn off my alarm", "delete the alarm you just set"),
+) {
+    private fun at(params: Params): SpokenTime.Alarm.At? = params.text("when")?.let { SpokenTime.alarm(it) } as? SpokenTime.Alarm.At
+
+    override fun describe(params: Params, env: ToolEnv): String? =
+        at(params)?.let { "Switch off the ${Speak.time(it.hour, it.minute, env.clock24)} alarm" } ?: "Switch off the next alarm"
+
+    override suspend fun execute(params: Params, env: ToolEnv): ToolResult {
+        val before = env.nextAlarm()
+        val t = at(params)
+        val which = t?.let { "the ${Speak.time(it.hour, it.minute, env.clock24)} alarm" } ?: "your next alarm"
+        if (t == null && before == null) return ToolResult(true, "No alarm is set")
+        val asked = if (t != null) env.dismissAlarm(t.hour, t.minute) else env.dismissNextAlarm()
+        if (!asked) return ToolResult(false, "The clock app wouldn't switch that off. Open Clock to do it.")
+        // The phone's next alarm moving on is the proof; when another alarm stood in front of this one there is nothing to read.
+        repeat(14) { kotlinx.coroutines.delay(150); if (env.nextAlarm() != before) return ToolResult(true, "Switched off $which") }
+        // An alarm that was not the next one: the phone's next alarm rightly stays as it was, and the clock app was asked.
+        if (t != null && before != null && (before.hour != t.hour || before.minute != t.minute)) return ToolResult(true, "Asked Clock to switch off $which")
+        return ToolResult(true, "I asked Clock to switch off $which, but couldn't confirm it. Clock may be asking which one")
     }
 }

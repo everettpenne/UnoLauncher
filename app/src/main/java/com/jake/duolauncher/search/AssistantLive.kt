@@ -24,7 +24,7 @@ internal object AssistantLive {
     }
 
     private fun finished(state: AgentState): Pair<String, String>? = when (state) {
-        is AgentState.Done -> "Done" to state.summary
+        is AgentState.Done -> (if (state.said) "Ready" else "Done") to state.summary
         is AgentState.Failed -> "Couldn't do that" to state.why
         else -> null
     }

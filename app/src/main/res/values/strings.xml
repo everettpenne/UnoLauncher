@@ -477,10 +477,10 @@
     <!-- What's new (WhatsNew.kt): rewrite these with each release -->
     <string name="whats_new_title">What\'s new in Uno %1$s</string>
     <string name="whats_new_done">Got it</string>
-    <string name="whats_new_1">With Remote Model and tasks on, the assistant can work through a task in up to five steps. Each step is still carried out and checked on this phone, and Stop ends it.</string>
-    <string name="whats_new_2">Uno asks before anything is sent to your remote model. Send is remembered; turn Send Without Asking off under Remote Model to be asked each time.</string>
-    <string name="whats_new_3">Say \u201cremember that\u2026\u201d and the assistant keeps it on this phone for later answers. See and delete them in Assistant settings, Memories.</string>
-    <string name="whats_new_4">Also recent: Uno Launcher can update Uno Lab, in Settings, General, Uno Lab Updates.</string>
+    <string name="whats_new_1">The assistant now sets alarms and reminders itself, without opening Clock, and can switch one off or change its time. Clock opens only if you ask to see your alarms.</string>
+    <string name="whats_new_2">With a remote model, the whole conversation goes with each message, including what was done, so \u201cmake it 7\u201d, \u201cdo that\u201d and \u201cwhat did you just set?\u201d work.</string>
+    <string name="whats_new_3">The conversation is redrawn as one piece: ticks for what was done, Undo and Stop where you need them, and typing no longer reloads the last reply.</string>
+    <string name="whats_new_4">Plain commands (\u201calarm 7\u201d, \u201ctorch on\u201d, \u201ctimer 5 min and open Maps\u201d) are done at once with no model. Calendar events can be added directly once you allow it.</string>
     <!-- Island theme sharing as text -->
     <string name="island_theme_copy">Copy this theme as text</string>
     <string name="island_theme_paste">Paste a theme from text</string>

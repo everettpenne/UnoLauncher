@@ -519,12 +519,16 @@ internal fun Spotlight(
     var chatOpen by remember { mutableStateOf(false) }
     var chatPull by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     var chatListing by remember { mutableStateOf(false) }
+    // What is being typed in the conversation's own field. It is not the search query: the turn on screen is tied to the query (a
+    // different one typed in search puts the answer away), so typing the next message there took the last answer off the screen and
+    // drew it again, at every letter.
+    var chatDraft by remember { mutableStateOf("") }
     // Search opens as search: the conversation is a pull away each time, not where it was left.
-    LaunchedEffect(visible) { if (!visible) { chatOpen = false; chatPull = 0f; chatListing = false } }
+    LaunchedEffect(visible) { if (!visible) { chatOpen = false; chatPull = 0f; chatListing = false; chatDraft = "" } }
     androidx.compose.runtime.SideEffect { onTyped(query.isNotEmpty()) }
     androidx.compose.runtime.DisposableEffect(Unit) {
         // Back steps out one thing at a time: what is typed, then the conversation, then search.
-        onBackStep { if (query.isNotEmpty()) { query = ""; true } else if (chatListing) { chatListing = false; true } else if (chatOpen) { chatOpen = false; true } else false }
+        onBackStep { if (chatOpen && chatDraft.isNotEmpty()) { chatDraft = ""; true } else if (query.isNotEmpty()) { query = ""; true } else if (chatListing) { chatListing = false; true } else if (chatOpen) { chatOpen = false; true } else false }
         onDispose { onBackStep(null); onTyped(false) }
     }
     val focus = remember { FocusRequester() }
@@ -607,7 +611,8 @@ internal fun Spotlight(
                 settings = { com.jake.duolauncher.search.agent.AgentRouting.settings(context) },
                 searchOpen = { com.jake.duolauncher.island.IslandRuntime.state.surface.state.mode == com.jake.duolauncher.island.SurfaceMode.SEARCH },
                 record = { said, reply, kind, at -> ChatStore.record(context, said, reply, kind, at,
-                    remote = com.jake.duolauncher.search.agent.AgentSessionHolder.current()?.remote == true) },
+                    remote = com.jake.duolauncher.search.agent.AgentSessionHolder.current()?.remote == true,
+                    did = com.jake.duolauncher.search.agent.AgentSessionHolder.current()?.didNow.orEmpty()) },
                 log = { AssistantLog.record(context, it) }, logUndone = { AssistantLog.markUndone(context, it) }, newId = { AssistantLog.newId() },
             )
         }
@@ -657,7 +662,17 @@ internal fun Spotlight(
     }
     // The turn itself lives in AssistantSession, so search can be closed while the model works. This hands it the question and the
     // facts an answer would need (read up front: they cost ~25 ms, and a possible action never sees them).
-    val ask: suspend (String) -> Unit = ask@{ q ->
+    // A plain command the launcher reads by itself. "Open X" only when X is an app that is here: "open the garage" is the model's.
+    val simple: (String) -> com.jake.duolauncher.search.agent.Plan.Steps? = { q ->
+        com.jake.duolauncher.search.agent.SimpleCommands.read(q)?.takeIf { plan ->
+            plan.steps.all { step ->
+                step.tool !== com.jake.duolauncher.search.agent.tools.OpenAppTool || step.params.text("app")?.let { name ->
+                    apps.any { it.label.equals(name, ignoreCase = true) || it.label.replace(" ", "").equals(name.replace(" ", ""), ignoreCase = true) }
+                } == true
+            }
+        }
+    }
+    val askOnPhone: suspend (String) -> Unit = ask@{ q ->
         // The agent asked something and these words are the answer: they go back to its turn, not to a new one.
         // Its question is on screen whenever it is waiting (search shows it, open or reopened). A scripted test's request is always a new one.
         agentSession?.takeIf { it.awaiting != null && it.state is com.jake.duolauncher.search.agent.AgentState.Asking && !scriptedAsk }?.let { agent ->
@@ -680,7 +695,12 @@ internal fun Spotlight(
             if (agent.followUp(q, facts, groundingFor(q), planOnly = com.jake.duolauncher.search.agent.AgentRouting.planOnly)) return@ask
         }
         // A greeting or a thank-you is answered from a table: no action round trip, no facts read, no model, no session.
-        SmallTalk.replyTo(q)?.let { reply -> askView = AskView.Answer(reply, done = true); return@ask }
+        SmallTalk.replyTo(q)?.let { reply ->
+            askView = AskView.Answer(reply, done = true)
+            // In the conversation it is a turn like any other, so it stays where it was said.
+            if (chatOpen) ChatStore.record(context, q, reply, ChatTurn.Kind.ANSWER)
+            return@ask
+        }
         if (assistant == null) return@ask
         askView = AskView.Thinking
         val agent = agentSession
@@ -690,7 +710,9 @@ internal fun Spotlight(
         // clipboard, the screen) goes with a question to be answered, never with one that may act: it was being sent to the planner too.
         // What the launcher recognises by itself (a reminder, its own Style, its own settings) is done at once, with no model asked.
         if (agent != null && com.jake.duolauncher.search.agent.AgentRouting.enabled(context)) {
-            com.jake.duolauncher.search.agent.DirectSkills.read(q)?.let { plan ->
+            // So is a plain command ("set an alarm for 7", "torch on", "open Maps"): the same every time, whichever model is there.
+            // A scored plan-only run still goes to the planner, which is what it is scoring.
+            (com.jake.duolauncher.search.agent.DirectSkills.read(q) ?: simple(q).takeIf { !com.jake.duolauncher.search.agent.AgentRouting.planOnly })?.let { plan ->
                 agent.direct(q, plan, planOnly = com.jake.duolauncher.search.agent.AgentRouting.planOnly)
                 return@ask
             }
@@ -711,11 +733,65 @@ internal fun Spotlight(
         val earlier = ChatLog.earlier(ChatStore.active, System.currentTimeMillis())
         AssistantSession.start(context, q, listOf(earlier, facts).filter { it.isNotBlank() }.joinToString("\n\n"))
     }
+    // With the person's remote model set up, every message is the next one of a single conversation with it: it is sent what was said
+    // and done so far, and it answers or acts (AgentLoop.converse). Before, a message was sorted by its wording into a question or a
+    // task and sent alone, so "yes, do that" answered nothing and the half that could talk did not know what the half that acts had
+    // done. What needs no model stays instant, and a model that cannot be reached leaves the message to the phone, as before.
+    val ask: suspend (String) -> Unit = ask@{ q ->
+        val agent = agentSession
+        // Something is waiting for a yes: "yes" and "no" typed are its answer, as the two buttons are.
+        if (agent != null && agent.state is com.jake.duolauncher.search.agent.AgentState.Confirming) {
+            val word = SmallTalk.normalise(q)
+            if (word in setOf("yes", "yeah", "yep", "ok", "okay", "sure", "do it", "go ahead", "send it", "confirm", "yes please")) { agent.confirm(true); return@ask }
+            if (word in setOf("no", "nope", "cancel", "don't", "stop", "never mind", "nevermind", "no thanks")) { agent.confirm(false); return@ask }
+        }
+        val planOnly = com.jake.duolauncher.search.agent.AgentRouting.planOnly
+        val remote = if (agent == null || assistant == null || planOnly) null else RemoteModelStore.config(context)
+        if (agent == null || remote == null) { askOnPhone(q); return@ask }
+        val tasks = com.jake.duolauncher.search.agent.AgentRouting.enabled(context)
+        // "Undo that" and "again" are the launcher's own: exact, instant, and never a model's guess.
+        if (tasks && agent.quickFollow(q)) {
+            if (agent.asked == q.trim() && agent.settled) return@ask
+            askView = AskView.Thinking
+            if (agent.followUp(q, "", groundingFor(q))) return@ask
+        }
+        SmallTalk.courtesy(q)?.let { reply ->
+            askView = AskView.Answer(reply, done = true)
+            if (chatOpen) ChatStore.record(context, q, reply, ChatTurn.Kind.ANSWER)
+            return@ask
+        }
+        askView = AskView.Thinking
+        if (tasks) (com.jake.duolauncher.search.agent.DirectSkills.read(q) ?: simple(q))?.let { plan -> agent.direct(q, plan); return@ask }
+        val now = System.currentTimeMillis()
+        val history = com.jake.duolauncher.search.agent.ConverseRules.history(ChatStore.active, now)
+        val before = com.jake.duolauncher.search.agent.ConverseRules.saidSoFar(ChatStore.active, now)
+        // The model can act on any message of the conversation, so with tasks on it is sent the phone's own facts only, never what
+        // others wrote (a notification, the clipboard, the screen): that goes with a question only when it cannot act.
+        val acting = tasks
+        val facts = contextEnv?.let { env ->
+            withContext(Dispatchers.IO) { runCatching { com.jake.duolauncher.search.context.PhoneContext.build(q, action = acting, env) }.getOrDefault("") }
+        }.orEmpty()
+        AssistantSession.keepUnfinished(context)
+        agent.converse(q, com.jake.duolauncher.search.agent.RemoteTalker(remote, consent = { RemoteConsent.allowed(context) }, onOutcome = { RemoteModelStore.lastProblem = it }),
+            history, before, facts, groundingFor((before + " " + q).takeLast(600)), tasks = tasks,
+            onUnreachable = { agentScope.launch { askOnPhone(q) } })
+    }
     LaunchedEffect(askedFor) { askedFor?.let { ask(it) } }
     // The conversation's own field sends and empties, as a chat does: what was sent is asked here, once per send.
     var sendTick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val sendText = remember { arrayOf("") }
     LaunchedEffect(sendTick) { if (sendTick > 0) ask(sendText[0]) }
+    // Test builds only: a message a device test sends as the conversation's own field would (AssistantTestHook). The conversation is
+    // opened for it, so what is on screen is what the person would be looking at.
+    LaunchedEffect(AssistantTestHook.pending, visible) {
+        val text = AssistantTestHook.pending ?: return@LaunchedEffect
+        if (!visible) return@LaunchedEffect
+        // Asked from a scope of its own: taking the message changes this effect's key, which would cancel the asking with it.
+        AssistantTestHook.taken(); chatOpen = true; query = ""; chatDraft = ""; agentScope.launch { ask(text) }
+    }
+    // Each is acted on once: search coming back on screen starts these effects again with the count they already saw.
+    LaunchedEffect(AssistantTestHook.confirmTick) { if (AssistantTestHook.fresh("confirm", AssistantTestHook.confirmTick)) agentSession?.confirm(AssistantTestHook.confirmYes) }
+    LaunchedEffect(AssistantTestHook.newChatTick) { if (AssistantTestHook.fresh("chat", AssistantTestHook.newChatTick)) { agentSession?.clear(); AssistantSession.clear(); ChatStore.startNew(); askView = null } }
     // Whatever the session has for this question: running, an answer that arrived while search was closed, or an action to offer.
     // Shown for the question on screen, or for any of them while the field is empty (the panel has just been reopened).
     val agentNow = agentSession?.state
@@ -742,7 +818,8 @@ internal fun Spotlight(
             is com.jake.duolauncher.search.agent.AgentState.Planning -> askView = AskView.Thinking
             is com.jake.duolauncher.search.agent.AgentState.Confirming -> askView = AskView.Steps(s.steps)
             is com.jake.duolauncher.search.agent.AgentState.Acting -> askView = AskView.Thinking
-            is com.jake.duolauncher.search.agent.AgentState.Done -> askView = AskView.Done(s.summary, s.canUndo, remote = agentSession?.remote == true)
+            is com.jake.duolauncher.search.agent.AgentState.Done -> askView = if (s.said) AskView.Answer(s.summary, done = true, remote = agentSession?.remote == true)
+                else AskView.Done(s.summary, s.canUndo, remote = agentSession?.remote == true)
             is com.jake.duolauncher.search.agent.AgentState.Asking -> askView = AskView.Answer(s.question, done = true, awaiting = awaiting, remote = agentSession?.remote == true)
             is com.jake.duolauncher.search.agent.AgentState.Failed -> askView = AskView.Answer("", done = true, error = s.why, search = s.search)
             com.jake.duolauncher.search.agent.AgentState.Idle -> Unit
@@ -1039,6 +1116,30 @@ internal fun Spotlight(
                     onContinue = { assistant?.continueInLab(context, query); onDismiss() },
                     onSettings = { onOpenSearchSettings(); onDismiss() })
     }
+    // The same turn as the conversation draws it: in the conversation's own type and on its own lines, not as search's cards. A turn
+    // that offers something search knows how to draw (an app to open, a person to call) still uses those rows.
+    val chatLive: androidx.compose.foundation.lazy.LazyListScope.(ChatMetrics) -> Unit = { m ->
+        when (val view = askView) {
+            is AskView.Thinking -> item("live") {
+                val raw = AssistantSession.streamed.ifBlank { agentSession?.streamed.orEmpty() }
+                val soFar = raw.takeIf { it.isNotBlank() }?.let { AnswerText.clean(it) }
+                if (soFar != null) ChatLiveReply(Modifier.animateItem(), soFar, ink, m)
+                else ChatThinking(Modifier.animateItem(), stringResource(if (agentSession?.state is com.jake.duolauncher.search.agent.AgentState.Acting) com.jake.duolauncher.R.string.chat_working
+                    else com.jake.duolauncher.R.string.chat_thinking), ink, m,
+                    onStop = { if (agentSession?.working == true) agentSession.stop() else { AssistantSession.clear(); askView = null } })
+            }
+            is AskView.Answer -> item("live") {
+                ChatLiveReply(Modifier.animateItem(), view.error ?: view.text, ink, m, dim = view.error != null) {
+                    view.search?.let { words ->
+                        ChatTextButton(stringResource(com.jake.duolauncher.R.string.spotlight_ask_search), ink, m, "spotlight-chat-search") { if (handoff.searchWeb(words)) onDismiss() }
+                    }
+                }
+            }
+            is AskView.Steps -> item("live") { ChatConfirm(Modifier.animateItem(), view.steps, ink, m, onYes = { agentSession?.confirm(true) }, onNo = { agentSession?.confirm(false) }) }
+            is AskView.Done -> item("live") { ChatLiveReply(Modifier.animateItem(), view.summary, ink, m, done = true) }
+            else -> askSection()
+        }
+    }
     val resultsList: @Composable (Modifier) -> Unit = { listModifier ->
             val contactHint = contactKind != null && actionContacts.isEmpty() && !contactsEnabled
             val nothing = smart == null && !contactHint && !askOffered && askView == null && singleQuick == null && actionContacts.isEmpty() && settingsHits.isEmpty() && appResults.isEmpty() && contacts.isEmpty() && feedResults.isEmpty() && suggestions.isEmpty()
@@ -1230,7 +1331,20 @@ internal fun Spotlight(
                 is AssistantSession.State.Running -> now.query; is AssistantSession.State.Ready -> now.query
                 is AssistantSession.State.Failed -> now.query; else -> null
             }
-            val liveFor = (agentSession?.asked ?: answering ?: askedFor)?.takeIf { askView != null }
+            val liveAsked = (agentSession?.asked ?: answering ?: askedFor)?.takeIf { askView != null }
+            // Once a turn has ended and been written down it is drawn from the conversation like every turn before it; only a turn
+            // still in flight, or one that ended in a failure with something to offer, is drawn live.
+            val shownNow = askView
+            fun words(said: String) = said.lineSequence().last().removePrefix("Answer: ").trim()
+            val liveRecorded = liveAsked != null && (shownNow is AskView.Done || (shownNow is AskView.Answer && shownNow.done)) &&
+                ChatStore.active?.turns?.lastOrNull()?.said?.let { words(it) } == words(liveAsked)
+            val liveFor = liveAsked?.takeIf { !(liveRecorded && (shownNow is AskView.Done || (shownNow as? AskView.Answer)?.let { it.error == null && it.search == null } == true)) }
+            val chatUndo: (() -> Unit)? = agentSession?.takeIf { (it.state as? com.jake.duolauncher.search.agent.AgentState.Done)?.canUndo == true &&
+                it.asked?.let { asked -> words(asked) } == ChatStore.active?.turns?.lastOrNull()?.said?.let { words(it) } }
+                ?.let { session -> { agentScope.launch {
+                    // What taking it back did is said in the conversation, as "undo that" typed would be.
+                    session.undo()?.let { result -> ChatStore.record(context, context.getString(com.jake.duolauncher.R.string.chat_undo_said), result.say, if (result.ok) ChatTurn.Kind.DONE else ChatTurn.Kind.REFUSED); session.clear() }
+                } } }
             // The conversation's sizes, from this phone: the body's width, a line of text at the person's text size, the radius the
             // body's corners settle at (the display's, through the island's own rule), and the system's smallest touch target.
             val touchTarget = androidx.compose.ui.platform.LocalViewConfiguration.current.minimumTouchTargetSize
@@ -1294,14 +1408,16 @@ internal fun Spotlight(
                         Box(Modifier.fillMaxWidth().heightIn(min = m.touch.dp), contentAlignment = Alignment.CenterStart) {
                             if (chatOpen) ChatHeader(ink, m, chatListing) { chatListing = it }
                         }
-                        ChatBody(Modifier.weight(1f), ink, m, chatListing, { chatListing = it }, liveFor) { askSection() }
+                        ChatBody(Modifier.weight(1f), ink, m, chatListing, { chatListing = it }, liveFor, liveRecorded = liveRecorded,
+                            undo = chatUndo, undoBusy = agentSession?.undoing == true,
+                            liveGrowth = { AssistantSession.streamed.length + (agentSession?.streamed?.length ?: 0) }) { chatLive(m) }
                         // The field sits in from the sides and the bottom by the same amount, concentric with the body's corners. The page
                         // already ends clear of the keyboard and the gesture bar.
                         androidx.compose.runtime.SideEffect { chatCloseZone = m.closeZone.dp }
                         Box(Modifier.padding(start = m.inset.dp, end = m.inset.dp, bottom = m.inset.dp)) {
-                            ChatComposer(query, { query = it }, ink, m) {
-                                val text = query.trim()
-                                if (text.isNotEmpty()) { sendText[0] = text; sendTick++; query = ""; chatListing = false }
+                            ChatComposer(chatDraft, { chatDraft = it }, ink, m) {
+                                val text = chatDraft.trim()
+                                if (text.isNotEmpty()) { sendText[0] = text; sendTick++; chatDraft = ""; chatListing = false }
                             }
                         }
                     }
@@ -1336,7 +1452,9 @@ internal fun Spotlight(
                             ChatHandle(ink, chatMetrics, onPull = { chatPull = it }, onOpen = {
                                 chatOpen = true
                                 // What was typed for the turn on the card has been sent: the conversation's field starts empty.
-                                if (askView != null) query = ""
+                                // Words typed and not yet asked go with the person into the conversation's field.
+                                if (askView == null && query.isNotBlank()) chatDraft = query
+                                query = ""
                             })
                         }
                 }
@@ -1414,7 +1532,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.askItems(view: AskVie
         is AskView.Thinking, is AskView.Answer -> item("ask") {
             val finished = view as? AskView.Answer
             // Cleaning trims the end; keep a trailing space, which tells the reveal the last word is complete.
-            val live = if (finished != null) null else AssistantSession.streamed.takeIf { it.isNotBlank() }?.let { raw ->
+            val live = if (finished != null) null else AssistantSession.streamed.ifBlank { agent?.streamed.orEmpty() }.takeIf { it.isNotBlank() }?.let { raw ->
                 AnswerText.clean(raw)?.let { if (raw.last().isWhitespace()) "$it " else it } }
             if (finished == null && live == null) SpotlightRow(rowMotion(), stringResource(com.jake.duolauncher.R.string.spotlight_asking), stringResource(if (state == AssistantState.LOADING) com.jake.duolauncher.R.string.spotlight_ask_loading
                 // A question being answered may already be on its way to the remote model: the row does not say "on this phone" then.
@@ -1431,7 +1549,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.askItems(view: AskVie
                 capCorner = capCorner, copied = copied, onCopy = onCopy, onContinue = onContinue,
                 // Whose words these are belongs to this card's own turn: a finished answer carries it, and one still being written is
                 // the remote model's only while a question (never a task) is being answered. A task's question or result is the phone's.
-                remote = finished?.remote ?: (AnswerSource.remote && AssistantSession.state is AssistantSession.State.Running),
+                remote = finished?.remote ?: ((AnswerSource.remote && AssistantSession.state is AssistantSession.State.Running) || agent?.streamed?.isNotBlank() == true),
                 // Once it is finished, whatever it is: an answer, a question back, a refusal or a failure.
                 rateId = rateId.takeIf { finished?.done == true })
         }.also {
@@ -1563,7 +1681,8 @@ private fun AnswerCard(modifier: Modifier, text: String, done: Boolean, error: S
                         color = ink.copy(alpha = .5f), style = UnoType.caption2)
                     else Spacer(Modifier.weight(1f))
                     RateButtons(rateId, ink)
-                    Text(stringResource(com.jake.duolauncher.R.string.spotlight_ask_continue), Modifier.clip(Corner.small).clickable(onClick = onContinue)
+                    // Uno Lab can carry on its own answer, not one your remote model wrote.
+                    if (!remote) Text(stringResource(com.jake.duolauncher.R.string.spotlight_ask_continue), Modifier.clip(Corner.small).clickable(onClick = onContinue)
                         .padding(horizontal = 8.dp, vertical = 6.dp).testTag("spotlight-ask-continue"),
                         color = ink.copy(alpha = .8f), style = UnoType.caption1.copy(fontWeight = FontWeight.SemiBold))
                 }

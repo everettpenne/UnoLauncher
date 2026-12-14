@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.outlined.ThumbDown
@@ -219,7 +220,14 @@ internal fun ChatHeader(ink: Color, m: ChatMetrics, listing: Boolean, onListing:
  * is typed, with the turn in flight (the same cards search shows, [live]) last. Or, [listing], the earlier conversations to open or delete.
  */
 @Composable
-internal fun ChatBody(modifier: Modifier, ink: Color, m: ChatMetrics, listing: Boolean, onListing: (Boolean) -> Unit, liveFor: String?, live: LazyListScope.() -> Unit) {
+internal fun ChatBody(modifier: Modifier, ink: Color, m: ChatMetrics, listing: Boolean, onListing: (Boolean) -> Unit, liveFor: String?,
+    /** The turn in flight has also been written down (a failure that keeps its buttons): it is drawn live, and not a second time. */
+    liveRecorded: Boolean = false,
+    /** Takes back what the newest turn did, when it can be; [undoBusy] while that is happening. */
+    undo: (() -> Unit)? = null, undoBusy: Boolean = false,
+    /** How much of the turn in flight has arrived, read where only one small item is redrawn by it: the newest words stay in view. */
+    liveGrowth: () -> Int = { 0 },
+    live: LazyListScope.() -> Unit) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { ChatStore.load(context); AssistantLog.load(context) }
     // What a first tap on a delete armed: a conversation's id, or ALL. A second tap on the same thing deletes.
@@ -260,7 +268,7 @@ internal fun ChatBody(modifier: Modifier, ink: Color, m: ChatMetrics, listing: B
     }
     val turns = chat?.turns.orEmpty()
     // The newest turn is drawn by the live cards while it is the one on screen (they keep Undo, copy and the letter cascade).
-    val past = if (liveFor != null && turns.lastOrNull()?.said == liveFor) turns.dropLast(1) else turns
+    val past = if (liveFor != null && liveRecorded) turns.dropLast(1) else turns
     // It opens at the newest (no flash of the oldest first), and the newest is kept in view as turns arrive and as the keyboard
     // comes and goes: at the bottom, just above the field.
     val list = remember(chat?.id) { androidx.compose.foundation.lazy.LazyListState(firstVisibleItemIndex = past.size * 2 + 8) }
@@ -282,13 +290,11 @@ internal fun ChatBody(modifier: Modifier, ink: Color, m: ChatMetrics, listing: B
             item("reply-$i-${turn.atMs}") {
                 // The reply's words start on the text edge, the same line the header and the field's text start on.
                 Column(Modifier.animateItem().padding(start = (m.edge - m.inset).dp, top = m.gapWithin.dp).widthIn(max = m.replyMax.dp).testTag("spotlight-chat-reply")) {
-                    Text(turn.reply, color = ink.copy(alpha = if (turn.kind == ChatTurn.Kind.REFUSED) .7f else 1f), style = UnoType.body)
-                    // An answer that came from the person's own machine says so; one with no mark was written on the phone.
-                    if (turn.remote) RemoteNote(ink)
-                    // The time is said where it means something: after a pause, and on the last.
-                    if (ChatLayout.stamped(past, i)) Text(ChatPull.ago(turn.atMs, now), color = ink.copy(alpha = .4f), style = UnoType.caption2)
-                    // A turn the log has can be judged here too, long after its card has gone (its entry has the turn's own time).
-                    RateButtons(turn.atMs, ink, Modifier.offset(x = (-(m.touch - m.icon) / 2f).dp), touchDp = m.touch, iconDp = m.icon)
+                    ChatReplyText(turn.reply, ink, m, done = turn.kind == ChatTurn.Kind.DONE, dim = turn.kind == ChatTurn.Kind.REFUSED)
+                    // One quiet line under it: when (after a pause, and on the last), whose words (only when they came from the
+                    // person's own machine), the verdict (a turn the log has can be judged long after), and Undo on the newest.
+                    ChatMeta(turn, ChatPull.ago(turn.atMs, now).takeIf { ChatLayout.stamped(past, i) }, ink, m,
+                        undo = undo.takeIf { i == past.lastIndex && liveFor == null }, undoBusy = undoBusy)
                 }
             }
         }
@@ -296,6 +302,82 @@ internal fun ChatBody(modifier: Modifier, ink: Color, m: ChatMetrics, listing: B
             item("live-said") { Said(Modifier.animateItem(), liveFor, ink, m, first = past.isEmpty()) }
             item("live-gap") { Spacer(Modifier.height(m.gapWithin.dp)) }
             live()
+            item("live-follow") {
+                val grown = liveGrowth()
+                LaunchedEffect(grown) { val count = list.layoutInfo.totalItemsCount; if (count > 0) list.scrollToItem(count - 1, scrollOffset = 100_000) }
+            }
+        }
+    }
+}
+
+/** A reply's words. What was done ([done]) is a receipt: each thing on a line of its own with a tick, not a sentence to read through. */
+@Composable
+internal fun ChatReplyText(text: String, ink: Color, m: ChatMetrics, done: Boolean = false, dim: Boolean = false) {
+    if (!done) { Text(text, color = ink.copy(alpha = if (dim) .7f else 1f), style = UnoType.body); return }
+    Column(verticalArrangement = Arrangement.spacedBy((m.gapWithin / 2f).dp)) {
+        text.split(" · ").filter { it.isNotBlank() }.forEach { line ->
+            Row(verticalAlignment = Alignment.Top) {
+                // The tick is a line of text tall, so it sits on the first line of what it ticks.
+                Icon(Icons.Rounded.Check, null, Modifier.padding(top = (m.icon * .12f).dp).size((m.icon * .8f).dp), tint = ink.copy(alpha = .6f))
+                Text(line.trim(), Modifier.padding(start = (m.bubblePadH * .6f).dp), color = ink, style = UnoType.body)
+            }
+        }
+    }
+}
+
+/** The line under a reply: when, whose words, the thumbs and Undo, side by side. Nothing at all when there is none of them. */
+@Composable
+internal fun ChatMeta(turn: ChatTurn, stamp: String?, ink: Color, m: ChatMetrics, undo: (() -> Unit)?, undoBusy: Boolean) {
+    val label = listOfNotNull(stamp, if (turn.remote) stringResource(R.string.chat_from_remote) else null).joinToString(" · ")
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (label.isNotEmpty()) Text(label, Modifier.weight(1f, fill = false).padding(top = 2.dp, end = (m.bubblePadH / 2f).dp), color = ink.copy(alpha = .45f),
+            style = UnoType.caption2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        RateButtons(turn.atMs, ink, touchDp = m.touch, iconDp = m.icon * .9f)
+        if (undo != null) ChatTextButton(stringResource(R.string.chat_undo_said), ink, m, "spotlight-chat-undo", enabled = !undoBusy, onClick = undo)
+    }
+}
+
+/** A button in the conversation: a pill of words in a box a finger can hit. [filled] is the one that goes ahead. */
+@Composable
+internal fun ChatTextButton(text: String, ink: Color, m: ChatMetrics, tag: String, filled: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(Modifier.heightIn(min = m.touch.dp).clip(Corner.pill).clickable(enabled = enabled, role = Role.Button, onClick = onClick).testTag(tag), contentAlignment = Alignment.Center) {
+        Text(text, Modifier.background(if (filled) ink else ink.copy(alpha = .12f), Corner.pill).padding(horizontal = (m.bubblePadH * 1.2f).dp, vertical = m.bubblePadV.dp),
+            color = if (filled) Color.Black else ink.copy(alpha = if (enabled) 1f else .4f), style = UnoType.subheadline.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
+    }
+}
+
+/** The turn in flight before any words have come: what is happening, on the text edge where the reply will start, and Stop. */
+@Composable
+internal fun ChatThinking(modifier: Modifier, label: String, ink: Color, m: ChatMetrics, onStop: (() -> Unit)?) {
+    Row(modifier.fillMaxWidth().padding(start = (m.edge - m.inset).dp).heightIn(min = m.touch.dp).testTag("spotlight-chat-thinking"), verticalAlignment = Alignment.CenterVertically) {
+        // Material's shape-morphing loader where Uno uses it; a plain ring at Calm.
+        if (com.jake.duolauncher.appearance.Expression.now.shapedBadges) com.jake.duolauncher.appearance.ShapeLoader(ink.copy(alpha = .8f), Modifier.size((m.icon * 1.2f).dp))
+        else androidx.compose.material3.CircularProgressIndicator(Modifier.size(m.icon.dp), color = ink.copy(alpha = .7f), strokeWidth = 2.dp)
+        Text(label, Modifier.weight(1f).padding(start = m.bubblePadH.dp), color = ink.copy(alpha = .6f), style = UnoType.body, maxLines = 1)
+        if (onStop != null) ChatTextButton(stringResource(R.string.spotlight_ask_stop), ink, m, "spotlight-chat-stop", onClick = onStop)
+    }
+}
+
+/** The reply as it is being written, or one that ended without being kept (a failure): the same words in the same place a kept
+ *  reply has, with what can be done about it under it. */
+@Composable
+internal fun ChatLiveReply(modifier: Modifier, text: String, ink: Color, m: ChatMetrics, done: Boolean = false, dim: Boolean = false, below: @Composable () -> Unit = {}) {
+    Column(modifier.padding(start = (m.edge - m.inset).dp).widthIn(max = m.replyMax.dp).testTag("spotlight-chat-live")) {
+        ChatReplyText(text, ink, m, done = done, dim = dim)
+        below()
+    }
+}
+
+/** Something that leaves the phone, waiting for a yes: exactly what will happen, and the two answers. */
+@Composable
+internal fun ChatConfirm(modifier: Modifier, steps: List<String>, ink: Color, m: ChatMetrics, onYes: () -> Unit, onNo: () -> Unit) {
+    Column(modifier.padding(start = (m.edge - m.inset).dp).widthIn(max = m.replyMax.dp).testTag("spotlight-chat-confirm")) {
+        // Said as what it is: something to remember stays on the phone, and only the rest "leaves your phone".
+        Text(stringResource(if (steps.all { it.startsWith("Remember") }) R.string.chat_confirm_keep else R.string.spotlight_ask_steps), color = ink.copy(alpha = .6f), style = UnoType.footnote)
+        steps.forEach { Text(it, Modifier.padding(top = (m.gapWithin / 2f).dp), color = ink, style = UnoType.body) }
+        Row(Modifier.padding(top = m.gapWithin.dp), horizontalArrangement = Arrangement.spacedBy((m.bubblePadH / 2f).dp)) {
+            ChatTextButton(stringResource(R.string.spotlight_ask_do), ink, m, "spotlight-chat-do", filled = true, onClick = onYes)
+            ChatTextButton(stringResource(R.string.spotlight_ask_cancel), ink, m, "spotlight-chat-cancel", onClick = onNo)
         }
     }
 }

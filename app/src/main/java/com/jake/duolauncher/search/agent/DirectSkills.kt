@@ -24,8 +24,17 @@ internal object DirectSkills {
     // serviced in May") is still the planner's, which writes it down as a note, as it was trained to.
     private val rememberThat = Regex("""^(?:(?:remember|keep in mind|don't forget|do not forget)(?: that|:) |(?:remember|keep in mind) (?=(?:i|i'm|i am|i've|my|we|our)\b))(?!to )(.{3,})$""", RegexOption.IGNORE_CASE)
     private val forgetThat = Regex("""^forget (?:that |about |what i (?:said|told you) about |what you (?:know|remember) about )(.{3,})$""", RegexOption.IGNORE_CASE)
+    /** A fact about the person, told and not asked: "my sister's name is Dana and her birthday is March 3rd". The small model had
+     *  nothing to answer and said so; it is something to keep, and keeping it still waits for a yes. Narrow on purpose: a name, a
+     *  date, an address, a number, a favourite. "My phone is slow" is not one. */
+    private val aboutMe = Regex("""^my (?:[\w'’-]+ ){0,3}(?:name|birthday|anniversary|address|phone number|number|email|favou?rite [\w ]{2,30}) (?:is|are) .{2,}$""", RegexOption.IGNORE_CASE)
+    /** Whether [query] is a fact told and not a request to remember: keeping it waits for a yes ("Keep this in memory?"), since
+     *  nobody asked for it to be kept. */
+    fun told(query: String): Boolean = aboutMe.matches(plain(query))
+
     private fun memory(q: String): Step? {
         forgetThat.matchEntire(q)?.let { return Step(MemoryForgetTool, Params(mapOf("text" to it.groupValues[1].trim()))) }
+        if (aboutMe.matches(q) && !q.endsWith("?")) return com.jake.duolauncher.search.MemoryLogic.clean(q)?.let { Step(MemorySaveTool, Params(mapOf("text" to it))) }
         val what = rememberThat.matchEntire(q)?.groupValues?.get(1)?.trim() ?: return null
         // "remember this" / "remember that" on their own point at something else: nothing to keep.
         if (what.lowercase() in setOf("this", "that", "it", "me")) return null

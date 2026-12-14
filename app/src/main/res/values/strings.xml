@@ -477,10 +477,10 @@
     <!-- What's new (WhatsNew.kt): rewrite these with each release -->
     <string name="whats_new_title">What\'s new in Uno %1$s</string>
     <string name="whats_new_done">Got it</string>
-    <string name="whats_new_1">Large folders are tidied: apps fill a folder from the top-left corner, row by row, close together, with the same small space between them as round them.</string>
-    <string name="whats_new_2">Icons in a large folder come in three sizes. A folder uses the largest that shows every app, and steps down only when it has to.</string>
-    <string name="whats_new_3">Beside the Side Dock, a folder two, three or four cells wide now has that many columns. Before it had one fewer, pushed out to its edges.</string>
-    <string name="whats_new_4">More apps than a folder has room for still gather in a small cluster in its last place. Tap it, or any empty part, to open the folder.</string>
+    <string name="whats_new_1">The assistant on the phone\'s own model no longer mistakes a new request for a change to the last one. A whole command is always done as asked, whatever came before it.</string>
+    <string name="whats_new_2">Changing an alarm, a timer or an event replaces it: \"actually make it 7\" takes the old alarm away, so only the new one rings.</string>
+    <string name="whats_new_3">\"Recite our conversation\", \"what did you just do?\" and \"what have you set for me?\" are read from the conversation itself, the same every time.</string>
+    <string name="whats_new_4">Searching the web, directions, a selfie and an email draft are plain commands now, as are two or three commands after \"I\'m going to bed.\"</string>
     <!-- Island theme sharing as text -->
     <string name="island_theme_copy">Copy this theme as text</string>
     <string name="island_theme_paste">Paste a theme from text</string>

@@ -162,4 +162,14 @@ class DirectSkillsTest {
         override fun setStyle(level: String): Boolean { styleNow = level; return true }
         override fun openUnoSettings(page: String): Boolean { opened = page; return true }
     }
+
+    @Test fun aFactToldAboutThePersonIsOfferedToMemory() {
+        fun kept(q: String) = DirectSkills.read(q)?.steps?.single()?.let { it.tool.name + ": " + it.params.text("text") }
+        assertEquals("memory_save: my sister's name is Dana and her birthday is march 3rd", kept("my sister's name is Dana and her birthday is march 3rd"))
+        assertEquals("memory_save: My birthday is the 4th of June", kept("My birthday is the 4th of June."))
+        assertEquals("memory_save: my favourite colour is green", kept("my favourite colour is green"))
+        // Not every sentence about "my": a complaint, a question and a task are left alone.
+        for (q in listOf("my phone is slow", "my name is what?", "my head is killing me", "my alarm is too quiet", "my sister is called Dana"))
+            assertEquals(q, null, kept(q))
+    }
 }

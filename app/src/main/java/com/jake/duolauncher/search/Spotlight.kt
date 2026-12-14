@@ -451,7 +451,7 @@ private sealed interface AskView {
     /** What was asked is understood but can't be done here ([why]); [settings]: turning something on in search settings would fix it. */
     data class Info(val why: String, val settings: Boolean = false) : AskView
     /** A plan that leaves the phone: the exact steps, waiting for a yes. */
-    class Steps(val steps: List<String>) : AskView
+    class Steps(val steps: List<String>, val unsure: Boolean = false) : AskView
     /** What the agent did, in one sentence, and whether it can be taken back. */
     data class Done(val summary: String, val canUndo: Boolean, /** The plan was written by the person's remote model. */ val remote: Boolean = false) : AskView
 }
@@ -675,7 +675,12 @@ internal fun Spotlight(
     val askOnPhone: suspend (String) -> Unit = ask@{ q ->
         // The agent asked something and these words are the answer: they go back to its turn, not to a new one.
         // Its question is on screen whenever it is waiting (search shows it, open or reopened). A scripted test's request is always a new one.
-        agentSession?.takeIf { it.awaiting != null && it.state is com.jake.duolauncher.search.agent.AgentState.Asking && !scriptedAsk }?.let { agent ->
+        // Unless they are a whole command of their own: "email sam@example.com…" is not the number "call mom" was waiting for.
+        val ownCommand = com.jake.duolauncher.search.agent.AgentRouting.enabled(context) &&
+            (com.jake.duolauncher.search.agent.DirectSkills.read(q) ?: simple(q)) != null
+        // Nor are a question about the conversation or words that something went wrong an answer to "what time?".
+        val aside = ChatRecall.asks(q) || com.jake.duolauncher.search.agent.FollowUp.complains(q)
+        agentSession?.takeIf { it.awaiting != null && it.state is com.jake.duolauncher.search.agent.AgentState.Asking && !scriptedAsk && !ownCommand && !aside }?.let { agent ->
             askView = AskView.Thinking
             val facts = contextEnv?.let { env ->
                 withContext(Dispatchers.IO) { runCatching { com.jake.duolauncher.search.context.PhoneContext.build(q, action = true, env) }.getOrDefault("") }
@@ -699,12 +704,35 @@ internal fun Spotlight(
             askView = AskView.Answer(reply, done = true)
             // In the conversation it is a turn like any other, so it stays where it was said.
             if (chatOpen) ChatStore.record(context, q, reply, ChatTurn.Kind.ANSWER)
+            agentSession?.passed()
+            return@ask
+        }
+        // A question about the conversation itself is read out of the conversation: no model, the same every time (ChatRecall).
+        if (ChatRecall.asks(q)) {
+            val now = System.currentTimeMillis()
+            ChatRecall.answer(q, ChatStore.active?.turns.orEmpty().filter { now - it.atMs < ChatLog.NEW_AFTER_MS })?.let { reply ->
+                askView = AskView.Answer(reply, done = true)
+                if (chatOpen) ChatStore.record(context, q, reply, ChatTurn.Kind.ANSWER)
+                agentSession?.passed()
+                return@ask
+            }
+        }
+        // "I don't see the alarm you set": the phone knows its next alarm, so that is said, not guessed at by a model.
+        if (com.jake.duolauncher.search.agent.FollowUp.complains(q) && Regex("""\balarms?\b""", RegexOption.IGNORE_CASE).containsMatchIn(q)) agentEnv?.let { env ->
+            val reply = env.nextAlarm()?.let { at ->
+                val day = when (at.toLocalDate()) { env.now().toLocalDate() -> "today"; env.now().toLocalDate().plusDays(1) -> "tomorrow"
+                    else -> "on " + at.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()) }
+                "The phone's next alarm is set for ${com.jake.duolauncher.search.agent.Speak.time(at.hour, at.minute, env.clock24)} $day. Say “show my alarms” and I'll open them in Clock."
+            } ?: "The phone has no alarm set right now. Tell me a time and I'll set one."
+            askView = AskView.Answer(reply, done = true)
+            if (chatOpen) ChatStore.record(context, q, reply, ChatTurn.Kind.ANSWER)
+            agentSession?.passed()
             return@ask
         }
         if (assistant == null) return@ask
         askView = AskView.Thinking
         val agent = agentSession
-        val planned = agent != null && (com.jake.duolauncher.search.agent.AgentRouting.plans(context, q) ||
+        val planned = agent != null && ((com.jake.duolauncher.search.agent.AgentRouting.plans(context, q) && !com.jake.duolauncher.search.agent.FollowUp.complains(q)) ||
             (com.jake.duolauncher.search.agent.AgentRouting.planOnly && scriptedAsk))
         // A request that will be planned and acted on gets the phone's own facts only. What others wrote (a message, a headline, the
         // clipboard, the screen) goes with a question to be answered, never with one that may act: it was being sent to the planner too.
@@ -730,6 +758,8 @@ internal fun Spotlight(
         // A question is asked with the conversation so far, so "why?" and "tell me more" mean something. Only an answer gets it: a
         // request that will be planned and acted on follows up through the last task, never through what was said.
         AssistantSession.keepUnfinished(context)
+        // An answer has gone by: "explain that" after it is about the answer, not about a timer set before it.
+        agent?.passed()
         val earlier = ChatLog.earlier(ChatStore.active, System.currentTimeMillis())
         AssistantSession.start(context, q, listOf(earlier, facts).filter { it.isNotBlank() }.joinToString("\n\n"))
     }
@@ -750,7 +780,7 @@ internal fun Spotlight(
         if (agent == null || remote == null) { askOnPhone(q); return@ask }
         val tasks = com.jake.duolauncher.search.agent.AgentRouting.enabled(context)
         // "Undo that" and "again" are the launcher's own: exact, instant, and never a model's guess.
-        if (tasks && agent.quickFollow(q)) {
+        if (tasks && (agent.quickFollow(q) || agent.amends(q))) {
             if (agent.asked == q.trim() && agent.settled) return@ask
             askView = AskView.Thinking
             if (agent.followUp(q, "", groundingFor(q))) return@ask
@@ -791,6 +821,9 @@ internal fun Spotlight(
     }
     // Each is acted on once: search coming back on screen starts these effects again with the count they already saw.
     LaunchedEffect(AssistantTestHook.confirmTick) { if (AssistantTestHook.fresh("confirm", AssistantTestHook.confirmTick)) agentSession?.confirm(AssistantTestHook.confirmYes) }
+    // A new conversation has no "it": what the last one did can still be undone, but is not what the next words lean on.
+    val noChat = ChatStore.active == null
+    LaunchedEffect(noChat) { if (noChat) agentSession?.passed() }
     LaunchedEffect(AssistantTestHook.newChatTick) { if (AssistantTestHook.fresh("chat", AssistantTestHook.newChatTick)) { agentSession?.clear(); AssistantSession.clear(); ChatStore.startNew(); askView = null } }
     // Whatever the session has for this question: running, an answer that arrived while search was closed, or an action to offer.
     // Shown for the question on screen, or for any of them while the field is empty (the panel has just been reopened).
@@ -816,7 +849,7 @@ internal fun Spotlight(
         if (!mine) return@LaunchedEffect
         when (s) {
             is com.jake.duolauncher.search.agent.AgentState.Planning -> askView = AskView.Thinking
-            is com.jake.duolauncher.search.agent.AgentState.Confirming -> askView = AskView.Steps(s.steps)
+            is com.jake.duolauncher.search.agent.AgentState.Confirming -> askView = AskView.Steps(s.steps, s.unsure)
             is com.jake.duolauncher.search.agent.AgentState.Acting -> askView = AskView.Thinking
             is com.jake.duolauncher.search.agent.AgentState.Done -> askView = if (s.said) AskView.Answer(s.summary, done = true, remote = agentSession?.remote == true)
                 else AskView.Done(s.summary, s.canUndo, remote = agentSession?.remote == true)
@@ -1135,7 +1168,7 @@ internal fun Spotlight(
                     }
                 }
             }
-            is AskView.Steps -> item("live") { ChatConfirm(Modifier.animateItem(), view.steps, ink, m, onYes = { agentSession?.confirm(true) }, onNo = { agentSession?.confirm(false) }) }
+            is AskView.Steps -> item("live") { ChatConfirm(Modifier.animateItem(), view.steps, ink, m, onYes = { agentSession?.confirm(true) }, onNo = { agentSession?.confirm(false) }, unsure = view.unsure) }
             is AskView.Done -> item("live") { ChatLiveReply(Modifier.animateItem(), view.summary, ink, m, done = true) }
             else -> askSection()
         }
@@ -1572,7 +1605,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.askItems(view: AskVie
             }
         }
         is AskView.Steps -> {
-            item("ask-header") { SpotlightHeader(rowMotion(), stringResource(com.jake.duolauncher.R.string.spotlight_ask_steps), ink) }
+            item("ask-header") { SpotlightHeader(rowMotion(), stringResource(if (view.unsure) com.jake.duolauncher.R.string.chat_confirm_unsure else com.jake.duolauncher.R.string.spotlight_ask_steps), ink) }
             items(view.steps, key = { "ask-step-$it" }) { step ->
                 SpotlightRow(rowMotion(), step, "", "spotlight-ask-step", false, ink, {}) { mark(Icons.Rounded.AutoAwesome) }
             }

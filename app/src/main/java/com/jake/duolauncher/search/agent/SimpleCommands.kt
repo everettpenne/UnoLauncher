@@ -4,6 +4,9 @@ import com.jake.duolauncher.search.agent.tools.AlarmCancelTool
 import com.jake.duolauncher.search.agent.tools.AlarmTool
 import com.jake.duolauncher.search.agent.tools.AlarmsShowTool
 import com.jake.duolauncher.search.agent.tools.BrightnessTool
+import com.jake.duolauncher.search.agent.tools.CameraTool
+import com.jake.duolauncher.search.agent.tools.DirectionsTool
+import com.jake.duolauncher.search.agent.tools.EmailTool
 import com.jake.duolauncher.search.agent.tools.FocusTool
 import com.jake.duolauncher.search.agent.tools.MediaTool
 import com.jake.duolauncher.search.agent.tools.NoteTool
@@ -14,6 +17,7 @@ import com.jake.duolauncher.search.agent.tools.TimerCancelTool
 import com.jake.duolauncher.search.agent.tools.TimerTool
 import com.jake.duolauncher.search.agent.tools.TorchTool
 import com.jake.duolauncher.search.agent.tools.VolumeTool
+import com.jake.duolauncher.search.agent.tools.WebSearchTool
 
 /**
  * The plain commands every phone assistant has to get right, read by the launcher itself: "set an alarm for 7", "start a 10 minute
@@ -103,7 +107,7 @@ internal object SimpleCommands {
     private val focusA = r("""^(?:turn|switch) (?:the |my )?(?:focus|do not disturb|dnd)(?: mode)? (on|off)$""")
     private val focusB = r("""^(?:turn|switch) (on|off) (?:the |my )?(?:focus|do not disturb|dnd)(?: mode)?$""")
     private const val VOL = """(?:the |my )?(?:media |music )?(?:volume|sound)"""
-    private val volTo = r("""^(?:set|turn|put|change|make) $VOL (?:to|at) (\d{1,3}) ?(?:%|percent)?$|^$VOL (?:to|at)? ?(\d{1,3}) ?(?:%|percent)?$""")
+    private val volTo = r("""^(?:set|turn|put|change|make) $VOL (?:up |down )?(?:to|at) (\d{1,3}) ?(?:%|percent)?$|^$VOL (?:to|at)? ?(\d{1,3}) ?(?:%|percent)?$""")
     private val volUp = r("""^(?:turn|put) $VOL up$|^turn up $VOL$|^$VOL up$|^(?:make it |a bit |a little )?louder$|^(?:raise|increase) $VOL$""")
     private val volDown = r("""^(?:turn|put) $VOL down$|^turn down $VOL$|^$VOL down$|^(?:make it |a bit |a little )?quieter$|^(?:lower|decrease|reduce) $VOL$""")
     private val volMute = r("""^mute(?: it| $VOL| the phone| my phone)?$|^(?:turn|switch) $VOL off$""")
@@ -155,12 +159,43 @@ internal object SimpleCommands {
         return null
     }
 
+    // ---- the web, a place, the camera, an email ------------------------------------------------------------------------------------
+    // Each hands words to another app and sends nothing itself. The small model on the phone answered these with "I can't".
+    private val web = r("""^(?:search (?:the web|the internet|online|google) for|do a web search for|web search(?: for)?|google for|look up online|look online for|search online for) (.{2,200})$|^look up (.{2,200}?) (?:online|on the web|on google)$""")
+    private val route = r("""^(?:navigate|(?:get |give |show )?(?:me )?directions|get me|route|drive|take me) to (.{2,120})$|^how do i get to (.{2,120})$""")
+    private val notAPlace = r("""\b(settings?|app|screen|page|menu|list|alarms?|timers?|notes?|calendar)\b""")
+    private val camera = r("""^take (?:a |an |my )?(selfie|photo|picture|pic|video)$|^(selfie)$|^(?:record|shoot|film|take) (?:a |some )?(video)$""")
+    private val email = r("""^(?:send (?:an? )?(?:email|e-mail) to|write (?:an? )?(?:email|e-mail) to|email|e-mail|mail) (\S+@\S+\.\w+)(?:(?: saying| that says| to say|:|,) (.{1,2000}))?$""")
+
+    private fun handOff(q: String, original: String): Step? {
+        // The person's own capitals are kept in what is handed on, as a note keeps them.
+        fun own(text: String) = original.indexOf(text, ignoreCase = true).let { if (it >= 0) original.substring(it, it + text.length) else text }.trim()
+        web.matchEntire(q)?.let { return step(WebSearchTool, "query" to own(firstGroup(it))) }
+        route.matchEntire(q)?.let { m ->
+            val place = firstGroup(m).trim()
+            if (!notAPlace.containsMatchIn(place) && !r("""\b(and|then)\b""").containsMatchIn(place)) return step(DirectionsTool, "place" to own(place))
+        }
+        camera.matchEntire(q)?.let { m ->
+            return step(CameraTool, "mode" to when (firstGroup(m).lowercase()) { "selfie" -> "selfie"; "video" -> "video"; else -> "photo" })
+        }
+        email.matchEntire(q)?.let { m ->
+            val body = m.groupValues[2].trim()
+            return if (body.isEmpty()) step(EmailTool, "to" to m.groupValues[1]) else step(EmailTool, "to" to m.groupValues[1], "body" to own(body))
+        }
+        return null
+    }
+
     /** The one step [query] wholly asks for, or null when it is not one of these shapes. */
     private fun one(query: String): Step? {
         val q = plain(query)
         if (q.length !in 2..160 || q.contains('\n')) return null
-        return alarm(q) ?: clock(q) ?: switches(q) ?: things(q, query.trim().trimEnd('.', '!', '?'))
+        val original = query.trim().trimEnd('.', '!', '?')
+        return alarm(q) ?: clock(q) ?: switches(q) ?: handOff(q, original) ?: things(q, original)
     }
+
+    /** A sentence before the request that says why and asks for nothing: "I'm going to bed. Set an alarm for 6…". One that asks
+     *  for something or sets a condition ("I'm going to need a taxi.", "I'm out if it rains.") is part of the request: the model's. */
+    private val preamble = r("""^(?![^.!?]*\b(?:need|want|wish|would like|have to|must|should|help|can you|could you|please|if|when|unless)\b)(?:i'm|i am|i'll|i will|i've|i have|we're|we are|it's|it is|good ?night|bed ?time|time for bed|heading|going|off to)\b[^.!?]{0,60}[.!]\s+""")
 
     private val joins = Regex("""\s+(?:and then|and also|and|then)\s+|\s*[,;]\s*(?:(?:and then|and also|and|then)\s+)?""", RegexOption.IGNORE_CASE)
 
@@ -171,9 +206,14 @@ internal object SimpleCommands {
      */
     fun read(query: String): Plan.Steps? {
         one(query)?.let { return Plan.Steps(listOf(it)) }
-        val parts = query.trim().trimEnd('.', '!', '?').split(joins).map { it.trim() }.filter { it.isNotEmpty() }
+        // An email's or a search's own words may hold "and" or a comma: such a request is one command or it is the model's.
+        val whole = preamble.replace(query.trim(), "").trim()
+        if (whole != query.trim()) one(whole)?.let { return Plan.Steps(listOf(it)) }
+        val parts = whole.trimEnd('.', '!', '?').split(joins).map { it.trim() }.filter { it.isNotEmpty() }
         if (parts.size !in 2..3) return null
         val steps = parts.map { one(it) ?: return null }
+        // Words handed to another app are one request by themselves: split at "and", half of them would go and half be read as a command.
+        if (steps.any { it.tool === WebSearchTool || it.tool === EmailTool || it.tool === DirectionsTool }) return null
         // The same thing twice is not two commands read right ("torch on and off").
         if (steps.map { it.tool }.distinct().size != steps.size) return null
         return Plan.Steps(steps)

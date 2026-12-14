@@ -43,10 +43,36 @@ class FollowUpTest {
     }
 
     @Test fun wordsThatLeanOnTheLastTaskGoToThePlannerWithIt() {
-        for (said in listOf("and also turn on focus", "then open maps", "also remind me to call Sam", "do the same for the eggs", "turn it off"))
+        for (said in listOf("and also put the phone in focus", "also remind me to call Sam", "do the same for the eggs", "turn it off", "send that to Sam"))
             assertEquals(said, FollowUp.Kind.Refers, FollowUp.read(said, timer))
         val block = FollowUp.block(LastTurn("set a timer for 10 minutes", timer, "Timer set for 10 minutes", 0, Executor(env)))
         assertEquals("Just done, for \"set a timer for 10 minutes\": timer(length=10 minutes)", block)
+    }
+
+    @Test fun aWholeCommandIsItsOwnRequestWhateverWasJustDone() {
+        // Each of these was read as the last task changed, on the phone's own model: the timer kept and the torch dropped, a second
+        // lunch on Friday, a bare alarm at five.
+        for (said in listOf("start a 25 minute timer and turn on the torch", "and also turn on focus", "then open maps", "remind me to call her at 5pm",
+            "set a timer for 45 minutes", "remember that my wifi password is on the fridge", "search the web for that film"))
+            assertEquals(said, FollowUp.Kind.None, FollowUp.read(said, timer))
+        val lunch = listOf(step(com.jake.duolauncher.search.agent.tools.CalendarTool, "title" to "Lunch with Sam", "start" to "tomorrow at noon", "length" to "1 hour"))
+        assertEquals(FollowUp.Kind.None, FollowUp.read("put dentist on my calendar friday at 3pm", lunch))
+        // Words that correct still change it, a whole command or not.
+        assertTrue(FollowUp.read("actually set a timer for 45 minutes", timer) is FollowUp.Kind.Amend)
+        assertTrue(FollowUp.read("make it friday at 3pm", lunch) is FollowUp.Kind.Amend)
+    }
+
+    @Test fun wordsAboutWhatWasSaidAreForAnAnswerNotTheLastTask() {
+        for (said in listOf("explain that like I'm five", "Yes, that's correct", "I don't see the alarm you set", "that's not what I asked",
+            "tell me more about it", "you didn't do that", "thanks, that helps"))
+            assertEquals(said, FollowUp.Kind.None, FollowUp.read(said, timer))
+    }
+
+    @Test fun wordsThatSomethingWentWrongAskForNothingToBeDone() {
+        for (said in listOf("I don't see the alarm you set", "you didn't set it", "that's not right", "nothing happened", "but I can't find the note", "it didn't work"))
+            assertTrue(said, FollowUp.complains(said))
+        for (said in listOf("set an alarm for 7", "I need a 20 minute timer", "can you set the alarm for me?", "that's a lovely name", "it is raining"))
+            assertFalse(said, FollowUp.complains(said))
     }
 
     @Test fun aNewRequestIsNotAFollowUp() {
@@ -104,15 +130,16 @@ class FollowUpTest {
         assertEquals("Timer cancelled", s.summary)
         assertTrue(s.followUp("again")); s.awaitTurn()
         assertEquals("Timer set for 15 minutes", s.summary)
-        assertEquals(listOf("timer 600", "timer 900", "cancel", "timer 900"), did)
+        // A change replaces what was done: the ten minutes are taken back before the fifteen are set.
+        assertEquals(listOf("timer 600", "cancel", "timer 900", "cancel", "timer 900"), did)
         assertEquals(1, seen.size)
     }
 
     @Test fun wordsThatLeanOnItArePlannedWithItBesideThem() = runBlocking {
         val s = session(Plan.Steps(timer), Plan.Steps(listOf(step(FocusTool, "on" to "true"))))
         s.run("set a timer for 10 minutes"); s.awaitTurn()
-        assertTrue(s.followUp("and also turn on focus")); s.awaitTurn()
-        assertEquals("and also turn on focus", seen[1].query)
+        assertTrue(s.followUp("and also put the phone in focus")); s.awaitTurn()
+        assertEquals("and also put the phone in focus", seen[1].query)
         assertTrue(seen[1].grounding, seen[1].grounding.endsWith("Just done, for \"set a timer for 10 minutes\": timer(length=10 minutes)"))
         assertEquals("Focus on", s.summary)
     }

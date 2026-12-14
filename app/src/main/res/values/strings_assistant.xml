@@ -5,5 +5,6 @@
     <string name="chat_working">Working on it…</string>
     <string name="chat_undo_said">Undo</string>
     <string name="chat_confirm_keep">Keep this in memory?</string>
+    <string name="chat_confirm_unsure">Is this what you meant?</string>
     <string name="chat_from_remote">Remote model</string>
 </resources>

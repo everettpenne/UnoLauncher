@@ -370,10 +370,10 @@ internal fun ChatLiveReply(modifier: Modifier, text: String, ink: Color, m: Chat
 
 /** Something that leaves the phone, waiting for a yes: exactly what will happen, and the two answers. */
 @Composable
-internal fun ChatConfirm(modifier: Modifier, steps: List<String>, ink: Color, m: ChatMetrics, onYes: () -> Unit, onNo: () -> Unit) {
+internal fun ChatConfirm(modifier: Modifier, steps: List<String>, ink: Color, m: ChatMetrics, onYes: () -> Unit, onNo: () -> Unit, unsure: Boolean = false) {
     Column(modifier.padding(start = (m.edge - m.inset).dp).widthIn(max = m.replyMax.dp).testTag("spotlight-chat-confirm")) {
         // Said as what it is: something to remember stays on the phone, and only the rest "leaves your phone".
-        Text(stringResource(if (steps.all { it.startsWith("Remember") }) R.string.chat_confirm_keep else R.string.spotlight_ask_steps), color = ink.copy(alpha = .6f), style = UnoType.footnote)
+        Text(stringResource(if (steps.all { it.startsWith("Remember") }) R.string.chat_confirm_keep else if (unsure) R.string.chat_confirm_unsure else R.string.spotlight_ask_steps), color = ink.copy(alpha = .6f), style = UnoType.footnote)
         steps.forEach { Text(it, Modifier.padding(top = (m.gapWithin / 2f).dp), color = ink, style = UnoType.body) }
         Row(Modifier.padding(top = m.gapWithin.dp), horizontalArrangement = Arrangement.spacedBy((m.bubblePadH / 2f).dp)) {
             ChatTextButton(stringResource(R.string.spotlight_ask_do), ink, m, "spotlight-chat-do", filled = true, onClick = onYes)

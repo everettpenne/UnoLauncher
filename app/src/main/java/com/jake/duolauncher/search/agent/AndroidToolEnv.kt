@@ -21,6 +21,8 @@ import java.time.LocalTime
 private const val TAG = "UnoAgent"
 private const val EVENT_DAYS = 3
 private const val MAX_EVENTS = 60
+/** How long Clock is given to take a request to switch an alarm off before the conversation comes back in front of it. */
+private const val RETURN_MS = 900L
 
 internal class AndroidToolEnv(
     private val context: Context,
@@ -142,13 +144,27 @@ internal class AndroidToolEnv(
         return AlarmSet.UNCONFIRMED
     }
 
-    override fun dismissNextAlarm(): Boolean = start(android.content.Intent(android.provider.AlarmClock.ACTION_DISMISS_ALARM)
+    /**
+     * Clock comes to the front to switch an alarm off, and stays there. The person asked from the conversation and is still in it
+     * ("actually make it 7"), so once Clock has had the request they are brought back to it: changing an alarm does not end with
+     * them looking at another app.
+     */
+    private fun startThenReturn(intent: android.content.Intent): Boolean = start(intent).also { started ->
+        if (started) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            runCatching {
+                context.startActivity(android.content.Intent(context, com.jake.duolauncher.MainActivity::class.java).putExtra("duo_destination", "spotlight")
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            }.onFailure { Log.w(TAG, "could not come back from Clock", it) }
+        }, RETURN_MS)
+    }
+
+    override fun dismissNextAlarm(): Boolean = startThenReturn(android.content.Intent(android.provider.AlarmClock.ACTION_DISMISS_ALARM)
         .putExtra(android.provider.AlarmClock.EXTRA_ALARM_SEARCH_MODE, android.provider.AlarmClock.ALARM_SEARCH_MODE_NEXT))
 
     override fun nextAlarm(): java.time.LocalDateTime? = context.getSystemService(android.app.AlarmManager::class.java)?.nextAlarmClock?.triggerTime
         ?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime() }
 
-    override fun dismissAlarm(hour: Int, minute: Int): Boolean = start(android.content.Intent(android.provider.AlarmClock.ACTION_DISMISS_ALARM)
+    override fun dismissAlarm(hour: Int, minute: Int): Boolean = startThenReturn(android.content.Intent(android.provider.AlarmClock.ACTION_DISMISS_ALARM)
         .putExtra(android.provider.AlarmClock.EXTRA_ALARM_SEARCH_MODE, android.provider.AlarmClock.ALARM_SEARCH_MODE_TIME)
         .putExtra(android.provider.AlarmClock.EXTRA_HOUR, hour).putExtra(android.provider.AlarmClock.EXTRA_MINUTES, minute)
         .putExtra(android.provider.AlarmClock.EXTRA_IS_PM, hour >= 12))

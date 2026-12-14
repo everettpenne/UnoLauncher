@@ -129,7 +129,7 @@ internal class AgentSession(
     fun direct(query: String, plan: Plan.Steps, planOnly: Boolean = false) {
         awaiting = null
         groundingNow = Grounding()
-        turn(asked = query, request = query, mayAwait = false, route = "direct", facts = "", planOnly = planOnly) { loop, _ -> loop.rerun(plan, query, "", planOnly, recognised = true) }
+        turn(asked = query, request = query, mayAwait = false, route = "direct", facts = "", planOnly = planOnly) { loop, _ -> loop.rerun(plan, query, "", planOnly, recognised = !DirectSkills.told(query)) }
     }
 
     /** A conversation's reply in words, as it is being written; "" when none is. Only the card that shows it reads it. */
@@ -160,6 +160,20 @@ internal class AgentSession(
     /** Whether [query] is "undo that" or "again" about the last task: the two follow-ups that need no model at all. */
     fun quickFollow(query: String): Boolean = previous()?.let { FollowUp.read(query, it.steps) }.let { it == FollowUp.Kind.Undo || it == FollowUp.Kind.Again }
 
+    /** Whether [query] changes one value of the last task ("actually make it 45 minutes"). Like Undo and Again it needs no model:
+     *  the old one is taken back and the new one set, the same every time. A model asked to do it sometimes did only the first half. */
+    fun amends(query: String): Boolean = previous()?.let { FollowUp.read(query, it.steps) is FollowUp.Kind.Amend } == true
+
+    /** Something else has been said and answered since the last task ([passed]): "it" and "that" are no longer about that task. */
+    private var stale = false
+
+    /** A turn that was not a task has gone by (a question answered, a greeting, a new conversation). Undo, Again and a changed value
+     *  still reach the last task; words that merely lean on "it" do not, or "explain that" after an answer cancels a timer. */
+    fun passed() { stale = true }
+
+    private fun kindOf(query: String, prev: LastTurn): FollowUp.Kind =
+        FollowUp.read(query, prev.steps).let { if (it == FollowUp.Kind.Refers && stale) FollowUp.Kind.None else it }
+
     private var groundingNow: Grounding = Grounding()
 
     private var last: LastTurn? = null
@@ -169,7 +183,7 @@ internal class AgentSession(
     fun previous(): LastTurn? = last?.takeIf { clock() - it.atMs < FollowUp.WINDOW_MS }
 
     /** Whether [query] follows on from the last task, so the panel should hand it to [followUp] and not treat it as a new request. */
-    fun follows(query: String): Boolean = previous()?.let { FollowUp.read(query, it.steps) != FollowUp.Kind.None } == true
+    fun follows(query: String): Boolean = previous()?.let { kindOf(query, it) != FollowUp.Kind.None } == true
 
     /**
      * Words about the last task: taking it back, doing it again, changing one of its values (none of which needs the planner), or
@@ -177,7 +191,7 @@ internal class AgentSession(
      */
     fun followUp(query: String, facts: String = "", grounding: Grounding = Grounding(), planOnly: Boolean = false): Boolean {
         val prev = previous() ?: return false
-        val kind = FollowUp.read(query, prev.steps)
+        val kind = kindOf(query, prev)
         if (kind == FollowUp.Kind.None) return false
         awaiting = null
         groundingNow = grounding
@@ -198,7 +212,12 @@ internal class AgentSession(
                     outcome
                 }
                 FollowUp.Kind.Again -> loop.rerun(Plan.Steps(prev.steps), prev.request, block(prev.request), planOnly)
-                is FollowUp.Kind.Amend -> loop.rerun(kind.plan, said, block(prev.request), planOnly)
+                is FollowUp.Kind.Amend -> {
+                    // A change replaces what was done: the 6:45 alarm goes when it becomes 7, or both would ring. What cannot be
+                    // taken back (a draft opened in another app) is left, as it always was.
+                    if (!planOnly && prev.executor.canUndo) prev.executor.undoAll()
+                    loop.rerun(kind.plan, said, block(prev.request), planOnly)
+                }
                 else -> loop.run(query, facts, listOf(block(query), FollowUp.block(prev)).filter { it.isNotBlank() }.joinToString("\n"), planOnly)
             }
         }
@@ -305,8 +324,10 @@ internal class AgentSession(
             canUndo = outcome is AgentOutcome.Done && outcome.canUndo
             lastExecutor = executor
             // What was done is remembered for the next words to be about. Taking it back leaves the task it undid as the last one.
-            if (outcome is AgentOutcome.Done && outcome.outcomes.any { it.result.ok })
+            if (outcome is AgentOutcome.Done && outcome.outcomes.any { it.result.ok }) {
+                stale = false
                 last = LastTurn(request, outcome.outcomes.filter { it.result.ok }.map { it.step }, outcome.summary, clock(), executor)
+            }
             publish()
             expireUnseen()
         }

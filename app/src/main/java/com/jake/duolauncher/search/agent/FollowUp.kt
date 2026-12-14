@@ -29,6 +29,20 @@ internal object FollowUp {
     private val lead = Regex("""^(?:and|also|then|plus|actually|no|wait|sorry|instead|make (?:it|that)|change (?:it|that)(?: to)?|set (?:it|that)(?: to| for)?|move (?:it|that)(?: to)?|i meant|i mean|not that|rather)\b[\s,]*""", RegexOption.IGNORE_CASE)
     private val leans = Regex("""\b(it|that|those|them|instead|too|as well|same)\b""", RegexOption.IGNORE_CASE)
     private val question = Regex("""^(who|what|when|where|why|how|which|whose|is|are|was|were|does|did|do (?:you|i|we|they))\b|\?$""", RegexOption.IGNORE_CASE)
+    /** Leads that only join ("and", "then"): what follows them may be a whole new command. The others correct what was just done. */
+    private val joining = Regex("""^(?:(?:and|also|then|plus)\b[\s,]*)+""", RegexOption.IGNORE_CASE)
+    private val correcting = Regex("""^(?:actually|no|wait|sorry|instead|make (?:it|that)|change (?:it|that)|set (?:it|that)|move (?:it|that)|i meant|i mean|not that|rather)\b""", RegexOption.IGNORE_CASE)
+    /** Something said about what happened, or asked to be told: words for an answer, never a change to the last task. */
+    private val statement = Regex("""^(?:i (?:don'?t|do not|can'?t|cannot|didn'?t|did not|still|see|think|thought|was|am|have|haven'?t|just)|i'm|you (?:didn'?t|did not|don'?t|haven'?t|never|said|set|just|were|are)|you're|that'?s|that is|that was|it'?s|it is|it was|it (?:didn'?t|doesn'?t|isn'?t|hasn'?t|wasn'?t)|this is|yes|yeah|yep|yup|right|correct|exactly|explain|tell me|describe|recite|repeat what|say (?:that|it)|read (?:that|it)|translate|summari[sz]e|refer to|thanks|thank you)\b""", RegexOption.IGNORE_CASE)
+    private val complaint = Regex("""^(?:(?:but|no|hey|um|well)[\s,]+)*(?:i (?:don'?t|do not|can'?t|cannot|didn'?t|did not) (?:see|find|hear|think|believe|understand|get|have)|i (?:still )?(?:don'?t|can'?t) see|you (?:didn'?t|did not|never|haven'?t)|that'?s (?:not|wrong)|that (?:didn'?t|did not|isn'?t|wasn'?t)|it (?:didn'?t|did not|isn'?t|wasn'?t|hasn'?t)|nothing happened|where is (?:it|the|my))\b""", RegexOption.IGNORE_CASE)
+
+    /** Words that say something went wrong ("I don't see the alarm you set", "you didn't do that"). They name what they are about,
+     *  but they ask for nothing to be done: planned as a task, the small model asked "what time is your alarm set for?". They are
+     *  for an answer, which is given the phone's facts (the next alarm, a running timer). */
+    fun complains(query: String): Boolean = complaint.containsMatchIn(tidy(query))
+
+    /** Verbs that ask for something to be done with "it": only then do words that lean on the last task go to the planner with it. */
+    private val asksFor = Regex("""^(?:send|share|save|delete|remove|move|change|put|do|use|show|mute|stop|pause|resume|restart|repeat|extend|snooze|add|write|rename|label|name|call|turn|switch|set|start|cancel|open|close|play|skip|text|message|remind|make|keep|run|try|undo)\b""", RegexOption.IGNORE_CASE)
     private val bareNumber = Regex("""^(\d{1,4})$""")
     private val unit = Regex("""\b(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b""", RegexOption.IGNORE_CASE)
     private val NOW = java.time.LocalDateTime.of(2026, 1, 5, 9, 0)
@@ -46,12 +60,22 @@ internal object FollowUp {
         if (undo.matches(q)) return Kind.Undo
         if (again.matches(q)) return Kind.Again
         if (question.containsMatchIn(q)) return Kind.None
+        // A whole plain command is a request of its own, whatever was done before it: "set a 25 minute timer and turn on the torch"
+        // after a timer is not that timer changed, and "remind me to call her at 5" after an alarm is not that alarm moved. Only
+        // words that correct ("actually…", "make it…") keep it a change.
+        if (!correcting.containsMatchIn(q)) {
+            val own = joining.replace(q, "").trim()
+            if (SimpleCommands.read(own) != null || DirectSkills.read(own) != null) return Kind.None
+        }
         var rest = q
         var led = false
         while (true) { val cut = lead.replace(rest, "").trim(); if (cut == rest) break; rest = cut; led = true }
         amended(last, rest, led)?.let { return it }
         // Naming another kind of task outright is a new request, unless it leans on the last one in so many words ("and also…").
-        return if (led || leans.containsMatchIn(q)) Kind.Refers else Kind.None
+        if (led) return Kind.Refers
+        // "Explain that like I'm five" and "yes, that's correct" lean on what was said, not on what was done: they are for an answer.
+        if (statement.containsMatchIn(q)) return Kind.None
+        return if (leans.containsMatchIn(q) && (asksFor.containsMatchIn(q) || com.jake.duolauncher.search.AssistantIntent.mightBeAction(q))) Kind.Refers else Kind.None
     }
 
     /**
@@ -65,7 +89,9 @@ internal object FollowUp {
         if (named.isNotEmpty() && named.none { step.tool.name in it }) return null
         val values = step.params.values
         // Without a lead ("make it…") the words must be the value and nothing else, or a request of the same kind.
-        fun valueOnly(value: String) = led || named.isNotEmpty() || rest.equals(value, ignoreCase = true) ||
+        // A sentence of the same kind with a subject of its own ("put dentist on my calendar friday at 3pm" after a lunch) is a new
+        // request, not the last one moved: naming the kind is not enough.
+        fun valueOnly(value: String) = led || rest.equals(value, ignoreCase = true) ||
             rest.removePrefix("for ").removePrefix("to ").removePrefix("at ").equals(value, ignoreCase = true)
         fun with(name: String, value: String, said: String = value) =
             Kind.Amend(Plan.Steps(listOf(Step(step.tool, Params(values + (name to value))))), said)

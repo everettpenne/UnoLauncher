@@ -97,4 +97,35 @@ class SimpleCommandsTest {
         assertNull(read("take me to wifi settings"))
         assertNull(read("show me"))
     }
+
+    @Test fun wordsHandedToAnotherApp() {
+        // The phone's own model answered each of these with "I can't".
+        assertEquals("web_search query=movie show times in Madison Wisconsin", read("search the web for movie show times in Madison Wisconsin"))
+        assertEquals("web_search query=train times to York", read("Can you look up train times to York online?"))
+        assertEquals("web_search query=cats and dogs", read("search online for cats and dogs"))
+        assertEquals("directions place=the airport", read("navigate to the airport"))
+        assertEquals("directions place=12 Mill Lane", read("give me directions to 12 Mill Lane"))
+        assertEquals("directions place=Central Station", read("how do I get to Central Station?"))
+        assertEquals("camera mode=selfie", read("take a selfie"))
+        assertEquals("camera mode=photo", read("take a picture"))
+        assertEquals("camera mode=video", read("record a video"))
+        assertEquals("email to=sam@example.com body=the report is ready", read("email sam@example.com saying the report is ready"))
+        assertEquals("email to=jo@example.org", read("send an email to jo@example.org"))
+        // A setting is not a place, an app is not a search, and a name with no address is the model's.
+        assertNull(read("take me to wifi settings"))
+        assertNull(read("google maps"))
+        assertNull(read("search for Sam"))
+        assertNull(read("email Sam saying hi"))
+        assertNull(read("take a picture of the receipt and send it to Sam"))
+        assertNull(read("navigate to the airport and text Sam"))
+    }
+
+    @Test fun severalCommandsAfterASentenceThatAsksForNothing() {
+        assertEquals("alarm when=6am + volume level=10% + timer length=30 minute",
+            read("I'm going to bed. Set an alarm for 6am, turn the volume down to 10 percent and set a 30 minute timer"))
+        assertEquals("alarm when=7", read("I'm off to bed. Set an alarm for 7"))
+        assertEquals("volume level=10%", read("turn the volume down to 10 percent"))
+        // A sentence that does ask for something is not dropped.
+        assertNull(read("I'm going to need a taxi. Set an alarm for 7"))
+    }
 }

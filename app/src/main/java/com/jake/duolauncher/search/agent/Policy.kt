@@ -36,6 +36,8 @@ internal object RequestKinds {
         setOf("remind", "reminder") to setOf("alarm", "timer", "calendar_event", "note", "checklist_add"),
     )
 
+    private val opens = Regex("""^(?:(?:please|pls|hey|ok|okay|now|then|and|can you|could you|would you|will you)[\s,]+)*(?:open|launch|go to|show me|bring up|pull up|take me to)\b""", RegexOption.IGNORE_CASE)
+
     /** For each kind the request names, the tools that count as doing it. Empty when it names none. */
     fun named(query: String): List<Set<String>> {
         val said = word.findAll(query.lowercase()).map { it.value }.toSet()
@@ -47,6 +49,9 @@ internal object RequestKinds {
      * an action: "write this down: call the plumber" is a note about a call, and "open Calendar" opens an app of that name.
      */
     fun mismatch(query: String, plan: Plan.Steps): Boolean {
+        // "Open the clock app that you just set that alarm in" asks for an app to be opened, and opening it is that: the alarm is
+        // only how the app was described.
+        if (plan.steps.singleOrNull()?.tool?.name == "open_app" && opens.containsMatchIn(query.trim())) return false
         val used = plan.steps.map { it.tool.name }.toSet()
         val carried = plan.steps.flatMap { step -> step.params.values.values.flatMap { v -> word.findAll(v.lowercase()).map { it.value }.toList() } }.toSet()
         val said = word.findAll(query.lowercase()).map { it.value }.toSet()

@@ -59,7 +59,8 @@ internal sealed interface AgentState {
     data object Idle : AgentState
     /** [done]: how many steps have already run this turn, when the planner is being asked what is next. */
     data class Planning(val query: String, val done: Int = 0) : AgentState
-    data class Confirming(val steps: List<String>) : AgentState
+    /** [unsure]: nothing in it leaves the phone; it is asked about because it is not the kind of thing the request named. */
+    data class Confirming(val steps: List<String>, val unsure: Boolean = false) : AgentState
     data class Acting(val step: Step) : AgentState
 
     /** The end of a turn: what was done, in a sentence. [said]: nothing was done and the sentence is an answer in the model's own
@@ -473,7 +474,7 @@ internal class AgentLoop(
         val describe = executor.describe(plan)
         val leaving = plan.steps.filter { ToolPolicy.needsConfirmation(it.tool, settings) }
         if (leaving.isNotEmpty() || unsure) {
-            onState(AgentState.Confirming(describe))
+            onState(AgentState.Confirming(describe, unsure = leaving.isEmpty()))
             val go = runCatching { confirm(describe) }.getOrDefault(false)
             if (!go) { onState(AgentState.Done("Nothing was done.", false)); return AgentOutcome.Cancelled }
         }

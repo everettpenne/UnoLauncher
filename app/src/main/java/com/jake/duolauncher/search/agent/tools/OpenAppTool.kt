@@ -9,6 +9,8 @@ internal object OpenAppTool : Tool(
     effect = Effect.Local,
     examples = listOf("launch maps", "open the calculator"),
 ) {
+    override fun describe(params: Params, env: ToolEnv): String? = params.text("app")?.let { "Open ${it.replaceFirstChar(Char::uppercase)}" }
+
     override suspend fun execute(params: Params, env: ToolEnv): ToolResult {
         val wanted = params.text("app") ?: return ToolResult(false, "I didn't catch which app to open.")
         val byName = env.apps

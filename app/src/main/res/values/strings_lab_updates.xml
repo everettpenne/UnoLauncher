@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Uno Lab's updates, fetched by the launcher because Lab has no network permission (Updates.kt, LabUpdatesPanel). -->
+    <string name="lab_update_check">Check for Uno Lab Updates</string>
+    <string name="lab_update_size">About 210 MB</string>
+    <string name="lab_update_current">Uno Lab is up to date</string>
+</resources>

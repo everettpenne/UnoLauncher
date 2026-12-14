@@ -121,6 +121,59 @@ internal fun expectedShaFor(sumsText: String, apkName: String): String? =
         .firstOrNull { it.contains(apkName) }
         ?.trim()?.split(Regex("\\s+"))?.firstOrNull()?.lowercase()
 
+/**
+ * Which app an [UpdateStore] keeps up to date. Uno Launcher itself, or Uno Lab: Lab has no network permission, by design, so the
+ * launcher fetches Lab's releases for it. Each has its own release list, settings file, download name and size limit.
+ */
+internal data class UpdateTarget(
+    /** The package to update; null is this app. */
+    val packageName: String?,
+    val releasesUrl: String,
+    val prefs: String,
+    /** Put before the tag in the downloaded file's name, so two apps' downloads never share a file. */
+    val filePrefix: String,
+    val maxApkBytes: Long,
+    /** A further rule the signers must pass, beyond matching the installed app's: Lab's pinned certificate. */
+    val trusted: (Set<String>) -> Boolean = { true },
+    val networkOff: String = "Network access is turned off for Uno Launcher.",
+) {
+    fun fileName(tag: String) = "$filePrefix$tag.apk"
+
+    companion object {
+        val SELF = UpdateTarget(null, "https://api.github.com/repos/everettpenne/UnoLauncher/releases?per_page=20", "updates", "", 64L * 1024 * 1024)
+        /** Uno Lab's APK carries the speech models and is about 210 MB. */
+        val LAB = UpdateTarget(com.jake.duolauncher.search.LabTrust.PACKAGE, "https://api.github.com/repos/everettpenne/UnoLab/releases?per_page=20",
+            "updates_lab", "lab-", 400L * 1024 * 1024, trusted = com.jake.duolauncher.search.LabTrust::trusted)
+    }
+}
+
+/** What must hold before a downloaded APK is handed to Android's installer, pure so it is tested. */
+internal object UpdateRules {
+    /**
+     * The file is the app it claims to be ([expectedPackage]), signed by exactly the certificates of the copy already installed,
+     * and those pass the target's own rule. Null when it may be installed, else what to tell the person.
+     */
+    fun refusal(expectedPackage: String, archivePackage: String?, installed: Set<String>, candidate: Set<String>, trusted: (Set<String>) -> Boolean): String? = when {
+        archivePackage != expectedPackage -> "The download isn't the app it should be, so it was not installed."
+        !UpdateSecurity.sameSigners(installed, candidate) || !trusted(candidate) -> "The update isn't signed by the same key as the installed app, so it was not installed."
+        else -> null
+    }
+
+    /**
+     * The tag of a downloaded file named [fileName] that is no longer needed, because that version (or a newer one) is what is
+     * [installed]; null for another app's file, and while nothing is installed to compare with.
+     */
+    fun spentTag(fileName: String, prefix: String, installed: String): String? {
+        if (prefix.isEmpty() || installed.isBlank() || !fileName.startsWith(prefix) || !fileName.endsWith(".apk")) return null
+        val tag = fileName.removePrefix(prefix).removeSuffix(".apk")
+        return tag.takeIf { compareVersionNames(it, installed) <= 0 }
+    }
+
+    /** The newest release, when it is newer than what is installed. */
+    fun newer(releases: List<UnoRelease>, installed: String): UnoRelease? =
+        releases.firstOrNull()?.takeIf { installed.isNotBlank() && compareVersionNames(it.tag, installed) > 0 }
+}
+
 /** Checks GitHub for Uno releases, downloads and verifies APKs, and hands the ready file
  * back through [onReady] (main thread) so the owner can open Android's install prompt.
  * Everything is optional and explicit: nothing downloads unless asked or auto-update is on.
@@ -128,9 +181,11 @@ internal fun expectedShaFor(sumsText: String, apkName: String): String? =
 internal class UpdateStore(
     private val context: Context,
     private val scope: CoroutineScope,
+    private val target: UpdateTarget = UpdateTarget.SELF,
     private val onReady: (UnoRelease) -> Unit,
 ) {
-    private val prefs = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
+    private val packageName = target.packageName ?: context.packageName
+    private val prefs = context.getSharedPreferences(target.prefs, Context.MODE_PRIVATE)
     private val _state = MutableStateFlow(UpdateState(
         installed = installedName(),
         autoUpdate = runCatching { prefs.getBoolean("autoUpdate", false) }.getOrDefault(false)))
@@ -138,8 +193,22 @@ internal class UpdateStore(
     private var checking = false
 
     private fun installedName() = runCatching {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
+        context.packageManager.getPackageInfo(packageName, 0).versionName ?: ""
     }.getOrDefault("")
+
+    /**
+     * Reads the installed version again: the other app may have been installed, updated or removed since. A download of the other
+     * app that is now installed (or older than what is) has done its job and is removed: Lab's is some 200 MB of cache.
+     */
+    fun refreshInstalled() {
+        val installed = installedName()
+        if (target.filePrefix.isNotEmpty()) File(context.cacheDir, "updates").listFiles()?.forEach { file ->
+            val tag = UpdateRules.spentTag(file.name, target.filePrefix, installed) ?: return@forEach
+            file.delete()
+            _state.update { if (it.readyTag == tag) it.copy(readyTag = null) else it }
+        }
+        _state.update { it.copy(installed = installed) }
+    }
 
     fun setAutoUpdate(value: Boolean) {
         prefs.edit().putBoolean("autoUpdate", value).apply()
@@ -152,7 +221,7 @@ internal class UpdateStore(
         checking = true
         _state.update { it.copy(checking = true, error = null) }
         scope.launch {
-            val result = withContext(Dispatchers.IO) { fetchText(RELEASES_URL) }
+            val result = withContext(Dispatchers.IO) { fetchText(target.releasesUrl) }
             when (result) {
                 is UpdateResult.Success -> {
                     val releases = parseReleases(result.value)
@@ -197,7 +266,7 @@ internal class UpdateStore(
     }
 
     fun readyApk(tag: String): File? {
-        val file = File(File(context.cacheDir, "updates"), "$tag.apk")
+        val file = File(File(context.cacheDir, "updates"), target.fileName(tag))
         return file.takeIf { it.isFile && it.canRead() }
     }
 
@@ -208,8 +277,10 @@ internal class UpdateStore(
         // Fail closed: a release that publishes no checksum for its APK is not installed unchecked.
         if (expected == null) return DownloadResult.Failure("This release has no published checksum for its APK, so it was not downloaded.")
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        val file = File(dir, "${release.tag}.apk")
-        val actual = downloadTo(release.apkUrl, file, MAX_APK_BYTES.toLong())
+        val file = File(dir, target.fileName(release.tag))
+        // One download is kept per app: an older one of the same app is removed first (Lab's is some 200 MB).
+        if (target.filePrefix.isNotEmpty()) dir.listFiles()?.forEach { if (it.name.startsWith(target.filePrefix) && it != file) it.delete() }
+        val actual = downloadTo(release.apkUrl, file, target.maxApkBytes)
             ?: return DownloadResult.Failure("The download failed.")
         when (UpdateSecurity.checksum(expected, actual)) {
             UpdateSecurity.Checksum.OK -> Unit
@@ -217,20 +288,21 @@ internal class UpdateStore(
         }
         // The same key: the APK must carry exactly the signing certificates of the app already installed, checked here as well
         // as by Android, so a wrongly signed file is refused before it is ever handed to the installer.
-        if (!UpdateSecurity.sameSigners(signerHashes(installedInfo()), signerHashes(archiveInfo(file)))) {
+        val archive = archiveInfo(file)
+        UpdateRules.refusal(packageName, archive?.packageName, signerHashes(installedInfo()), signerHashes(archive), target.trusted)?.let {
             file.delete()
-            return DownloadResult.Failure("The update isn't signed by the same key as this app, so it was not installed.")
+            return DownloadResult.Failure(it)
         }
         DownloadResult.Success(file)
     } catch (e: SecurityException) {
-        DownloadResult.Failure("Network access is turned off for Uno Launcher.")
+        DownloadResult.Failure(target.networkOff)
     } catch (e: IOException) {
         DownloadResult.Failure("The download failed.")
     } }
 
     @Suppress("DEPRECATION")
     private fun installedInfo(): android.content.pm.PackageInfo? = runCatching {
-        context.packageManager.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+        context.packageManager.getPackageInfo(packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
     }.getOrNull()
 
     @Suppress("DEPRECATION")
@@ -313,8 +385,6 @@ internal class UpdateStore(
     }
 
     private companion object {
-        const val RELEASES_URL = "https://api.github.com/repos/everettpenne/UnoLauncher/releases?per_page=20"
-        const val MAX_APK_BYTES = 64 * 1024 * 1024
         const val MAX_TEXT_BYTES = 2 * 1024 * 1024
         const val MAX_SUMS_BYTES = 64 * 1024
     }
@@ -377,6 +447,39 @@ internal fun UpdatesPanel(
                 }
             }
         }
+    }
+}
+
+/**
+ * Uno Lab's updates, under the launcher's own: shown only while Lab is installed. Lab cannot reach the network, so the launcher
+ * looks for its releases and downloads them. GitHub is asked only when Check is tapped here or the person comes from Uno Lab's own
+ * update button; nothing is downloaded until Download is tapped, and Lab is never updated automatically.
+ */
+@Composable
+internal fun LabUpdatesPanel(lab: UpdateState, onCheckNow: () -> Unit, onInstall: (String) -> Unit) {
+    val newer = UpdateRules.newer(lab.releases, lab.installed)
+    Text("Uno Lab ${lab.installed} is installed. It has no network access of its own, so Uno Launcher looks for its updates and " +
+        "downloads them from GitHub, checks the checksum and Uno Lab's signing key, and hands the file to Android's installer.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        GlassButton(onClick = onCheckNow, enabled = !lab.checking, modifier = Modifier.testTag("lab-update-check")) {
+            Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(com.jake.duolauncher.R.string.lab_update_check))
+        }
+        if (lab.checking) { Spacer(Modifier.width(10.dp)); LinearProgressIndicator(Modifier.weight(1f)) }
+    }
+    lab.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+    if (newer != null) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("${newer.name.ifBlank { "Uno Lab ${newer.tag}" }} · ${newer.publishedAt}", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+            Text(stringResource(com.jake.duolauncher.R.string.lab_update_size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (newer.tag == lab.downloadingTag) Text(stringResource(com.jake.duolauncher.R.string.downloading), style = MaterialTheme.typography.labelMedium)
+        else GlassButton(onClick = { onInstall(newer.tag) }, modifier = Modifier.testTag("lab-update-install")) {
+            Text(if (newer.tag == lab.readyTag) "Install" else "Download")
+        }
+    } else if (lab.checkedAt > 0L && lab.error == null) Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.DownloadDone, null, Modifier.size(16.dp), tint = IosGreen)
+        Spacer(Modifier.width(4.dp)); Text(stringResource(com.jake.duolauncher.R.string.lab_update_current), color = IosGreen, style = MaterialTheme.typography.labelMedium)
     }
 }
 

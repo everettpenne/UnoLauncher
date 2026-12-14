@@ -92,6 +92,9 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
     onCheckUpdates: () -> Unit = {},
     onInstallRelease: (String) -> Unit = {},
     onAutoUpdate: (Boolean) -> Unit = {},
+    labUpdates: UpdateState = UpdateState(),
+    onCheckLabUpdates: () -> Unit = {},
+    onInstallLabRelease: (String) -> Unit = {},
 ) {
     var wide by rememberSaveable { mutableStateOf(initiallyWide) }
     val title = SettingsSearch.pageName(page)
@@ -197,6 +200,9 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     }
                     SettingsGroup(header = "Updates") { row { Column(Modifier.padding(vertical = Space.M.dp), verticalArrangement = Arrangement.spacedBy(Space.S.dp)) {
                         UpdatesPanel(updates, onCheckUpdates, onInstallRelease, onAutoUpdate) } } }
+                    // Uno Lab cannot reach the network, so its updates are fetched here; only while it is installed.
+                    if (labUpdates.installed.isNotBlank()) SettingsGroup(header = "Uno Lab Updates") { row { Column(Modifier.padding(vertical = Space.M.dp), verticalArrangement = Arrangement.spacedBy(Space.S.dp)) {
+                        LabUpdatesPanel(labUpdates, onCheckLabUpdates, onInstallLabRelease) } } }
                     LauncherHelp(isDefaultHome = isDefaultHome, onHomeSettings = onMakeDefault, onAddWidget = { onAddWidget(homePage) }, onShadeSetup = onShadeSetup)
                 }
             }

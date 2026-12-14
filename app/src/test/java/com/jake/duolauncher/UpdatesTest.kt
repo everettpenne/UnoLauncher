@@ -57,4 +57,67 @@ class UpdatesTest {
             expectedShaFor(sums, "UnoLauncher-0.16.1-uno01-source.tar.gz"))
         assertNull(expectedShaFor(sums, "UnoLauncher-0.16.2-uno01-release.apk"))
     }
+
+    private val labCert = com.jake.duolauncher.search.LabTrust.CERT_SHA256
+    private val lab = UpdateTarget.LAB
+
+    @Test fun unoLabsDownloadFitsItsOwnLimitAndNotTheLaunchers() {
+        val labApk = 218_086_537L // Uno Lab 0.4.0
+        assertTrue(labApk > UpdateTarget.SELF.maxApkBytes)
+        assertTrue(labApk < lab.maxApkBytes)
+    }
+
+    @Test fun twoAppsNeverShareADownloadedFileOrSettings() {
+        assertEquals("0.165.0-uno01.apk", UpdateTarget.SELF.fileName("0.165.0-uno01"))
+        assertEquals("lab-0.4.1.apk", lab.fileName("0.4.1"))
+        assertNotEquals(UpdateTarget.SELF.fileName("0.4.1"), lab.fileName("0.4.1"))
+        assertNotEquals(UpdateTarget.SELF.prefs, lab.prefs)
+        assertNotEquals(UpdateTarget.SELF.releasesUrl, lab.releasesUrl)
+        assertEquals("com.everettpenne.unolab", lab.packageName)
+    }
+
+    @Test fun aLabUpdateMustBeLabSignedWithLabsOwnKey() {
+        val pkg = "com.everettpenne.unolab"
+        assertNull(UpdateRules.refusal(pkg, pkg, setOf(labCert), setOf(labCert), lab.trusted))
+        // Another app's APK published as the release.
+        assertNotNull(UpdateRules.refusal(pkg, "com.jake.duolauncher", setOf(labCert), setOf(labCert), lab.trusted))
+        assertNotNull(UpdateRules.refusal(pkg, null, setOf(labCert), setOf(labCert), lab.trusted))
+        // Signed with a different key from the installed copy.
+        assertNotNull(UpdateRules.refusal(pkg, pkg, setOf(labCert), setOf("ab".repeat(32)), lab.trusted))
+        // The installed copy and the download agree, but neither is Lab's pinned key (a look-alike already on the phone).
+        assertNotNull(UpdateRules.refusal(pkg, pkg, setOf("ab".repeat(32)), setOf("ab".repeat(32)), lab.trusted))
+        // An extra signer, or nothing installed to compare with.
+        assertNotNull(UpdateRules.refusal(pkg, pkg, setOf(labCert), setOf(labCert, "ab".repeat(32)), lab.trusted))
+        assertNotNull(UpdateRules.refusal(pkg, pkg, emptySet(), setOf(labCert), lab.trusted))
+    }
+
+    @Test fun theLaunchersOwnUpdateStillNeedsTheSameKeyAndPackage() {
+        val pkg = "com.jake.duolauncher"
+        assertNull(UpdateRules.refusal(pkg, pkg, setOf("cd".repeat(32)), setOf("cd".repeat(32)), UpdateTarget.SELF.trusted))
+        assertNotNull(UpdateRules.refusal(pkg, pkg, setOf("cd".repeat(32)), setOf("ef".repeat(32)), UpdateTarget.SELF.trusted))
+        assertNotNull(UpdateRules.refusal(pkg, "com.everettpenne.unolab", setOf("cd".repeat(32)), setOf("cd".repeat(32)), UpdateTarget.SELF.trusted))
+    }
+
+    @Test fun onlyANewerReleaseIsOffered() {
+        fun release(tag: String) = UnoRelease(tag, "Uno Lab $tag", "2026-12-14", "https://example.com/UnoLab-$tag.apk", "https://example.com/sums")
+        assertEquals("0.4.1", UpdateRules.newer(listOf(release("0.4.1"), release("0.4.0")), "0.4.0")?.tag)
+        assertNull(UpdateRules.newer(listOf(release("0.4.0"), release("0.3.10")), "0.4.0"))
+        assertNull(UpdateRules.newer(listOf(release("0.4.0")), "0.4.1"))
+        assertNull(UpdateRules.newer(emptyList(), "0.4.0"))
+        // Not installed: nothing to update.
+        assertNull(UpdateRules.newer(listOf(release("0.4.1")), ""))
+        assertTrue(compareVersionNames("0.4.0", "0.3.10") > 0)
+    }
+
+    @Test fun aDownloadThatIsNowInstalledIsNoLongerKept() {
+        assertEquals("0.4.1", UpdateRules.spentTag("lab-0.4.1.apk", "lab-", "0.4.1"))
+        assertEquals("0.4.0", UpdateRules.spentTag("lab-0.4.0.apk", "lab-", "0.4.1"))
+        // Still waiting to be installed.
+        assertNull(UpdateRules.spentTag("lab-0.4.1.apk", "lab-", "0.4.0"))
+        // The launcher's own downloads, another file, and no installed copy to compare with.
+        assertNull(UpdateRules.spentTag("0.165.0-uno01.apk", "lab-", "0.4.1"))
+        assertNull(UpdateRules.spentTag("0.165.0-uno01.apk", "", "0.165.0-uno01"))
+        assertNull(UpdateRules.spentTag("lab-0.4.1.txt", "lab-", "0.4.1"))
+        assertNull(UpdateRules.spentTag("lab-0.4.1.apk", "lab-", ""))
+    }
 }

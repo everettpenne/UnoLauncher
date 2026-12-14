@@ -167,6 +167,10 @@ internal fun LauncherScreen(
     onCheckUpdates: () -> Unit = {},
     onInstallRelease: (String) -> Unit = {},
     onAutoUpdate: (Boolean) -> Unit = {},
+    labUpdates: UpdateState = UpdateState(),
+    onCheckLabUpdates: () -> Unit = {},
+    onInstallLabRelease: (String) -> Unit = {},
+    labUpdateRequests: Int = 0,
 ) {
     var sheet by rememberSaveable { mutableStateOf("") }
     var dockSlot by rememberSaveable { mutableIntStateOf(0) }
@@ -346,6 +350,7 @@ internal fun LauncherScreen(
         pager.animateScrollToPage(page)
     } }
     LaunchedEffect(customizeRequests) { if (customizeRequests > 0) { island.collapse(); customizationPage = CustomizationPage.OVERVIEW; sheet = "settings" } }
+    LaunchedEffect(labUpdateRequests) { if (labUpdateRequests > 0) { island.collapse(); customizationPage = CustomizationPage.BACKUP; sheet = "settings" } }
     LaunchedEffect(keyboardSettingsRequests) { if (keyboardSettingsRequests > 0) { island.collapse(); customizationPage = CustomizationPage.KEYBOARD; sheet = "settings" } }
     LaunchedEffect(feedRequests) { if (feedRequests > 0) {
         drag.clear(); widgetSession = null; sheet = ""; widgetPackage = null; widgetExactTarget = false; selectedId = null
@@ -1535,7 +1540,10 @@ internal fun LauncherScreen(
                             updates = updates,
                             onCheckUpdates = onCheckUpdates,
                             onInstallRelease = onInstallRelease,
-                            onAutoUpdate = onAutoUpdate) }
+                            onAutoUpdate = onAutoUpdate,
+                            labUpdates = labUpdates,
+                            onCheckLabUpdates = onCheckLabUpdates,
+                            onInstallLabRelease = onInstallLabRelease) }
                         "widgetActions" -> model.placement(widgetSlot)?.let { placement ->
                             val topPitch = (geometry.widgetHeight + geometry.widgetGapY) / 2f
                             val gridSizing = WidgetGridSizing(GRID_COLUMNS, GRID_ROWS, geometry.gridWidth / GRID_COLUMNS,

@@ -120,6 +120,11 @@ class MainActivity : ComponentActivity() {
     }
     internal lateinit var updates: UpdateStore
         private set
+    /** Uno Lab's updates: Lab has no network permission, so the launcher fetches them for it. */
+    internal lateinit var labUpdates: UpdateStore
+        private set
+    /** Counted up when Uno Lab's own Update button sends the person here: settings open on the page with the updates. */
+    private val labUpdateRequests = mutableIntStateOf(0)
     private var appearanceLocationGeneration = 0
     private var appearancePermissionGeneration = -1
     private var appearanceLocationCancellation: CancellationSignal? = null
@@ -164,7 +169,8 @@ class MainActivity : ComponentActivity() {
         val restoreShadeDialog = savedInstanceState?.getBoolean(SHADE_DIALOG_VISIBLE) == true
         appearance = AppearanceStore(this)
         feeds = FeedStore(this, lifecycleScope)
-        updates = UpdateStore(this, lifecycleScope) { release -> promptInstall(release) }
+        updates = UpdateStore(this, lifecycleScope) { release -> promptInstall(updates, release) }
+        labUpdates = UpdateStore(this, lifecycleScope, UpdateTarget.LAB) { release -> promptInstall(labUpdates, release) }
         // Turning the phone with Home in front: Android's usual animation spins a picture of the whole screen, island and all, so the
         // island swung round with it and then jumped back to the camera. Asked to turn seamlessly, Android lays Home out afresh with no
         // spin, and the island stays on the camera. (Over another app that app's own choice applies; Uno cannot change it.)
@@ -300,7 +306,11 @@ class MainActivity : ComponentActivity() {
                     updates = updates.state.collectAsStateWithLifecycle().value,
                     onCheckUpdates = updates::checkNow,
                     onInstallRelease = updates::installRelease,
-                    onAutoUpdate = updates::setAutoUpdate)
+                    onAutoUpdate = updates::setAutoUpdate,
+                    labUpdates = labUpdates.state.collectAsStateWithLifecycle().value,
+                    onCheckLabUpdates = labUpdates::checkNow,
+                    onInstallLabRelease = labUpdates::installRelease,
+                    labUpdateRequests = labUpdateRequests.intValue)
                 }
                 }
             }
@@ -350,7 +360,7 @@ class MainActivity : ComponentActivity() {
         returningFromShadeSettings = false
         notificationAccess.value = androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
         accessLost.value = NotificationAccessWatch.lost(getSharedPreferences("access_watch", MODE_PRIVATE), notificationAccess.value)
-        model.refresh(); appearance.refresh(systemDark()); updateDefaultHome(); feeds.refreshIfStale(); updates.checkIfStale(); syncIslandOverlay()
+        model.refresh(); appearance.refresh(systemDark()); updateDefaultHome(); feeds.refreshIfStale(); updates.checkIfStale(); labUpdates.refreshInstalled(); syncIslandOverlay()
     }
 
     internal fun openSystemShade(panel: ShadePanel) {
@@ -422,6 +432,9 @@ class MainActivity : ComponentActivity() {
             "customize" -> customizeRequests.intValue++
             "keyboard" -> keyboardSettingsRequests.intValue++
             "feed" -> feedRequests.intValue++
+            // Uno Lab's Update button: opens the page with the updates and asks GitHub once for Lab's releases, as the button says.
+            // Nothing else the caller sends is read, and nothing is downloaded until Download is tapped here.
+            "lab_update" -> { labUpdateRequests.intValue++; labUpdates.refreshInstalled(); labUpdates.checkNow() }
         }
     }
 
@@ -448,7 +461,7 @@ class MainActivity : ComponentActivity() {
         FoldRenderExperiment.onNewIntent(this, intent)
         intent.getStringExtra("uno_assist_text")?.let { assistText.value = it }
         takeTestHook(intent)
-        if (intent.getStringExtra("duo_destination") in setOf("search", "spotlight", "feed", "customize", "keyboard")) openDestination(intent.getStringExtra("duo_destination"))
+        if (intent.getStringExtra("duo_destination") in setOf("search", "spotlight", "feed", "customize", "keyboard", "lab_update")) openDestination(intent.getStringExtra("duo_destination"))
         else if (intent.hasCategory(Intent.CATEGORY_HOME) || intent.getStringExtra("duo_destination") == "home") homeRequests.intValue++
         intent.removeExtra("duo_destination"); intent.removeExtra("uno_assist_text")
     }
@@ -596,8 +609,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun promptInstall(release: UnoRelease) {
-        val file = updates.readyApk(release.tag) ?: return
+    private fun promptInstall(store: UpdateStore, release: UnoRelease) {
+        val file = store.readyApk(release.tag) ?: return
         val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
         runCatching {
             startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")

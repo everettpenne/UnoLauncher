@@ -114,6 +114,9 @@ class SimpleCommandsTest {
         // A setting is not a place, an app is not a search, and a name with no address is the model's.
         assertNull(read("take me to wifi settings"))
         assertNull(read("google maps"))
+        // "Take me to" is as often an app or a page as a place: the model's.
+        assertNull(read("take me to YouTube"))
+        assertNull(read("get me to the settings"))
         assertNull(read("search for Sam"))
         assertNull(read("email Sam saying hi"))
         assertNull(read("take a picture of the receipt and send it to Sam"))

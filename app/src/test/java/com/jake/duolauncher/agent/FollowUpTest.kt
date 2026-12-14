@@ -64,7 +64,8 @@ class FollowUpTest {
 
     @Test fun wordsAboutWhatWasSaidAreForAnAnswerNotTheLastTask() {
         for (said in listOf("explain that like I'm five", "Yes, that's correct", "I don't see the alarm you set", "that's not what I asked",
-            "tell me more about it", "you didn't do that", "thanks, that helps"))
+            "tell me more about it", "you didn't do that", "thanks, that helps", "no, I don't see the alarm", "no that's wrong", "actually, tell me more",
+            "wait, you didn't set it"))
             assertEquals(said, FollowUp.Kind.None, FollowUp.read(said, timer))
     }
 

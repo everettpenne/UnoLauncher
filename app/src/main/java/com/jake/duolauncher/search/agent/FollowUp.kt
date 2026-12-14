@@ -72,6 +72,8 @@ internal object FollowUp {
         while (true) { val cut = lead.replace(rest, "").trim(); if (cut == rest) break; rest = cut; led = true }
         amended(last, rest, led)?.let { return it }
         // Naming another kind of task outright is a new request, unless it leans on the last one in so many words ("and also…").
+        // "No, I don't see the alarm" and "actually, tell me more" start like a correction and are not one.
+        if (statement.containsMatchIn(rest) || complaint.containsMatchIn(rest)) return Kind.None
         if (led) return Kind.Refers
         // "Explain that like I'm five" and "yes, that's correct" lean on what was said, not on what was done: they are for an answer.
         if (statement.containsMatchIn(q)) return Kind.None

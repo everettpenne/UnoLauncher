@@ -146,8 +146,8 @@ internal class AndroidToolEnv(
 
     /**
      * Clock comes to the front to switch an alarm off, and stays there. The person asked from the conversation and is still in it
-     * ("actually make it 7"), so once Clock has had the request they are brought back to it: changing an alarm does not end with
-     * them looking at another app.
+     * ("actually make it 7"), so once Clock has had the request Uno comes back in front: changing an alarm does not end with
+     * them looking at another app. (Search has closed by then; the conversation is there when it is opened again.)
      */
     private fun startThenReturn(intent: android.content.Intent): Boolean = start(intent).also { started ->
         if (started) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({

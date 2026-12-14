@@ -162,7 +162,7 @@ internal object SimpleCommands {
     // ---- the web, a place, the camera, an email ------------------------------------------------------------------------------------
     // Each hands words to another app and sends nothing itself. The small model on the phone answered these with "I can't".
     private val web = r("""^(?:search (?:the web|the internet|online|google) for|do a web search for|web search(?: for)?|google for|look up online|look online for|search online for) (.{2,200})$|^look up (.{2,200}?) (?:online|on the web|on google)$""")
-    private val route = r("""^(?:navigate|(?:get |give |show )?(?:me )?directions|get me|route|drive|take me) to (.{2,120})$|^how do i get to (.{2,120})$""")
+    private val route = r("""^(?:navigate|(?:get |give |show )?(?:me )?directions|route|drive) to (.{2,120})$|^how do i get to (.{2,120})$""")
     private val notAPlace = r("""\b(settings?|app|screen|page|menu|list|alarms?|timers?|notes?|calendar)\b""")
     private val camera = r("""^take (?:a |an |my )?(selfie|photo|picture|pic|video)$|^(selfie)$|^(?:record|shoot|film|take) (?:a |some )?(video)$""")
     private val email = r("""^(?:send (?:an? )?(?:email|e-mail) to|write (?:an? )?(?:email|e-mail) to|email|e-mail|mail) (\S+@\S+\.\w+)(?:(?: saying| that says| to say|:|,) (.{1,2000}))?$""")

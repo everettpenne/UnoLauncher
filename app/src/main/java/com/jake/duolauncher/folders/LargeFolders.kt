@@ -95,32 +95,56 @@ internal object LargeFolderRules {
     /** Home's icon size, set by the grid, so a large folder's icons are Home's own size. */
     var homeIconDp by mutableFloatStateOf(60f)
 
-    /** The columns and rows of places on a face whose inside (within its margin) is [widthDp] by [heightDp], for icons of [iconDp]: as many
-     *  as fit with a fifth of an icon between them. A 2 by 2 folder, whose inside spans one cell and an icon each way, gets two by two, its
-     *  icons where Home's would be; a 4 by 1 row gets five or so, as the iPhone packs a row. */
-    fun grid(widthDp: Float, heightDp: Float, iconDp: Float = 52f): Pair<Int, Int> {
-        val pitch = iconDp * 1.2f
-        // A single row or column is packed closer, with smaller icons, as the iPhone packs a 4 by 1 folder (six across).
-        val line = iconDp * .88f
-        return when {
-            heightDp < iconDp * 1.6f -> ((widthDp + iconDp * .15f) / line).toInt().coerceIn(1, 8) to 1
-            widthDp < iconDp * 1.6f -> 1 to ((heightDp + iconDp * .15f) / line).toInt().coerceIn(1, 8)
-            else -> ((widthDp + iconDp * .2f) / pitch).toInt().coerceIn(1, 8) to ((heightDp + iconDp * .2f) / pitch).toInt().coerceIn(1, 8)
+    /** The sizes an icon on a face comes in, as shares of Home's icon, largest first: Home's own, and two steps down. The last is what a tile
+     *  one icon thick (2 by 1, 1 by 2) has room for. A face never draws an icon at any size between. */
+    val ICON_SIZES = listOf(1f, .875f, .75f)
+    /** The least space between icons and round them, as a share of the icon. */
+    const val GAP = .08f
+    /** How many of the rest the last place shows, small, when a folder holds more apps than its face has places. */
+    const val CLUSTER = 4
+
+    /** How a face is tiled: [columns] by [rows] places, each an [icon] square, filled from the top leading corner in reading order.
+     *  [places] of them are used (the last holds the cluster of the rest when [overflow]). [gapX] is the space left of the first column,
+     *  between columns and right of the last; [gapY] the same down the face: so a full face has the same margin all round as it has
+     *  between its icons, and a face that is not full has its icons in the same places a full one would. */
+    data class Face(val columns: Int, val rows: Int, val places: Int, val icon: Float, val gapX: Float, val gapY: Float, val overflow: Boolean) {
+        fun x(index: Int): Float = gapX + (index % columns) * (icon + gapX)
+        fun y(index: Int): Float = gapY + (index / columns) * (icon + gapY)
+        /** How many apps have an icon of their own: every place used, less the one the cluster takes. */
+        val apps: Int get() = if (overflow) places - 1 else places
+        val capacity: Int get() = columns * rows
+    }
+
+    /** A tile [widthDp] by [heightDp] tiled with icons of [iconDp]: as many columns and rows as fit with at least [GAP] of an icon between
+     *  them and round them, and what is left over shared evenly as that spacing, so the tiling fills the tile with as little bare tile
+     *  between icons and at the edges as whole icons allow. The columns follow from the width alone and the rows from the height alone,
+     *  so two folders as wide as each other have the same columns however tall each is. Null when not even one fits. */
+    fun tiling(widthDp: Float, heightDp: Float, iconDp: Float): Face? {
+        val least = iconDp * GAP
+        val columns = ((widthDp - least) / (iconDp + least) + .001f).toInt().coerceAtMost(16)
+        val rows = ((heightDp - least) / (iconDp + least) + .001f).toInt().coerceAtMost(16)
+        if (columns < 1 || rows < 1) return null
+        return Face(columns, rows, columns * rows, iconDp, (widthDp - columns * iconDp) / (columns + 1), (heightDp - rows * iconDp) / (rows + 1), false)
+    }
+
+    /** The one rule every size of folder follows, for a tile [widthDp] by [heightDp] holding [count] apps beside Home icons of [homeIconDp].
+     *
+     *  Icons come in the standard sizes of [ICON_SIZES]. The tile is tiled with the largest of them that gives every app a place of its
+     *  own (see [tiling]), and the apps fill the places from the top leading corner, row by row. So a folder with few apps shows them at
+     *  Home's size, in the corner where the first row starts; as apps are added they step down a size only when that is what it takes
+     *  to show them all, and never up. When no size holds them all, the size with the most places is used and its last place holds a
+     *  small cluster of the next [CLUSTER]. A tile one icon thick only has room for the smallest size, which is the 2 by 1 folder's look. */
+    fun face(widthDp: Float, heightDp: Float, count: Int, homeIconDp: Float): Face {
+        val w = widthDp.coerceAtLeast(1f); val h = heightDp.coerceAtLeast(1f)
+        val tilings = ICON_SIZES.mapNotNull { tiling(w, h, homeIconDp * it) }.ifEmpty {
+            // A tile thinner than the smallest standard icon and its margin (Icon Size turned right down): one line of the icon that fits.
+            val short = minOf(w, h)
+            listOfNotNull(tiling(w, h, maxOf(short / (1f + 2f * GAP) - .01f, minOf(28f, short - 4f)).coerceAtLeast(1f)))
         }
+        // Largest first, so of the sizes that show the same number of apps the largest wins.
+        val best = tilings.maxByOrNull { minOf(count, it.capacity) } ?: return Face(1, 1, minOf(count, 1), minOf(w, h), 0f, 0f, false)
+        return best.copy(places = count.coerceIn(0, best.capacity), overflow = count > best.capacity && best.capacity > 1)
     }
-
-    /** A tile one icon wide or tall, [longDp] along its length, holding icons of [iconDp]: how many places it has and the space between them,
-     *  which is also the space before the first and after the last, so the row reads as evenly set rather than two icons pushed to the ends. */
-    fun line(longDp: Float, iconDp: Float): Pair<Int, Float> {
-        val least = iconDp * .1f
-        val places = ((longDp - least) / (iconDp + least)).toInt().coerceIn(1, 8)
-        return places to (longDp - places * iconDp) / (places + 1)
-    }
-
-    /** The size of each icon on a face with [columns] by [rows] places in an inside of [widthDp] by [heightDp]: Home's own when there is
-     *  room, smaller in a packed row or column, so neighbours never touch. */
-    fun iconFor(widthDp: Float, heightDp: Float, columns: Int, rows: Int, homeIconDp: Float): Float =
-        minOf(homeIconDp, widthDp / columns * (if (columns > 2) .82f else 1f), heightDp / rows * (if (rows > 2) .82f else 1f))
 
     /** The columns and how many app icons fit on a face of this size. */
     fun capacity(widthDp: Float, heightDp: Float): Pair<Int, Int> {
@@ -214,7 +238,7 @@ internal fun largeFolderPanelSlot(id: String): Int? = id.takeIf { it.startsWith(
 internal val LocalFaceStretch = androidx.compose.runtime.staticCompositionLocalOf { androidx.compose.ui.unit.DpSize.Zero }
 
 /** The face of a large folder on Home: its title and as many app icons as fit, each opening its app directly. Anything that is
- * not a full-size icon (the small cluster of the rest, the empty space) opens the folder as a panel of all its apps, as a small folder
+ * not an app's own icon (the small cluster of the rest, the empty space) opens the folder as a panel of all its apps, as a small folder
  * opens, so the apps that have no icon of their own on the face can be reached. LauncherScreen decides what that does (an empty folder
  * opens its app chooser instead; nothing happens under a sheet, such as Customize's preview of the folder).
  */
@@ -324,30 +348,20 @@ internal fun LargeFolderTile(all: List<AppEntry>, modifier: Modifier, title: Str
             val pad = (homeIcon * LargeFolderRules.PAD_FRACTION).coerceAtMost(minOf(maxWidth.value, maxHeight.value) / 4f)
                 .coerceAtMost(((minOf(maxWidth.value, maxHeight.value) - 28f) / 2f).coerceAtLeast(2f))
             val stretch = LocalFaceStretch.current
-            val innerW = maxWidth.value - stretch.width.value - 2 * pad; val innerH = maxHeight.value - stretch.height.value - 2 * pad
-            // A tile one icon tall or wide is a line of places, evenly set along it; anything bigger is a grid of them.
-            val across = innerH < homeIcon * 1.6f; val down = !across && innerW < homeIcon * 1.6f
-            val lineIcon = minOf(homeIcon, if (across) innerH else innerW)
-            val (linePlaces, lineGap) = LargeFolderRules.line((if (across) innerW else innerH) + 2 * pad, lineIcon)
-            val (columns, rows) = when { across -> linePlaces to 1; down -> 1 to linePlaces; else -> LargeFolderRules.grid(innerW, innerH, homeIcon) }
-            val capacity = columns * rows
-            val icon = if (across || down) lineIcon else LargeFolderRules.iconFor(innerW, innerH, columns, rows, homeIcon)
+            // One rule for every size (LargeFolderRules.face): the icons set evenly across and down the tile, sized by how many there are.
+            val face = LargeFolderRules.face(maxWidth.value - stretch.width.value, maxHeight.value - stretch.height.value, all.size, homeIcon)
+            val icon = face.icon
             // More apps than room: the last place holds a little grid of the next four, as an iPhone's large folder does.
-            val overflow = all.size > capacity && capacity > 1
-            val shown = all.take(if (overflow) capacity - 1 else capacity)
-            val rest = if (overflow) all.drop(capacity - 1).take(4) else emptyList()
+            val shown = all.take(face.apps)
+            val rest = if (face.overflow) all.drop(face.apps).take(LargeFolderRules.CLUSTER) else emptyList()
             // On the card (near-white in light mode) the prompt takes the card's ink; on glass it is white.
             val onCard = folderTileStyle(LocalPageGlass.current, ownStyle) == WidgetStyle.CARD
             if (shown.isEmpty()) Text(stringResource(com.jake.duolauncher.R.string.large_folder_choose_apps),
                 color = (if (onCard) cardInk().color else Color.White).copy(alpha = .8f),
                 style = UnoType.caption1, modifier = Modifier.padding(pad.dp))
             val places: List<Any> = shown + (if (rest.isNotEmpty()) listOf(rest) else emptyList())
-            // In a grid, places spread evenly from the first icon's spot (the margin in) to the last's.
-            val stepX = if (columns > 1) (innerW - icon) / (columns - 1) else 0f
-            val stepY = if (rows > 1) (innerH - icon) / (rows - 1) else 0f
             places.forEachIndexed { i, place ->
-                val cx = if (across) lineGap + i * (icon + lineGap) else pad + (i % columns) * stepX + (if (columns == 1) (innerW - icon) / 2 else 0f)
-                val cy = if (down) lineGap + i * (icon + lineGap) else pad + (i / columns) * stepY + (if (rows == 1) (innerH - icon) / 2 else 0f)
+                val cx = face.x(i); val cy = face.y(i)
                 // Each icon glides to its new place when the face is re-laid for another size, as Home's own icons do.
                 key(if (place is AppEntry) place.id else "more") {
                 val x by androidx.compose.animation.core.animateDpAsState(cx.dp, HomeMotion.dp, label = "folder icon x")

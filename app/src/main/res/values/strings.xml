@@ -477,10 +477,10 @@
     <!-- What's new (WhatsNew.kt): rewrite these with each release -->
     <string name="whats_new_title">What\'s new in Uno %1$s</string>
     <string name="whats_new_done">Got it</string>
-    <string name="whats_new_1">The assistant now sets alarms and reminders itself, without opening Clock, and can switch one off or change its time. Clock opens only if you ask to see your alarms.</string>
-    <string name="whats_new_2">With a remote model, the whole conversation goes with each message, including what was done, so \u201cmake it 7\u201d, \u201cdo that\u201d and \u201cwhat did you just set?\u201d work.</string>
-    <string name="whats_new_3">The conversation is redrawn as one piece: ticks for what was done, Undo and Stop where you need them, and typing no longer reloads the last reply.</string>
-    <string name="whats_new_4">Plain commands (\u201calarm 7\u201d, \u201ctorch on\u201d, \u201ctimer 5 min and open Maps\u201d) are done at once with no model. Calendar events can be added directly once you allow it.</string>
+    <string name="whats_new_1">Large folders are tidied: apps fill a folder from the top-left corner, row by row, close together, with the same small space between them as round them.</string>
+    <string name="whats_new_2">Icons in a large folder come in three sizes. A folder uses the largest that shows every app, and steps down only when it has to.</string>
+    <string name="whats_new_3">Beside the Side Dock, a folder two, three or four cells wide now has that many columns. Before it had one fewer, pushed out to its edges.</string>
+    <string name="whats_new_4">More apps than a folder has room for still gather in a small cluster in its last place. Tap it, or any empty part, to open the folder.</string>
     <!-- Island theme sharing as text -->
     <string name="island_theme_copy">Copy this theme as text</string>
     <string name="island_theme_paste">Paste a theme from text</string>
@@ -704,5 +704,5 @@
     <string name="widget_faces_heading">Faces</string>
     <string name="widget_faces_detail">A face for each widget in the stack that has more than one.</string>
     <string name="widget_large_folder">Large Folder</string>
-    <string name="widget_large_folder_blurb">A folder that shows its apps at full size. Resize it to make it wide or tall.</string>
+    <string name="widget_large_folder_blurb">A folder whose apps open straight from Home. Resize it to make it wide or tall.</string>
 </resources>

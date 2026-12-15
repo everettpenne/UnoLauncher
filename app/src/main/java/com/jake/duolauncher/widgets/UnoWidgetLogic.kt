@@ -24,6 +24,26 @@ internal object MonthGrid {
         return padded + List<Int?>(Math.floorMod(-padded.size, 7)) { null }
     }
 
+    /** One square of the full grid: the day of the month it shows, and whether that day is in the month itself or in the one before or after. */
+    data class Day(val day: Int, val inMonth: Boolean)
+
+    /** As [cells], with the empty squares filled by the last days of the month before and the first of the month after, as a wall calendar prints them. */
+    fun filled(month: YearMonth, firstDay: DayOfWeek): List<Day> {
+        val own = cells(month, firstDay)
+        val lead = own.indexOfFirst { it != null }
+        val before = month.minusMonths(1).lengthOfMonth()
+        var after = 0
+        return own.mapIndexed { i, day -> when {
+            day != null -> Day(day, true)
+            i < lead -> Day(before - lead + 1 + i, false)
+            else -> Day(++after, false)
+        } }
+    }
+
+    /** The Month widget's layout: the plain grid, or today's number large behind a grid that also shows the neighbouring months' days. */
+    enum class Style(val key: String) { GRID("grid"), BIG_DAY("big");
+        companion object { fun of(raw: String): Style = entries.firstOrNull { it.key == raw } ?: GRID } }
+
     /** The seven weekday initials in display order. */
     fun headers(firstDay: DayOfWeek): List<DayOfWeek> = List(7) { firstDay.plus(it.toLong()) }
 }

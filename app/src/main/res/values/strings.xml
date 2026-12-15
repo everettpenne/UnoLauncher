@@ -477,10 +477,10 @@
     <!-- What's new (WhatsNew.kt): rewrite these with each release -->
     <string name="whats_new_title">What\'s new in Uno %1$s</string>
     <string name="whats_new_done">Got it</string>
-    <string name="whats_new_1">The assistant on the phone\'s own model no longer mistakes a new request for a change to the last one. A whole command is always done as asked, whatever came before it.</string>
-    <string name="whats_new_2">Changing an alarm, a timer or an event replaces it: \"actually make it 7\" takes the old alarm away, so only the new one rings.</string>
-    <string name="whats_new_3">\"Recite our conversation\", \"what did you just do?\" and \"what have you set for me?\" are read from the conversation itself, the same every time.</string>
-    <string name="whats_new_4">Searching the web, directions, a selfie and an email draft are plain commands now, as are two or three commands after \"I\'m going to bed.\"</string>
+    <string name="whats_new_1">The Media player widget, when wide, shows the artwork edge to edge on one side, fading into the card, in place of a small tile.</string>
+    <string name="whats_new_2">In search, a long entry wraps to a second line where it used to be cut off. Enter still searches.</string>
+    <string name="whats_new_3">Analog clock: a new dial, All Hours, with every hour as a bold figure. Hold the widget, Customize, Dial.</string>
+    <string name="whats_new_4">Month: a new layout, Big Day, with today\'s number large behind the grid. Hold the widget, Customize, Layout.</string>
     <!-- Island theme sharing as text -->
     <string name="island_theme_copy">Copy this theme as text</string>
     <string name="island_theme_paste">Paste a theme from text</string>

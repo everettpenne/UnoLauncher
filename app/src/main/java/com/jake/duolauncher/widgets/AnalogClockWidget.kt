@@ -56,9 +56,11 @@ internal fun AnalogClockFace(slot: Int, onOptions: () -> Unit) {
             val persona = LocalWidgetPersona.current
             val context = androidx.compose.ui.platform.LocalContext.current
             val numeralPaint = remember(dial, persona.typeface, persona.axes) {
-                if (dial != AnalogDial.Kind.NUMERALS) null
+                if (!AnalogDial.hasNumerals(dial)) null
                 else android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                     typeface = WidgetTypefaces.typeface(context, persona.typeface, persona.axes)
+                    // Twelve figures are the dial's whole look, so they are set heavy.
+                    isFakeBoldText = dial == AnalogDial.Kind.HOURS
                     textAlign = android.graphics.Paint.Align.CENTER
                 }
             }
@@ -80,8 +82,8 @@ internal fun AnalogClockFace(slot: Int, onOptions: () -> Unit) {
                         mark.numeral != null && numeralPaint != null -> {
                             // A Colour of its own (Customize) colours the numerals; with none they are the tile's ink, as before.
                             numeralPaint.color = (if (persona.accent != AccentChoice.Default) accentColor else ink.primary).toArgb()
-                            numeralPaint.textSize = r * .24f
-                            val p = at(mark.degrees, r * .74f)
+                            numeralPaint.textSize = r * AnalogDial.numeralSize(dial)
+                            val p = at(mark.degrees, r * AnalogDial.numeralRadius(dial))
                             // Centred on its point: the baseline sits half the figure's height below it.
                             val fm = numeralPaint.fontMetrics
                             drawContext.canvas.nativeCanvas.drawText(mark.numeral, p.x, p.y - (fm.ascent + fm.descent) / 2f, numeralPaint)
@@ -94,8 +96,8 @@ internal fun AnalogClockFace(slot: Int, onOptions: () -> Unit) {
                 fun hand(angle: Float, length: Float, width: Float, color: androidx.compose.ui.graphics.Color) {
                     drawLine(color, c, at(angle, r * length), strokeWidth = width, cap = StrokeCap.Round)
                 }
-                hand(hour, .5f, 4.dp.toPx(), hourColor)
-                hand(minute, if (dial == AnalogDial.Kind.NUMERALS) .62f else .74f, 2.5.dp.toPx(), minuteColor)
+                hand(hour, if (dial == AnalogDial.Kind.HOURS) .42f else .5f, 4.dp.toPx(), hourColor)
+                hand(minute, if (AnalogDial.hasNumerals(dial)) .62f else .74f, 2.5.dp.toPx(), minuteColor)
                 drawCircle(accentColor, 4.dp.toPx(), c)
                 drawCircle(onInk(GlassInk(accentColor)).copy(alpha = .9f), 1.5.dp.toPx(), c)
             }
@@ -117,7 +119,7 @@ internal fun AnalogChoices(slot: Int) {
                 GlassChip(option == dial, {
                     if (option == AnalogDial.Kind.TICKS) WidgetData.remove(slot, "dial") else WidgetData.set(slot, "dial", option.key)
                 }, { Text(stringResource(when (option) {
-                    AnalogDial.Kind.TICKS -> R.string.w_dial_ticks; AnalogDial.Kind.NUMERALS -> R.string.w_dial_numerals
+                    AnalogDial.Kind.TICKS -> R.string.w_dial_ticks; AnalogDial.Kind.NUMERALS -> R.string.w_dial_numerals; AnalogDial.Kind.HOURS -> R.string.w_dial_hours
                     AnalogDial.Kind.MINIMAL -> R.string.w_dial_minimal; AnalogDial.Kind.DOTS -> R.string.w_dial_dots }), maxLines = 1) },
                     Modifier.testTag("analog-dial-${option.key}"))
             }

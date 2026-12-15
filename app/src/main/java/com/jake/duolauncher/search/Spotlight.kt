@@ -1099,14 +1099,17 @@ internal fun Spotlight(
     val searchOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search)
     val searchActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onEnter() })
     val panelField: @Composable () -> Unit = {
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().emergingHere(field = true).assistantLight(rememberAssistantMood(), Corner.pill).focusRequester(focus).testTag("spotlight-field"),
+            // A long entry wraps to a second line where it used to be clipped at the field's end. The field is a pill while it is one line
+            // high and keeps those corners when it grows. Enter still searches: a line break typed by a keyboard is taken as Enter, never kept.
+            OutlinedTextField(query, { typed -> val (text, enter) = SearchFieldText.typed(query, typed); query = text; if (enter) onEnter() },
+                Modifier.fillMaxWidth().emergingHere(field = true).assistantLight(rememberAssistantMood(), SearchFieldText.shape).focusRequester(focus).testTag("spotlight-field"),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = ink, unfocusedTextColor = ink, cursorColor = ink,
                     focusedBorderColor = ink.copy(alpha = .55f), unfocusedBorderColor = ink.copy(alpha = .25f),
                     focusedPlaceholderColor = ink.copy(alpha = .55f), unfocusedPlaceholderColor = ink.copy(alpha = .55f),
                     focusedLeadingIconColor = ink.copy(alpha = .8f), unfocusedLeadingIconColor = ink.copy(alpha = .8f),
                     focusedTrailingIconColor = ink.copy(alpha = .8f), unfocusedTrailingIconColor = ink.copy(alpha = .8f)),
-                placeholder = { Text(stringResource(com.jake.duolauncher.R.string.search_apps_answers_feeds), maxLines = 1) }, singleLine = true, shape = Corner.pill,
+                placeholder = { Text(stringResource(com.jake.duolauncher.R.string.search_apps_answers_feeds), maxLines = 1) }, maxLines = SearchFieldText.MAX_LINES, shape = SearchFieldText.shape,
                 // Enter opens the top app, as on iOS; with no app to open it searches the web in your browser with the words typed.
                 keyboardOptions = searchOptions,
                 keyboardActions = searchActions,

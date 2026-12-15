@@ -215,6 +215,10 @@
     <!-- Analog clock dials -->
     <string name="w_dial_ticks">Ticks</string>
     <string name="w_dial_numerals">Numerals</string>
+    <string name="w_dial_hours">All Hours</string>
+    <string name="w_choices_month">Layout</string>
+    <string name="w_month_grid">Grid</string>
+    <string name="w_month_big">Big Day</string>
     <string name="w_dial_minimal">Minimal</string>
     <string name="w_dial_dots">Dots</string>
     <!-- Date widget layouts -->

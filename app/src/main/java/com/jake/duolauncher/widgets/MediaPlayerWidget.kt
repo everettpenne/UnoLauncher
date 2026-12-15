@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -71,7 +73,8 @@ import kotlinx.coroutines.delay
  *
  * The look follows the artwork: it is blurred and dimmed into a wash behind the card (so every track gets its own colours), the
  * text and controls are white on it, and the layout adapts to the size it is given: a compact card (title, artist, progress, controls),
- * or, when it is wide, the artwork as a tile beside them with the elapsed and remaining time.
+ * or, when it is wide, the artwork filling the card's leading side to its edges and fading into the wash, with the elapsed and remaining
+ * time beside it. (It was a boxed tile there; with no artwork it still is.)
  */
 @Composable
 internal fun MediaPlayerFace(slot: Int, onOptions: () -> Unit) {
@@ -106,9 +109,12 @@ internal fun MediaPlayerFace(slot: Int, onOptions: () -> Unit) {
                 EmptyPlayer(context, ink, soft)
             } else if (maxWidth >= 240.dp) {
                 val tile = minOf(maxHeight - 16.dp, 92.dp)
-                Row(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    ArtTile(art, ink, Modifier.size(tile))
+                // The artwork runs edge to edge on the leading side, a little wider than the card is tall, and never past [MediaWidget.BLEED_MAX] of it.
+                val bleed = if (art != null) MediaWidget.bleedWidth(maxWidth.value, maxHeight.value).dp else 0.dp
+                if (art != null) ArtBleed(art, Modifier.align(Alignment.CenterStart).fillMaxHeight().width(bleed))
+                Row(Modifier.fillMaxSize().padding(start = if (art != null) bleed - MediaWidget.BLEED_OVERLAP.dp else 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (art == null) ArtTile(null, ink, Modifier.size(tile))
                     Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
                         TrackText(np, ink, soft, titleStyle = UnoType.callout.copy(fontWeight = FontWeight.SemiBold))
                         SeekBar(np, playing, tick, ink, showTimes = true)
@@ -226,6 +232,23 @@ private fun ArtWash(art: ImageBitmap) {
     }
 }
 
+/**
+ * The artwork on the card's leading side, edge to edge, its trailing part fading out so it runs into the wash behind with no edge of its own.
+ * Drawn in a layer of its own so the fade removes the picture only, not what is under it.
+ */
+@Composable
+private fun ArtBleed(art: ImageBitmap, modifier: Modifier) {
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    Image(art, "Album art", modifier.testTag("media-art-bleed")
+        .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            val solid = MediaWidget.BLEED_SOLID
+            drawRect(Brush.horizontalGradient(0f to Color.Black, solid to Color.Black, 1f to Color.Transparent,
+                startX = if (rtl) size.width else 0f, endX = if (rtl) 0f else size.width), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+        }, contentScale = ContentScale.Crop)
+}
+
 @Composable
 private fun ArtTile(art: ImageBitmap?, ink: Color, modifier: Modifier) {
     Box(modifier.clip(Corner.medium).background(ink.copy(alpha = .14f)), contentAlignment = Alignment.Center) {
@@ -318,6 +341,15 @@ private fun MediaControl(icon: ImageVector, label: String, tint: Color, size: Dp
 
 /** The Media player widget's rules, kept apart from the drawing so each is unit-tested. */
 internal object MediaWidget {
+    /** The wide card's edge-to-edge artwork: at most this much of the card's width, solid for this much of its own, and the text starting this far (dp) inside its faded end. */
+    const val BLEED_MAX = .46f
+    const val BLEED_SOLID = .52f
+    const val BLEED_OVERLAP = 10f
+
+    /** How wide (dp) the artwork is drawn on a wide card: a little wider than the card is tall, so a square cover is cropped only slightly, and never
+     *  more than [BLEED_MAX] of the card, so the title and controls keep the larger share. */
+    fun bleedWidth(cardWidth: Float, cardHeight: Float): Float = minOf(cardHeight * 1.12f, cardWidth * BLEED_MAX).coerceAtLeast(0f)
+
     /** Fraction along the track, 0 to 1, or null when the player reports no duration. While playing, the position
      *  advances by the playback speed between the last update and [nowElapsedMs]; paused it stays put. */
     fun fraction(positionMs: Long, lastUpdateMs: Long, speed: Float, playing: Boolean, nowElapsedMs: Long,

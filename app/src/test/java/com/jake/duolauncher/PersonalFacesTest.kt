@@ -179,7 +179,7 @@ class PersonalFacesTest {
     @Test fun eachDialPlacesItsOwnMarks() {
         assertEquals(AnalogDial.Kind.TICKS, AnalogDial.Kind.of(""))
         assertEquals(AnalogDial.Kind.TICKS, AnalogDial.Kind.of("sundial"))
-        assertEquals(listOf("ticks", "numerals", "minimal", "dots"), AnalogDial.Kind.entries.map { it.key })
+        assertEquals(listOf("ticks", "numerals", "hours", "minimal", "dots"), AnalogDial.Kind.entries.map { it.key })
         val ticks = AnalogDial.marks(AnalogDial.Kind.TICKS)
         assertEquals(12, ticks.size); assertEquals(listOf(0, 3, 6, 9), ticks.filter { it.major }.map { it.hour })
         assertTrue(ticks.filter { it.major }.all { m -> ticks.filterNot { it.major }.all { it.length < m.length } })
@@ -230,9 +230,9 @@ class PersonalFacesTest {
     }
 
     @Test fun theCustomizeSheetKnowsWhichWidgetsHaveChoicesOfTheirOwn() {
-        listOf(UnoWidgets.LOCK_CLOCK, UnoWidgets.ANALOG_CLOCK, DATE_WIDGET, UnoWidgets.NOTE, UnoWidgets.DICE, UnoWidgets.BREATHE)
+        listOf(UnoWidgets.LOCK_CLOCK, UnoWidgets.ANALOG_CLOCK, UnoWidgets.MONTH, DATE_WIDGET, UnoWidgets.NOTE, UnoWidgets.DICE, UnoWidgets.BREATHE)
             .forEach { assertTrue("$it", hasOwnChoices(it)) }
-        listOf(CLOCK_WIDGET, UnoWidgets.COUNTER, UnoWidgets.WATER, UnoWidgets.MONTH).forEach { assertFalse("$it", hasOwnChoices(it)) }
-        assertEquals(6, WidgetChoices.ids.size)
+        listOf(CLOCK_WIDGET, UnoWidgets.COUNTER, UnoWidgets.WATER).forEach { assertFalse("$it", hasOwnChoices(it)) }
+        assertEquals(7, WidgetChoices.ids.size)
     }
 }

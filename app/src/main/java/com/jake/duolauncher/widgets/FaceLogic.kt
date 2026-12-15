@@ -138,7 +138,7 @@ internal object NoteSticker {
 
 /** The Analog clock's dials. Each says where its marks go, so the drawing only paints them. */
 internal object AnalogDial {
-    enum class Kind(val key: String) { TICKS("ticks"), NUMERALS("numerals"), MINIMAL("minimal"), DOTS("dots");
+    enum class Kind(val key: String) { TICKS("ticks"), NUMERALS("numerals"), HOURS("hours"), MINIMAL("minimal"), DOTS("dots");
         companion object { fun of(raw: String): Kind = entries.firstOrNull { it.key == raw } ?: TICKS } }
 
     /** One mark at hour [hour] (0 is twelve o'clock): a tick ([length] of the radius, [major] at 12, 3, 6 and 9), a dot ([dot] radius as
@@ -148,10 +148,19 @@ internal object AnalogDial {
         val degrees: Float get() = hour * 30f
     }
 
+    /** Whether the dial is read by its figures. */
+    fun hasNumerals(kind: Kind): Boolean = kind == Kind.NUMERALS || kind == Kind.HOURS
+    /** The figures' height and the radius they sit on, as fractions of the dial's. Twelve of them are set a little smaller and further out than four, so
+     *  10, 11 and 12 clear each other and the hands have the middle. */
+    fun numeralSize(kind: Kind): Float = if (kind == Kind.HOURS) .215f else .24f
+    fun numeralRadius(kind: Kind): Float = if (kind == Kind.HOURS) .79f else .74f
+
     fun marks(kind: Kind): List<Mark> = when (kind) {
         Kind.TICKS -> (0 until 12).map { Mark(it, it % 3 == 0, length = if (it % 3 == 0) .13f else .07f, accent = it == 0) }
         // The four quarters as figures, the hours between as small ticks so the dial still reads as a dial.
         Kind.NUMERALS -> (0 until 12).map { if (it % 3 == 0) Mark(it, true, numeral = if (it == 0) "12" else (it).toString()) else Mark(it, false, length = .05f) }
+        // Every hour as a figure, large, as a wall clock has them.
+        Kind.HOURS -> (0 until 12).map { Mark(it, it % 3 == 0, numeral = if (it == 0) "12" else it.toString()) }
         Kind.MINIMAL -> emptyList()
         // Twelve dots, the hour dots at 12, 3, 6 and 9 larger and twelve's in the accent.
         Kind.DOTS -> (0 until 12).map { Mark(it, it % 3 == 0, dot = if (it % 3 == 0) .05f else .028f, accent = it == 0) }

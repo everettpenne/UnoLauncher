@@ -17,7 +17,7 @@ import com.jake.duolauncher.appearance.GlassHeading
  */
 internal object WidgetChoices {
     /** The widgets with choices of their own. A face of a family keeps its own: switching faces shows the new face's section. */
-    val ids: Set<Int> = setOf(UnoWidgets.LOCK_CLOCK, UnoWidgets.ANALOG_CLOCK, com.jake.duolauncher.DATE_WIDGET, UnoWidgets.NOTE,
+    val ids: Set<Int> = setOf(UnoWidgets.LOCK_CLOCK, UnoWidgets.ANALOG_CLOCK, UnoWidgets.MONTH, com.jake.duolauncher.DATE_WIDGET, UnoWidgets.NOTE,
         UnoWidgets.DICE, UnoWidgets.BREATHE)
 }
 
@@ -32,6 +32,7 @@ internal fun WidgetOwnChoices(slot: Int, id: Int) {
         when (id) {
             UnoWidgets.LOCK_CLOCK -> LockClockChoices(slot)
             UnoWidgets.ANALOG_CLOCK -> AnalogChoices(slot)
+            UnoWidgets.MONTH -> MonthChoices(slot)
             com.jake.duolauncher.DATE_WIDGET -> com.jake.duolauncher.DateChoices(slot)
             UnoWidgets.NOTE -> NoteChoices(slot)
             UnoWidgets.DICE -> { GlassHeading(stringResource(R.string.w_choices_dice)); DiceKindChoices(slot) }
